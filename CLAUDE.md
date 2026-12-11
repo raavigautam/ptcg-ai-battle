@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+Working rules for this repo: a Kaggle agent that builds a 60-card deck and plays the
+Pokémon TCG on the competition's cabt engine. See README.md for setup and layout.
+
+## Spec
+
+- **Goal:** climb the Kaggle leaderboard. Kaggle rates submissions against each other,
+  not against the starter bots.
+- **Hard requirements:** never return an illegal move or crash, and stay well inside the
+  per-move time limit (check the limit in the competition rules in `data/`).
+- **Who decides what's good:** the repo owner, with the Kaggle leaderboard as the final
+  judge. When intended behavior is unclear, ask; don't guess.
+
+## Licensing
+
+The engine, card data and sample code in `data/` are licensed for competition use only.
+Never commit them, copy them into `agent/` beyond what a submission needs, or paste them
+into issues or PRs. `data/`, `dist/`, `logs/`, `replays/` and `kaggle.json` stay
+git-ignored.
+
+## Start simple
+
+Random legal moves → hand-written rules → lookahead search → learned policy (RL).
+Move up a step only when evals show the current approach has stopped improving.
+Assume the agent runs offline with no LLM or network calls during play; confirm against
+the rules before relying on anything else.
+
+## Log every game
+
+Every local match writes a replay under `replays/`: seed, decks, each game state, the
+legal moves, the move chosen with the agent's reason, time taken, and the result.
+A game with no replay can't be analysed.
+
+## Error analysis before new metrics or features
+
+1. Read 50+ lost games from replays.
+2. Tag the reason for each loss in free text (missed knockout, wrong attacker, ran out of
+   cards, bad energy attachment, deck matchup...). Group the tags and count them.
+3. Fix the most frequent or most costly cause first.
+4. Turn each diagnosed mistake into a saved-position test (see below).
+
+Repeat this after each major change.
+
+## Eval setup
+
+Run these in order for every change to the agent or deck. A later stage only runs if the
+earlier ones pass.
+
+1. **Saved-position tests** (`pytest`, seconds). Stored game states with a known correct
+   move, taken mostly from diagnosed losses. Deterministic. Any regression blocks the change.
+2. **Paired SPRT against the previous best** (minutes). Both agents play the same shuffle
+   seeds with seats swapped, so luck mostly cancels out. A sequential probability ratio
+   test (SPRT, as Stockfish's testing uses) stops once it is 95% confident either way.
+   Default bounds: H0 = no improvement, H1 = +2–3% win rate; adjust as the agent matures.
+3. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
+   version, and a few deliberately different styles and decks. Rate all agents with
+   TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
+   and not fall noticeably against any part of the pool.
+4. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
+   versions only after enough games.
+
+**Held-out opponents:** keep one or two opponents or decks in the ladder that are never
+used while tuning, to catch overfitting.
+
+**Diagnostics** (explain results, never pass/fail on their own): time per move (mean and
+worst case against the limit), illegal or fallback moves (must be 0), game length, prize
+cards ahead or behind over the game.
+
+**Absolute vs comparative:** "good enough to submit?" means passing stages 1–3.
+"Is A better than B?" means paired SPRT between A and B. Don't mix them up.
+
+## Submissions
+
+- Build with `./scripts/build_submission.sh`, submit with `./scripts/submit.sh "<message>"`.
+- Tag the exact commit of every submission (`git tag sub-vN`) and note its local ladder
+  rating, so each leaderboard entry maps to its code.
+- Never submit a version that regressed on stages 1–3.
+
+## Coding rules
+
+- Restate the goal and success check before building a feature.
+- Keep changes small and reviewable. Run `ruff check agent tests` and `pytest -q` before
+  calling anything done.
+- CI runs on a fresh checkout with no `data/`. Load the engine only when it's needed, and
+  skip tests that need it when `data/` is missing, so CI stays green.
+- Commit locally as you go. Push only when the owner asks.
