@@ -1,0 +1,6 @@
+kaggle
+kaggle-environments
+numpy
+pandas
+pytest
+ruff

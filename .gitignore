@@ -1,0 +1,30 @@
+# Competition data, engine and samples (licensed, do not commit)
+data/*
+!data/.gitkeep
+*.zip
+
+# Build output
+dist/
+submission.tar.gz
+
+# Secrets
+kaggle.json
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Logs and replays
+logs/
+replays/
+*.log
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
