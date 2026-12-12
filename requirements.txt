@@ -1,5 +1,5 @@
-kaggle
-kaggle-environments
+kaggle>=2.0
+six
 numpy
 pandas
 pytest

@@ -9,12 +9,18 @@ competition's cabt engine.
 
 Kaggle expects a `submission.tar.gz` with these files at its root:
 
-| File       | Purpose                                        |
-|------------|------------------------------------------------|
-| `main.py`  | The agent: gets the game state, returns a move |
-| `deck.csv` | The 60-card deck the agent plays               |
+| File       | Purpose                                                        |
+|------------|----------------------------------------------------------------|
+| `main.py`  | The agent: gets the game state, returns a move                 |
+| `deck.csv` | The 60-card deck the agent plays                               |
+| `cg/`      | The engine's Python wrapper and Linux libraries (from the sample) |
 
-Everything under `agent/` is packed into that archive by `scripts/build_submission.sh`.
+`scripts/build_submission.sh` packs everything under `agent/` and adds `cg/` from
+`data/` at build time, so the licensed engine never enters git.
+
+Kaggle plays best-of-3 matches. The loser of a game chooses who goes first in the next.
+Any invalid move or exception loses the whole match. Each agent has a 600-second time
+budget per game, with no separate per-move limit.
 
 ## Repo layout
 
@@ -22,25 +28,38 @@ Everything under `agent/` is packed into that archive by `scripts/build_submissi
 agent/            # what gets submitted (main.py, deck.csv, helper modules)
 scripts/          # download data, build and submit
 notebooks/        # exploration and experiments
-tests/            # quick checks on the agent and the package
+tools/            # local match runner (run_matches.py)
+tests/            # quick checks on the agent; engine tests skip without data/
 data/             # competition data, git-ignored (licensed, not for redistribution)
 ```
 
 ## Setup
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+uv venv --python 3.11 .venv && source .venv/bin/activate   # Kaggle CLI 2.x needs Python 3.11+
+uv pip install -r requirements.txt
 
-# Kaggle API token: kaggle.com -> Settings -> API -> Create New Token
-mkdir -p ~/.kaggle && mv ~/Downloads/kaggle.json ~/.kaggle/ && chmod 600 ~/.kaggle/kaggle.json
-
+kaggle auth login              # browser sign-in, no token to copy
 # Accept the competition rules on the Kaggle site first, then:
 ./scripts/download_data.sh
+./scripts/build_engine.sh      # compiles the engine for this machine into data/local/
 ```
 
-Copy the sample agent and deck from `data/` into `agent/` to get a first valid
-submission, then iterate on strategy.
+`build_engine.sh` is needed on Intel Macs, because the sample only ships an Apple Silicon
+`libcg.dylib`. It needs Xcode's command line tools (clang).
+
+## Local matches
+
+```bash
+python tools/run_matches.py agent first -n 200     # vs the "first" starter bot
+python tools/run_matches.py agent random -n 200    # vs the "random" starter bot
+python tools/run_matches.py agent path/to/other_agent_dir
+```
+
+Each run prints the match win rate with a 95% margin, errors, fallback moves and time
+per move. It appends a summary to `logs/runs.jsonl` and saves gzipped replays of
+agent A's lost games to `replays/<run>/` (`--replays all|losses|none`). Both folders
+are git-ignored.
 
 ## Build and submit
 

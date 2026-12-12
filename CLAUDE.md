@@ -7,8 +7,11 @@ Pokémon TCG on the competition's cabt engine. See README.md for setup and layou
 
 - **Goal:** climb the Kaggle leaderboard. Kaggle rates submissions against each other,
   not against the starter bots.
-- **Hard requirements:** never return an illegal move or crash, and stay well inside the
-  per-move time limit (check the limit in the competition rules in `data/`).
+- **Hard requirements:** never return an illegal move or crash (either one loses the whole
+  best-of-3 match), and stay well inside the time budget: 600 seconds per agent per game,
+  with no separate per-move limit (`kaggle_environments/envs/cabt/cabt.json`).
+- **Match format:** best of 3. In games 2 and 3 the previous game's loser chooses whether
+  to go first. Kaggle's starter bots are `random` and `first`.
 - **Who decides what's good:** the repo owner, with the Kaggle leaderboard as the final
   judge. When intended behavior is unclear, ask; don't guess.
 
@@ -25,6 +28,20 @@ Random legal moves → hand-written rules → lookahead search → learned polic
 Move up a step only when evals show the current approach has stopped improving.
 Assume the agent runs offline with no LLM or network calls during play; confirm against
 the rules before relying on anything else.
+
+The engine has a forward model for search (`cg.api.search_begin` / `search_step`), which
+needs guesses for hidden cards. It's in the submitted `cg/` package.
+
+## Engine and local setup
+
+- This Mac is Intel. The sample's `libcg.dylib` is Apple Silicon only, so local runs use
+  the engine compiled by `./scripts/build_engine.sh` into `data/local/cg`. Submissions
+  ship the official Linux `libcg.so` from the sample.
+- Local match runner: `tools/run_matches.py A B -n N`. A game takes about 20 ms
+  at random speed.
+- The engine seeds its RNG from `std::random_device` and shuffles with it directly, so
+  games can't be reproduced yet. Paired games need a patched local build with a seed
+  argument, for local evals only and never submitted.
 
 ## Log every game
 
@@ -50,7 +67,9 @@ earlier ones pass.
 1. **Saved-position tests** (`pytest`, seconds). Stored game states with a known correct
    move, taken mostly from diagnosed losses. Deterministic. Any regression blocks the change.
 2. **Paired SPRT against the previous best** (minutes). Both agents play the same shuffle
-   seeds with seats swapped, so luck mostly cancels out. A sequential probability ratio
+   seeds with seats swapped, so luck mostly cancels out. (Until the seeded engine build
+   exists, use unpaired matches with seats alternated and report the 95% margin that
+   `run_matches.py` prints.) A sequential probability ratio
    test (SPRT, as Stockfish's testing uses) stops once it is 95% confident either way.
    Default bounds: H0 = no improvement, H1 = +2–3% win rate; adjust as the agent matures.
 3. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
