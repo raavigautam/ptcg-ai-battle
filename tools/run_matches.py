@@ -130,6 +130,7 @@ def play_game(game, agents, decks, reverse, log):
             except Exception:  # noqa: BLE001 - any agent failure loses the match
                 log({"event": "invalid", "player": p, "choice": choice})
                 return 1 - p, p, stats
+        log({"event": "final", "obs": obs_view(obs)})
         stats["turns"] = obs["current"]["turn"]
         stats["prizes_left"] = [len(pl["prize"]) for pl in obs["current"]["players"]]
         return obs["current"]["result"], None, stats
