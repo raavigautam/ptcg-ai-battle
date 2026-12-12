@@ -2,7 +2,7 @@
 
 Plays best-of-3 matches between two agents the way Kaggle's `cabt` environment does:
 - each agent returns its deck on the first call of every game
-- the player who lost the previous game chooses whether to go first in games 2 and 3
+- seat 0 chooses whether to go first in games 1 and 3, seat 1 in game 2
 - an invalid answer or an exception loses the whole match
 
 Agents:

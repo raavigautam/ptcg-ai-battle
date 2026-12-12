@@ -18,7 +18,7 @@ Kaggle expects a `submission.tar.gz` with these files at its root:
 `scripts/build_submission.sh` packs everything under `agent/` and adds `cg/` from
 `data/` at build time, so the licensed engine never enters git.
 
-Kaggle plays best-of-3 matches. The loser of a game chooses who goes first in the next.
+Kaggle plays best-of-3 matches. Seat 0 chooses whether to go first in games 1 and 3, seat 1 in game 2.
 Any invalid move or exception loses the whole match. Each agent has a 600-second time
 budget per game, with no separate per-move limit.
 

@@ -10,8 +10,8 @@ Pokémon TCG on the competition's cabt engine. See README.md for setup and layou
 - **Hard requirements:** never return an illegal move or crash (either one loses the whole
   best-of-3 match), and stay well inside the time budget: 600 seconds per agent per game,
   with no separate per-move limit (`kaggle_environments/envs/cabt/cabt.json`).
-- **Match format:** best of 3. In games 2 and 3 the previous game's loser chooses whether
-  to go first. Kaggle's starter bots are `random` and `first`.
+- **Match format:** best of 3. Seat 0 chooses whether to go first in games 1 and 3,
+  seat 1 in game 2. Kaggle's starter bots are `random` and `first`.
 - **Who decides what's good:** the repo owner, with the Kaggle leaderboard as the final
   judge. When intended behavior is unclear, ask; don't guess.
 
