@@ -38,7 +38,17 @@ needs guesses for hidden cards. It's in the submitted `cg/` package.
   the engine compiled by `./scripts/build_engine.sh` into `data/local/cg`. Submissions
   ship the official Linux `libcg.so` from the sample.
 - Local match runner: `tools/run_matches.py A B -n N`. A game takes about 20 ms
-  at random speed.
+  at random speed. It loads agents the way Kaggle does (see below).
+- Reference check: `./scripts/docker.sh python tools/kaggle_env_match.py first -n 100`
+  plays the built `dist/submission.tar.gz` through Kaggle's own `cabt` environment and
+  Linux engine in Docker. About 23× slower than the local runner. Over 400 matches vs
+  `first` the two agreed within noise (7.8% vs 7.0%).
+- **How Kaggle loads `main.py`** (`kaggle_environments/agent.py`), which the agent must
+  respect: it `exec()`s the source in an empty namespace (no `__file__` or `__name__`);
+  the agent is the **last** callable defined in the file; the agent's folder is on
+  `sys.path` only while the file loads, so all imports go at the top, never inside
+  `agent()`; it calls `agent(obs, configuration)` with `configuration["__raw_path__"]`
+  set to the file's path. `tests/test_agent.py` checks the first two.
 - The engine seeds its RNG from `std::random_device` and shuffles with it directly, so
   games can't be reproduced yet. Paired games need a patched local build with a seed
   argument, for local evals only and never submitted.
@@ -72,11 +82,14 @@ earlier ones pass.
    `run_matches.py` prints.) A sequential probability ratio
    test (SPRT, as Stockfish's testing uses) stops once it is 95% confident either way.
    Default bounds: H0 = no improvement, H1 = +2–3% win rate; adjust as the agent matures.
-3. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
+3. **Kaggle environment check** (minutes). Run the built archive through
+   `tools/kaggle_env_match.py` in Docker against `first` and `random`. Zero errors
+   required, and win rates within noise of the local runner's.
+4. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
    version, and a few deliberately different styles and decks. Rate all agents with
    TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
    and not fall noticeably against any part of the pool.
-4. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
+5. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
    versions only after enough games.
 
 **Held-out opponents:** keep one or two opponents or decks in the ladder that are never
@@ -86,7 +99,7 @@ used while tuning, to catch overfitting.
 worst case against the limit), illegal or fallback moves (must be 0), game length, prize
 cards ahead or behind over the game.
 
-**Absolute vs comparative:** "good enough to submit?" means passing stages 1–3.
+**Absolute vs comparative:** "good enough to submit?" means passing stages 1–4.
 "Is A better than B?" means paired SPRT between A and B. Don't mix them up.
 
 ## Submissions
@@ -94,7 +107,7 @@ cards ahead or behind over the game.
 - Build with `./scripts/build_submission.sh`, submit with `./scripts/submit.sh "<message>"`.
 - Tag the exact commit of every submission (`git tag sub-vN`) and note its local ladder
   rating, so each leaderboard entry maps to its code.
-- Never submit a version that regressed on stages 1–3.
+- Never submit a version that regressed on stages 1–4.
 
 ## Coding rules
 

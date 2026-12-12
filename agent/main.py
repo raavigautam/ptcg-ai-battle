@@ -8,6 +8,13 @@ Kaggle calls `agent(obs)` once per decision:
 Any invalid answer or exception loses the whole best-of-3 match, so `agent()` always
 falls back to a valid answer.
 
+How Kaggle loads this file (kaggle_environments/agent.py), and what it means here:
+- It runs the source with exec() in an empty namespace: no __file__, no __name__.
+- The agent is the LAST function or class defined in the file, so `agent` must stay last.
+- This folder is on sys.path only while the file loads, so import everything at the top,
+  never inside agent().
+- It calls agent(obs, configuration), and configuration["__raw_path__"] is this file's path.
+
 Baseline v0: random legal choices. Strategy comes after error analysis (see CLAUDE.md).
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
@@ -16,7 +23,6 @@ package, so it loads on CI without `data/`.
 import os
 import random
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 
 # Why the last move was chosen. The local match runner writes it into replays.
@@ -25,11 +31,22 @@ LAST_REASON = ""
 _deck_cache = None
 
 
-def read_deck() -> list[int]:
-    """Return the 60 card IDs from deck.csv next to this file (or Kaggle's agent dir)."""
+def deck_folders(configuration) -> list[str]:
+    """Where deck.csv may be: next to this file (however it was loaded), Kaggle's dir, cwd."""
+    folders = []
+    raw_path = (configuration or {}).get("__raw_path__") if hasattr(configuration, "get") else None
+    if isinstance(raw_path, str):
+        folders.append(os.path.dirname(os.path.abspath(raw_path)))
+    if "__file__" in globals():
+        folders.append(os.path.dirname(os.path.abspath(globals()["__file__"])))
+    return [*folders, KAGGLE_AGENT_DIR, os.getcwd()]
+
+
+def read_deck(configuration=None) -> list[int]:
+    """Return the 60 card IDs from deck.csv."""
     global _deck_cache
     if _deck_cache is None:
-        for folder in (HERE, KAGGLE_AGENT_DIR, os.getcwd()):
+        for folder in deck_folders(configuration):
             path = os.path.join(folder, "deck.csv")
             if os.path.exists(path):
                 with open(path) as f:
@@ -68,11 +85,11 @@ def choose(obs: dict) -> tuple[list[int], str]:
     return random.sample(range(n), k), "random"
 
 
-def agent(obs: dict) -> list[int]:
+def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
         LAST_REASON = "deck"
-        return read_deck()
+        return read_deck(configuration)
 
     select = obs["select"]
     try:

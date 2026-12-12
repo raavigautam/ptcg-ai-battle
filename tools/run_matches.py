@@ -22,7 +22,6 @@ Needs the engine built for this machine in data/local/cg: run ./scripts/build_en
 import argparse
 import datetime as dt
 import gzip
-import importlib.util
 import json
 import random
 import sys
@@ -60,23 +59,42 @@ class Agent:
         elif spec == "first":
             self.fn = lambda o: list(range(o["select"]["maxCount"]))
         else:
-            path = Path(spec).resolve() / "main.py"
-            mod_name = f"agent_slot{slot}"
-            s = importlib.util.spec_from_file_location(mod_name, path)
-            self.module = importlib.util.module_from_spec(s)
-            sys.modules[mod_name] = self.module
-            s.loader.exec_module(self.module)
-            self.fn = self.module.agent
+            path = str(Path(spec).resolve() / "main.py")
+            self.module = load_like_kaggle(path)
+            self.config = {"__raw_path__": path}
+            fn = self.module["__agent__"]
+            self.fn = lambda o: fn(o, self.config) if fn.__code__.co_argcount >= 2 else fn(o)
 
     def deck(self) -> list[int]:
         if self.module is None:
             return list(STARTER_DECK)
-        return self.module.agent({"select": None, "logs": [], "current": None})
+        return self.fn({"select": None, "logs": [], "current": None})
 
     def act(self, obs: dict) -> tuple[list[int], str]:
         choice = self.fn(obs)
-        reason = getattr(self.module, "LAST_REASON", "") if self.module else self.spec
+        reason = self.module.get("LAST_REASON", "") if self.module else self.spec
         return choice, reason
+
+
+def load_like_kaggle(path: str) -> dict:
+    """Load main.py the way kaggle_environments/agent.py does, so its quirks show up here.
+
+    exec() in an empty namespace (no __file__ or __name__), the agent's folder on sys.path
+    only while the file runs, and the agent is the last callable defined. Returns the
+    namespace, with the chosen callable under "__agent__".
+    """
+    code = compile(Path(path).read_text(), path, "exec")
+    env: dict = {}
+    sys.path.append(str(Path(path).parent))
+    try:
+        exec(code, env)  # noqa: S102 - same loading as Kaggle, own agent files only
+    finally:
+        sys.path.pop()
+    callables = [v for v in env.values() if callable(v)]
+    if not callables:
+        raise RuntimeError(f"{path} defines no callable")
+    env["__agent__"] = callables[-1]
+    return env
 
 
 def obs_view(obs: dict) -> dict:

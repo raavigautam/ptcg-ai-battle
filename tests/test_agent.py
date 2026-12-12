@@ -13,10 +13,19 @@ ENGINE = ROOT / "data" / "local"
 
 
 def load_agent():
+    """Import main.py normally, to reach its helpers."""
     spec = importlib.util.spec_from_file_location("agent_main", AGENT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def load_like_kaggle():
+    """Load main.py the way Kaggle does: exec() without __file__, last callable wins."""
+    code = compile(AGENT.read_text(), str(AGENT), "exec")
+    env = {}
+    exec(code, env)  # noqa: S102 - same loading as Kaggle, own agent files only
+    return env, [v for v in env.values() if callable(v)][-1]
 
 
 def fake_obs(n_options, min_count, max_count):
@@ -26,6 +35,15 @@ def fake_obs(n_options, min_count, max_count):
 
 def test_main_imports():
     load_agent()
+
+
+def test_loads_the_kaggle_way():
+    env, fn = load_like_kaggle()
+    assert fn is env["agent"], "agent() must be the last function or class defined in main.py"
+    deck = fn({"select": None, "logs": [], "current": None}, {"__raw_path__": str(AGENT)})
+    assert len(deck) == 60
+    obs = fake_obs(5, 1, 2)
+    assert len(fn(obs, {"__raw_path__": str(AGENT)})) in (1, 2)
 
 
 def test_deck_has_60_cards():

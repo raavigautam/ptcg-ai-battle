@@ -28,7 +28,8 @@ budget per game, with no separate per-move limit.
 agent/            # what gets submitted (main.py, deck.csv, helper modules)
 scripts/          # download data, build and submit
 notebooks/        # exploration and experiments
-tools/            # local match runner (run_matches.py)
+tools/            # local match runner, Kaggle-env check (kaggle_env_match.py)
+docker/           # Linux image with Kaggle's cabt environment
 tests/            # quick checks on the agent; engine tests skip without data/
 data/             # competition data, git-ignored (licensed, not for redistribution)
 ```
@@ -60,6 +61,19 @@ Each run prints the match win rate with a 95% margin, errors, fallback moves and
 per move. It appends a summary to `logs/runs.jsonl` and saves gzipped replays of
 agent A's lost games to `replays/<run>/` (`--replays all|losses|none`). Both folders
 are git-ignored.
+
+## Check against Kaggle's real environment (Docker)
+
+```bash
+./scripts/build_submission.sh
+./scripts/docker.sh python tools/kaggle_env_match.py first -n 100 --html 1
+```
+
+This plays the built archive through Kaggle's own `cabt` environment and official
+Linux engine inside a container, exactly as the leaderboard loads it. It's slower
+than the local runner, so use it as the final check before submitting. `--html N`
+saves Kaggle's visual replay of the first N matches to `replays/kaggle_env/`.
+Needs Docker Desktop running. The image is built on first use from `docker/Dockerfile`.
 
 ## Build and submit
 
