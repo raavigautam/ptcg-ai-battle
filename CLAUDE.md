@@ -3,6 +3,11 @@
 Working rules for this repo: a Kaggle agent that builds a 60-card deck and plays the
 Pokémon TCG on the competition's cabt engine. See README.md for setup and layout.
 
+**Method:** this project follows the `llm-product-builder` skill. Run
+`/llm-product-builder:llm-product-builder` before starting a new feature, agent version
+or deck change. The sections below are its rules adapted to this game: spec first, log
+every game, error analysis before new metrics, code-based evals, no regressions shipped.
+
 ## Spec
 
 - **Deadline:** the Playground competition closes 2027-01-08 23:59 UTC.

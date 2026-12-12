@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"This project follows the llm-product-builder skill. Before starting a new feature, agent version or deck change, run /llm-product-builder:llm-product-builder. The project rules (spec, logging, error analysis first, eval stages) are in CLAUDE.md.\"}}'"
+          }
+        ]
+      }
+    ]
+  }
+}
