@@ -15,6 +15,9 @@ Pokémon TCG on the competition's cabt engine. See README.md for setup and layou
 - **Who decides what's good:** the repo owner, with the Kaggle leaderboard as the final
   judge. When intended behavior is unclear, ask; don't guess.
 
+Game and match rules, checked against the engine source: `docs/game-rules.md`.
+Error analyses go in `evals/error_analysis/`, one file per analysis.
+
 ## Licensing
 
 The engine, card data and sample code in `data/` are licensed for competition use only.

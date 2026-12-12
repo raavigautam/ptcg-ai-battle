@@ -22,12 +22,16 @@ Kaggle plays best-of-3 matches. Seat 0 chooses whether to go first in games 1 an
 Any invalid move or exception loses the whole match. Each agent has a 600-second time
 budget per game, with no separate per-move limit.
 
+Full game and match rules: [docs/game-rules.md](docs/game-rules.md).
+
 ## Repo layout
 
 ```
 agent/            # what gets submitted (main.py, deck.csv, helper modules)
 scripts/          # download data, build and submit
 notebooks/        # exploration and experiments
+docs/             # game rules
+evals/            # error analyses and eval results (no licensed data)
 tools/            # local match runner, Kaggle-env check (kaggle_env_match.py)
 docker/           # Linux image with Kaggle's cabt environment
 tests/            # quick checks on the agent; engine tests skip without data/
