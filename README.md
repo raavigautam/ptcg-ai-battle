@@ -66,6 +66,15 @@ per move. It appends a summary to `logs/runs.jsonl` and saves gzipped replays of
 agent A's lost games to `replays/<run>/` (`--replays all|losses|none`). Both folders
 are git-ignored.
 
+## Reading replays
+
+```bash
+python tools/narrate.py replays/<run>/m0003_g1_aseat0.jsonl.gz   # one game, turn by turn
+python tools/analyze_losses.py replays/<run>                     # tag and count A's losses
+```
+
+Card names come from `data/` when these tools run. Write-ups go in `evals/error_analysis/`.
+
 ## Check against Kaggle's real environment (Docker)
 
 ```bash

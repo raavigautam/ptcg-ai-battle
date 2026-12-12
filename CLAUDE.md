@@ -5,6 +5,7 @@ Pokémon TCG on the competition's cabt engine. See README.md for setup and layou
 
 ## Spec
 
+- **Deadline:** the Playground competition closes 2027-01-08 23:59 UTC.
 - **Goal:** climb the Kaggle leaderboard. Kaggle rates submissions against each other,
   not against the starter bots.
 - **Hard requirements:** never return an illegal move or crash (either one loses the whole
@@ -69,6 +70,10 @@ A game with no replay can't be analysed.
    cards, bad energy attachment, deck matchup...). Group the tags and count them.
 3. Fix the most frequent or most costly cause first.
 4. Turn each diagnosed mistake into a saved-position test (see below).
+
+Tools: `python tools/narrate.py <replay>` prints one game turn by turn with card names;
+`python tools/analyze_losses.py replays/<run>` tags missed actions at the end of each of
+A's turns and counts how games ended. Write each analysis up in `evals/error_analysis/`.
 
 Repeat this after each major change.
 
