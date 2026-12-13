@@ -1,0 +1,13 @@
+# Build context for railway/Dockerfile. Keep licensed data, secrets and local output out.
+.git
+data/
+dist/
+logs/
+replays/
+kaggle.json
+.env
+.venv/
+venv/
+**/__pycache__/
+.pytest_cache/
+*.zip

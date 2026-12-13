@@ -50,7 +50,7 @@ kaggle auth login              # browser sign-in, no token to copy
 ./scripts/build_engine.sh      # compiles the engine for this machine into data/local/
 ```
 
-`build_engine.sh` is needed on Intel Macs, because the sample only ships an Apple Silicon
+On Linux, `build_engine.sh` just copies the sample's official `libcg.so`. It is needed on Intel Macs, because the sample only ships an Apple Silicon
 `libcg.dylib`. It needs Xcode's command line tools (clang).
 
 ## Local matches
@@ -59,7 +59,11 @@ kaggle auth login              # browser sign-in, no token to copy
 python tools/run_matches.py agent first -n 200     # vs the "first" starter bot
 python tools/run_matches.py agent random -n 200    # vs the "random" starter bot
 python tools/run_matches.py agent path/to/other_agent_dir
+python tools/run_matches.py agent first -n 2000 --workers 0   # one process per CPU
 ```
+
+`--workers N` plays matches in N processes (`0` = all CPUs); each loads its own engine.
+With `--seed`, results don't depend on the worker count.
 
 Each run prints the match win rate with a 95% margin, errors, fallback moves and time
 per move. It appends a summary to `logs/runs.jsonl` and saves gzipped replays of
@@ -87,6 +91,13 @@ Linux engine inside a container, exactly as the leaderboard loads it. It's slowe
 than the local runner, so use it as the final check before submitting. `--html N`
 saves Kaggle's visual replay of the first N matches to `replays/kaggle_env/`.
 Needs Docker Desktop running. The image is built on first use from `docker/Dockerfile`.
+
+## Heavy runs on Railway
+
+`railway/Dockerfile` (build context: repo root) builds a run image. At start,
+`railway/entrypoint.sh` downloads the competition data with `KAGGLE_USERNAME` and
+`KAGGLE_KEY` from the environment (never printed, never in the image), sets up the engine,
+runs the command in `RUN_CMD`, prints the `logs/runs.jsonl` summary and exits.
 
 ## Build and submit
 
