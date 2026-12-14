@@ -11,7 +11,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
 | v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |
 | v3 | `agent/`, frozen in `agents/v3` | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`); v3 deck | **Submitted as sub-v2** (owner's decision): 47.7% vs v2 with the v3 deck, 97.0% vs `first` in Kaggle's env, 0 errors |
-| v3 + `mega_pivot` | `agent/` | An unready 3-prize Active retreats for free (`mega_promote` tried and dropped) ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Owner kept pivot, dropped promote |
+| v3 + `mega_pivot` | `agent/` (sub-v3, ref 59878555) | An unready 3-prize Active retreats for free (`mega_promote` tried and dropped) ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Owner kept pivot, dropped promote |
 
 ## Decks
 
@@ -49,6 +49,7 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 |---|---|
 | sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
 | sub-v2 (agent v3, v3 deck; ref 59860137) | [submissions.md](submissions.md), [v3 record](2026-12-14_v3-run.md#decision-submit-v3-with-the-v3-deck-as-sub-v2-owner-2026-12-14) |
+| sub-v3 (v3 + `mega_pivot`; ref 59878555) | [submissions.md](submissions.md), [analysis and A/B](error_analysis/2026-12-14_ladder-losses-hand-read.md) |
 | Both, 12:40 UTC check | [ladder check](error_analysis/2026-12-14_sub-v1-v2-ladder-check.md): sub-v1 449.1, 33–42; sub-v2 394.6, 18–28; 0 errors; by archetype |
 | Both, 50 losses read by hand | [hand-read analysis](error_analysis/2026-12-14_ladder-losses-hand-read.md): top cause is an unready Mega ex we put Active and lose for 3 prizes (Kangaskhan in sub-v1, Skarmory in sub-v2: 15 losses vs 0 wins); 4 saved-position tests (xfail until fixed) |
 

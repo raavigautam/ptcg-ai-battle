@@ -301,7 +301,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137, gated by stage 3 `--fail-on-error` in the same `RUN_CMD`). Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -312,6 +312,9 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: sub-v3 (v3 + `mega_pivot`, commit `469f4cc`) submitted from Railway with the
+  stage 3 gate (run `20261214-164751_e2a9e7ac-2cc4-42`), §8.
 
 - 2026-12-14: Gemini analyst + manager (§6.6): `strategy_review.py` takes `--docs`, `--label`,
   `--timeout`; new `tools/manager_review.py` (Hydrogen) validates the Flash analysts' records
