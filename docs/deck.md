@@ -10,8 +10,9 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5, branch
-`claude/admiring-hawking-q1hfck`). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
+**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5). v2's rules
+(going first) win 98.3% ± 0.8% vs `first` and 84.4% ± 2.2% vs v1 with the same deck
+([results](../evals/2026-12-14_v2-first-run.md)). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
 97.0% ± 1.5% in Kaggle's environment ([results](../evals/2026-12-14_v1-first-run.md)).
 Rules and deck changed together, so how much each one adds is not measured yet.
 
