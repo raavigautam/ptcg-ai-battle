@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (rule build-up A/B `scripts/rule_buildup.sh`; Gemini strategy reviewer; leaderboard episodes on Railway).
+Last updated: 2026-12-14 (search pilot probe; Gemini records copied from private links; opponent pool and first ladder §6.8).
 
 ## 1. Why it's built this way
 
@@ -49,7 +49,7 @@ Last updated: 2026-12-14 (rule build-up A/B `scripts/rule_buildup.sh`; Gemini st
 | **Railway `kaggle-data` volume** | Private 1 GB disk at `/app/data` on `eval-runs`: the competition data, downloaded once | Hold results; be shared or made public |
 | **Railway `eval-results` bucket** | Keeps every run's `logs/` and `replays/` | Hold competition data |
 | **Kaggle** | Competition data (downloaded per run), submissions, leaderboard | — |
-| **Gemini API** (strategy reviewer) | Called once at the end of a run by `tools/strategy_review.py`: reads lost games, rules and card text, proposes rule changes | Edit code; run during a Kaggle game (the submitted agent stays offline) |
+| **Gemini API** (strategy reviewer, opponent builder) | Called once at the end of a run by `tools/strategy_review.py` (reads lost games, rules and card text, proposes rule changes) or `tools/opponent_builder.py` (proposes opponent decks for the ladder pool) | Edit code; run during a Kaggle game (the submitted agent stays offline) |
 | **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/`; on PRs, `tools/check_docs.py` fails if a change skips its doc | Play real games |
 
 ## 3. Lifecycle of one run
@@ -118,7 +118,7 @@ it runs on Railway or a machine that has them.
 | 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
 | 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
 | 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
-| 4. Ladder before submitting | Railway | **Not built yet** |
+| 4. Ladder before submitting | Railway | First version: `./scripts/ladder.sh` plays the agent against every deck in `decks/pool/` (real leaderboard decks + Gemini-built ones, see §6.8), each piloted by `agents/pilot`. Run it for the candidate and for the previous best (`AGENT=agents/v2`). No TrueSkill rating yet |
 | 5. Kaggle leaderboard | Kaggle | From Railway: `RUN_CMD` = `./scripts/submit.sh '<message>' && kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground \| head -6`, on the merged `main` commit, only with the owner's go-ahead. Record it in `evals/submissions.md` |
 
 ## 6. Agent playbook
@@ -201,13 +201,44 @@ Append to `RUN_CMD`, after the matches:
 It narrates the lost games, adds the mistake tags, card text, `agent/main.py`,
 `docs/deck.md` and `docs/game-rules.md`, and asks Gemini (`GEMINI_MODEL`, default
 `gemini-flash-latest`, set as a Railway variable; Pro models need billing on the key) for loss causes with game and turn, and ranked rule changes, each with a
-saved-position test. The answer is printed between `===== STRATEGY REVIEW` lines in the log
-and saved to `reports/strategy/<stamp>.md`; the full prompt and raw response go to
+saved-position test. The answer is printed as a `===== GEMINI RECORD docs/gemini/<name>.md` block in the log
+(card-text quotes removed, `tools/gemini_record.py`) and saved to `reports/gemini/` and
+`reports/strategy/<stamp>.md`. After upload the run prints a private link to each record;
+**the session downloads each record from its link and commits it to `docs/gemini/`** (the
+log copy can be out of order; `python railway/upload_results.py gemini-links <run id>`
+prints links for an older run); the full prompt and raw response go to
 `logs/strategy_review/<stamp>/` (trace). `--dry-run` builds the prompt without calling
 Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
 and they pass the eval stages like any change. A 404 prints the models the key can use.
 
-### 6.7 Rules
+### 6.8 Opponent pool (ladder decks)
+
+Spec: test the agent against the decks it will meet on the leaderboard, not only `first`.
+- **Real decks:** Kaggle replays hold each player's full deck. After
+  `tools/kaggle_episodes.py <sub>`, `python tools/opponent_pool.py logs/kaggle_episodes/*/episodes.jsonl --print`
+  adds every distinct opponent deck to `decks/pool/` (card IDs, `pool.json` records the
+  source). `--print` puts each list in the log as `DECK <file> <ids>` so a Claude session
+  can commit it.
+- **Projected decks (opponent builder):** `python tools/opponent_builder.py --decks 6 --print`
+  sends the real decks, their card text and a one-line summary of every other card to
+  Gemini (`GEMINI_MODEL_BUILDER`, default `gemini-flash-latest`), which proposes completed
+  versions of the archetypes we've met and other strong archetypes. Code accepts a deck
+  only if all 60 cards resolve with at most 4 copies (`deck_check.py` rules) and the engine
+  plays it with 0 errors (`agents/pilot` vs `first`). Trace in `logs/opponent_builder/<stamp>/`;
+  `--dry-run` prints the prompt size without calling Gemini. Its answer is recorded the
+  same way as a strategy review (`GEMINI RECORD` block, committed to `docs/gemini/`).
+- **Pilot:** pool decks are played by `agents/pilot` (always the first options, like
+  `first`). The first ladder showed this is far too weak: v2 beat 22 of 30 decks 96–100%
+  but went 8–17 against them on Kaggle. Kaggle's own simulator can't help (same engine,
+  only `random` and `first`). `PILOT=search` plays them with `agents/search_pilot`, which
+  searches every option through the engine's forward model
+  ([record](../evals/2026-12-14_search-pilot.md)). `ladder.sh` ends with
+  `tools/ladder_calibration.py`, which checks v2's ladder results against its real Kaggle
+  result per deck; until a pilot passes it, don't judge agents on the ladder.
+- **Held out:** set `"held_out": true` in `pool.json` for one or two real decks; never look
+  at their games while tuning. `ladder.sh` labels them.
+
+### 6.9 Rules
 
 - Never print, echo or read back secrets. `get-service-config` shows variable names only;
   prefer it over `list-variables`, which can return values.
@@ -249,7 +280,9 @@ and they pass the eval stages like any change. A 404 prints the models the key c
 | Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
-| SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
+| Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
+| Search pilot (deck-agnostic opponent) | Probing the engine's forward model (`tools/search_probe.py`, API in docs/game-rules.md); then build and calibrate against sub-v1's 25 leaderboard games ([record](../evals/2026-12-14_search-pilot.md)) |
+| SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Done 2026-12-14 from Railway (sub-v1, ref 59849224). Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
@@ -263,6 +296,32 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: `tools/kaggle_env_match.py --fail-on-error` exits 1 when our agent errs, so
+  stage 3 can gate a submit in the same `RUN_CMD` (`check && check && submit`).
+
+- 2026-12-14: `scripts/ladder.sh` takes `PILOT=search` (pool decks played by
+  `agents/search_pilot` through the forward model) and `SET=real`, and ends with
+  `tools/ladder_calibration.py` (ladder vs v2's real Kaggle result per deck, `kaggle_v2` in
+  `pool.json`). `run_matches.py` also records player B's time and fallbacks.
+
+- 2026-12-14: `tools/search_probe.py` probes the engine's forward model on Railway for a
+  deck-agnostic search pilot (§6.8, §8). Gemini records are copied from private links,
+  not from the log (§6.6).
+
+- 2026-12-14: Pool committed (23 real + 6 Gemini decks, 2 held out). `upload_results.py`
+  prints a private link to each Gemini record after upload, and `gemini-links <run id>`
+  lists them for an older run (logs reorder lines, so records are copied from the links).
+
+- 2026-12-14: Every Gemini answer is recorded (`tools/gemini_record.py`: log block, card-text
+  quotes removed) and committed to `docs/gemini/` by the session; `RUN_ID` is exported
+  to `RUN_CMD` by the entrypoint.
+
+- 2026-12-14: Opponent pool and first ladder (§5, §6.8): real leaderboard decks from
+  replays, Gemini-projected decks checked by code and the engine, a first-option pilot,
+  `scripts/ladder.sh`. Gemini now also builds decks (§2).
+
+- 2026-12-14: `scripts/rule_buildup.sh` fixed: it stopped before the last rule under
+  `set -e`; it also takes `AGENT` (another folder, e.g. the v3 deck).
 - 2026-12-14: `scripts/rule_buildup.sh`: plays v3 with all switchable rules off, each
   rule on by itself, then all on, against `agents/v2` (§6.2).
 

@@ -18,7 +18,7 @@ all_off=$(echo $ALL | tr ' ' ,)
 echo "== ON: none (AGENT_OFF=$all_off)"
 AGENT_OFF=$all_off play
 for r in $RULES; do
-  off=$(for x in $ALL; do [ "$x" != "$r" ] && echo -n "$x,"; done)
+  off=$(for x in $ALL; do if [ "$x" != "$r" ]; then echo -n "$x,"; fi; done)
   echo "== ON: $r"
   AGENT_OFF=${off%,} play
 done

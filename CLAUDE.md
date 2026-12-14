@@ -25,6 +25,7 @@ last-updated line and open items.
 | `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
+| `docs/gemini/` | Every Gemini answer (strategy reviews, opponent decks), one file per call | Commit each new one from the run log in the same session |
 | `evals/README.md` | Index of every agent version, deck, A/B result, submission and review | Before changing the agent; add a row with every new record |
 
 **Enforced:** `tools/check_docs.py` fails CI on a pull request, and warns a Claude session
@@ -69,7 +70,10 @@ Assume the agent runs offline with no LLM or network calls during play; confirm 
 the rules before relying on anything else.
 
 The engine has a forward model for search (`cg.api.search_begin` / `search_step`), which
-needs guesses for hidden cards. It's in the submitted `cg/` package.
+needs guesses for hidden cards. It's in the submitted `cg/` package; how to call it is in
+`docs/game-rules.md` (Lookahead). It is also how the ladder's opponents should be played:
+Kaggle's simulator only offers `random` and `first`, and a hand-written pilot only knows
+one deck (`evals/2026-12-14_search-pilot.md`).
 
 ## Engine and local setup
 
@@ -138,7 +142,9 @@ earlier ones pass.
 4. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
    version, and a few deliberately different styles and decks. Rate all agents with
    TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
-   and not fall noticeably against any part of the pool.
+   and not fall noticeably against any part of the pool. First version: `scripts/ladder.sh`
+   against `decks/pool/` (real leaderboard decks and Gemini-projected ones, played by
+   `agents/pilot`); see `docs/architecture.md` §6.8.
 5. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
    versions only after enough games.
 

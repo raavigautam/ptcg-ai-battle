@@ -11,6 +11,19 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · A first-option pilot makes the ladder too easy.** v2 beat 22 of 30 pool
+  decks 96–100% when they were played by `agents/pilot`, but went 8–17 against the same
+  decks on Kaggle. Kaggle's simulator can't help: it only offers `random` and `first`, and
+  other teams' agents aren't shared. Now: build a stronger generic pilot and check the
+  ladder against real results before trusting it. ([record](../evals/2026-12-14_v3-run.md))
+
+- **2026-12-14 · 98% against `first` didn't predict the leaderboard.** sub-v1 (v2) beat
+  `first` 98% and v1 84%, then went 3–6 on the ladder against decks we had never played
+  (Crustle, Budew, Dragapult ex, single-prize swarms). Its rules were then patched from
+  about 12 lost games, too few to count causes, and v3 regressed. Now: a pool of
+  leaderboard decks (some held out) joins the evals, and error analyses count causes over
+  50+ lost games before rules are written. ([audit](../evals/2026-12-14_v3-run.md))
+
 - **2026-12-14 · Nine fixes from leaderboard losses made v3 lose to v2, and no single one
   was to blame.** v3 (Crustle, Budew, Dragapult, Kangaskhan, retreat and bench rules) went
   46.6% ± 2.2% vs v2; switching all nine rules off tied (51.3%), but switching any one
@@ -75,6 +88,17 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-14 · Read an API's signature before writing experiments against it.** The first
+  search probe guessed that `search_begin` takes the observation's input string; it needs
+  the observation dataclass plus our guesses for every hidden zone, so the whole Railway
+  run produced no measurements. Now: the call is written down in docs/game-rules.md
+  (Lookahead), and a probe prints signatures before trying calls.
+
+- **2026-12-14 · Kaggle's simulator has no strong opponents to offer.** It is the same
+  engine we already run, with only `random` and `first`; other teams' agents are never
+  shared. Opponent strength has to come from us: a search pilot that plays any deck
+  through the engine's forward model ([record](../evals/2026-12-14_search-pilot.md)).
+
 - **2026-12-14 · Kaggle episode replays name teams, not submissions.** The replay's
   `info.Agents` has only `Name`, and the team showed as "Gautam Reddy" in older episodes
   and "Bridgerunners" in newer ones; the first `kaggle_episodes.py` run found no seat.
@@ -105,6 +129,16 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · Railway logs can return lines out of order.** Lines with the same
+  timestamp came back shuffled, so a Gemini answer copied from the log was scrambled.
+  Now: each run prints a private link to every Gemini record, and the session downloads
+  the file from the link (`upload_results.py gemini-links <run id>` for older runs).
+
+- **2026-12-14 · Gemini's answers lived only in run logs and the bucket.** The two
+  strategy reviews that shaped v3 weren't in git, so a new session couldn't read them.
+  Now (owner's rule): every Gemini answer is printed as a `GEMINI RECORD` block and
+  committed to `docs/gemini/` in the same session, card-text quotes removed.
 
 - **2026-12-14 · Pinned Gemini model names get retired for new keys.** The first strategy
   review asked for `gemini-2.5-pro` and got 404 "no longer available to new users".

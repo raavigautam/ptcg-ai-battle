@@ -27,6 +27,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import gemini_record  # tools/ is on sys.path when this file runs as a script
+
 ROOT = Path(__file__).resolve().parents[1]
 API = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_MODEL = "gemini-flash-latest"  # alias; the free tier allows no Pro requests, pinned names get retired
@@ -213,7 +215,8 @@ def main():
               f"{usage.get('promptTokenCount')}/{usage.get('candidatesTokenCount')}\n\n"
               "Advice only: every proposal needs a saved-position test and an A/B before it ships.\n\n")
     out.write_text(header + text)
-    print(f"\n===== STRATEGY REVIEW ({out.relative_to(ROOT)}) =====\n{text}\n===== END STRATEGY REVIEW =====")
+    gemini_record.record("strategy-review", args.model, text, cards,
+                         source=f"{len(games)} lost games from {', '.join(f.name for f in folders)}", usage=usage)
 
 
 if __name__ == "__main__":

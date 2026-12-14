@@ -1,0 +1,230 @@
+{
+ "decks": [
+  {
+   "file": "ladder-gotem-penguin.csv",
+   "name": "ladder gotem penguin",
+   "source": "ladder: Gotem Penguin (1 episodes)",
+   "held_out": false,
+   "note": "4 Dudunsparce, 4 Dunsparce, 4 Abra, 4 Kadabra, 4 Alakazam, 4 Rare Candy",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-raosaheb.csv",
+   "name": "ladder raosaheb",
+   "source": "ladder: Raosaheb (1 episodes)",
+   "held_out": false,
+   "note": "4 Dwebble, 4 Crustle, 4 Mega Kangaskhan ex, 4 Buddy-Buddy Poffin, 4 Pokégear 3.0, 4 Switch",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-luckychu2026.csv",
+   "name": "ladder luckychu2026",
+   "source": "ladder: luckychu2026 (1 episodes)",
+   "held_out": false,
+   "note": "4 Teal Mask Ogerpon ex, 4 Bug Catching Set, 4 Judge, 4 Lillie's Determination, 3 Pokégear 3.0, 2 Tera Orb",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-cerenilla-lin.csv",
+   "name": "ladder cerenilla lin",
+   "source": "ladder: Cerenilla Lin (1 episodes)",
+   "held_out": false,
+   "note": "4 Premium Power Pro, 4 Fighting Gong, 4 Poké Pad, 4 Lillie's Determination, 3 Dunsparce, 3 Riolu",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-laa1991.csv",
+   "name": "ladder laa1991",
+   "source": "ladder: laa1991 (1 episodes)",
+   "held_out": false,
+   "note": "4 Dwebble, 4 Crustle, 4 Pokégear 3.0, 4 Jumbo Ice Cream, 4 Boss's Orders, 4 Colress's Tenacity",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-team-rocket.csv",
+   "name": "ladder team rocket",
+   "source": "ladder: Team Rocket (1 episodes)",
+   "held_out": false,
+   "note": "4 Dunsparce, 4 Abra, 4 Kadabra, 4 Rare Candy, 4 Buddy-Buddy Poffin, 4 Poké Pad",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-jjdddd.csv",
+   "name": "ladder jjdddd",
+   "source": "ladder: jjdddd (2 episodes)",
+   "held_out": false,
+   "note": "4 Snover, 4 Mega Abomasnow ex, 4 Ultra Ball, 4 Carmine, 4 Lillie's Determination, 3 Surfing Beach",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-liyangchengdxd.csv",
+   "name": "ladder liyangchengdxd",
+   "source": "ladder: liyangchengdxd (2 episodes)",
+   "held_out": false,
+   "note": "4 Snover, 4 Mega Abomasnow ex, 4 Team Rocket's Petrel, 4 Lillie's Determination, 2 Kyogre, 2 Ultra Ball",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-mambo.csv",
+   "name": "ladder mambo",
+   "source": "ladder: mambo (1 episodes)",
+   "held_out": false,
+   "note": "4 Beldum, 4 Metang, 4 Team Rocket's Transceiver, 4 Team Rocket's Petrel, 3 Buddy-Buddy Poffin, 3 Boss's Orders",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-duo-trio.csv",
+   "name": "ladder duo trio",
+   "source": "ladder: Duo Trio (1 episodes)",
+   "held_out": false,
+   "note": "4 Snover, 4 Mega Abomasnow ex, 4 Mega Signal, 4 Poké Pad, 4 Lillie's Determination, 4 Waitress",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-andr-salgado.csv",
+   "name": "ladder andr salgado",
+   "source": "ladder: André Salgado (1 episodes)",
+   "held_out": false,
+   "note": "4 Beldum, 4 Metang, 4 Buddy-Buddy Poffin, 4 Team Rocket's Petrel, 3 Pokégear 3.0, 3 Drilbur",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-trynewthing.csv",
+   "name": "ladder trynewthing",
+   "source": "ladder: Trynewthing (1 episodes)",
+   "held_out": true,
+   "note": "4 Cinderace, 4 Staryu, 4 Buddy-Buddy Poffin, 4 Pokégear 3.0, 4 Mega Signal, 4 Salvatore",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-kentech.csv",
+   "name": "ladder kentech",
+   "source": "ladder: kentech (1 episodes)",
+   "held_out": false,
+   "note": "4 Premium Power Pro, 4 Fighting Gong, 4 Poké Pad, 4 Lillie's Determination, 3 Solrock, 3 Riolu",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-aldrichz.csv",
+   "name": "ladder aldrichz",
+   "source": "ladder: AldrichZ (1 episodes)",
+   "held_out": false,
+   "note": "4 Mega Lucario ex, 4 Dusk Ball, 4 Premium Power Pro, 4 Fighting Gong, 4 Poké Pad, 4 Carmine",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-almond.csv",
+   "name": "ladder almond",
+   "source": "ladder: アルモンド (1 episodes)",
+   "held_out": false,
+   "note": "4 Abra, 4 Kadabra, 4 Buddy-Buddy Poffin, 4 Poké Pad, 4 Handheld Fan, 4 Hilda",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-bros-360x.csv",
+   "name": "ladder bros 360x",
+   "source": "ladder: Bros 360x (1 episodes)",
+   "held_out": false,
+   "note": "4 Dwebble, 4 Crustle, 3 Lillie's Determination, 3 Waitress, 2 Grookey, 2 Thwackey",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-slowpoke.csv",
+   "name": "ladder slowpoke",
+   "source": "ladder: wwwwwwwwwwwwwwwwwwwwwwwwwwwwww (1 episodes)",
+   "held_out": true,
+   "note": "4 Slowpoke, 4 Ultra Ball, 4 Poké Pad, 4 Ciphermaniac's Codebreaking, 4 Lillie's Determination, 4 Academy at Night",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-juhil-modi.csv",
+   "name": "ladder juhil modi",
+   "source": "ladder: Juhil Modi-24BCS10310 (1 episodes)",
+   "held_out": false,
+   "note": "4 Dreepy, 4 Drakloak, 4 Buddy-Buddy Poffin, 4 Crushing Hammer, 4 Ultra Ball, 4 Crispin",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-igor-zharov.csv",
+   "name": "ladder igor zharov",
+   "source": "ladder: Igor Zharov (1 episodes)",
+   "held_out": false,
+   "note": "4 Riolu, 4 Mega Lucario ex, 4 Dusk Ball, 4 Premium Power Pro, 4 Fighting Gong, 4 Carmine",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-aaazhangnnnn.csv",
+   "name": "ladder aaazhangnnnn",
+   "source": "ladder: aaazhangnnnn (1 episodes)",
+   "held_out": false,
+   "note": "4 Dreepy, 4 Drakloak, 4 Buddy-Buddy Poffin, 4 Poké Pad, 4 Lillie's Determination, 3 Dragapult ex",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-davidesanta.csv",
+   "name": "ladder davidesanta",
+   "source": "ladder: DavideSanta (1 episodes)",
+   "held_out": false,
+   "note": "4 Teal Mask Ogerpon ex, 4 Bug Catching Set, 4 Pokégear 3.0, 4 Switch, 4 Boss's Orders, 4 Lillie's Determination",
+   "kaggle_v2": "won"
+  },
+  {
+   "file": "ladder-netaro.csv",
+   "name": "ladder netaro",
+   "source": "ladder: netaro (1 episodes)",
+   "held_out": false,
+   "note": "4 Teal Mask Ogerpon ex, 4 Bug Catching Set, 4 Ultra Ball, 4 Lillie's Determination, 4 Forest of Vitality, 2 Applin",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "ladder-destbreso.csv",
+   "name": "ladder destbreso",
+   "source": "ladder: destbreso (1 episodes)",
+   "held_out": false,
+   "note": "4 Ultra Ball, 4 Poké Pad, 4 Explorer's Guidance, 4 Poltchageist, 4 Sinistcha, 4 Shuppet",
+   "kaggle_v2": "lost"
+  },
+  {
+   "file": "gemini-dragapult-ex-infiltrator.csv",
+   "name": "gemini dragapult ex infiltrator",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Dragapult ex (Gemini projection)"
+  },
+  {
+   "file": "gemini-mega-lucario-aura-strike.csv",
+   "name": "gemini mega lucario aura strike",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Mega Lucario ex (Gemini projection)"
+  },
+  {
+   "file": "gemini-hydrapple-wild-growth.csv",
+   "name": "gemini hydrapple wild growth",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Hydrapple ex / Ogerpon (Gemini projection)"
+  },
+  {
+   "file": "gemini-festival-lead-swarm.csv",
+   "name": "gemini festival lead swarm",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Festival Lead swarm (Gemini, new archetype)"
+  },
+  {
+   "file": "gemini-team-rocket-dominion.csv",
+   "name": "gemini team rocket dominion",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Team Rocket (Gemini, new archetype)"
+  },
+  {
+   "file": "gemini-terapagos-area-zero-underdepths.csv",
+   "name": "gemini terapagos area zero underdepths",
+   "source": "gemini (gemini-flash-latest)",
+   "held_out": false,
+   "note": "Terapagos ex (Gemini, new archetype)"
+  }
+ ]
+}
