@@ -42,6 +42,11 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · Railway's watch pattern blocks more than pushes.** With
+  `__no_auto_deploy__`, re-connecting the GitHub source was also SKIPPED; I had told the
+  owner it would start a run. What works: `redeploy` with `commitSha` (or
+  `latestCommit`). Now: the playbook says so, and a claim about how a platform behaves
+  gets checked before it's reported.
 - **2026-12-14 · A network call with default timeouts can hang a paid run for hours.**
   The first Railway run finished its matches in 1.6 s, then the bucket upload stalled
   with zero CPU and no output; botocore's defaults (60 s timeouts, several retries per

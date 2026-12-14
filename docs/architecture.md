@@ -134,10 +134,14 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
    - `python tools/run_matches.py agent first -n 2000 --workers 0`
    - analysis in the same run:
      `python tools/run_matches.py agent first -n 2000 --workers 0 && python tools/analyze_losses.py replays/*`
-3. Start a deployment of the **latest commit**. Pushes do not deploy (watch pattern
-   `__no_auto_deploy__`). A *redeploy* of an old deployment reuses that old build, so use it
-   only to rerun the same code. **To verify on the first real run:** which connector call
-   deploys the branch head.
+3. Start the run with the connector's `redeploy`, passing `commitSha` (the full 40-character
+   SHA of the pushed commit to test) or `latestCommit: true`. This builds that commit with
+   the current settings, like the dashboard's "Deploy Latest Commit".
+   - Pushes don't start runs, and neither does `connect-service-source`: both are marked
+     SKIPPED by the watch pattern `__no_auto_deploy__`.
+   - A plain `redeploy` (no `commitSha`/`latestCommit`) reuses the last build: only for
+     rerunning the same code.
+   - Starting a run replaces any deployment still running; Railway marks the old one REMOVED.
 4. Tell the owner what is running, on which commit, and roughly how long it should take.
 
 ### 6.3 Follow and report
@@ -181,14 +185,14 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Item | Status |
 |---|---|
 | `--workers` runner | Done. Tested with a stand-in engine (same results at 1/2/4 workers) |
-| Linux engine setup | Done. Untested with the real `libcg.so` (no data in the cloud session) |
-| Run image + entrypoint | Done. Tested locally with a stand-in engine; never built on Railway |
+| Linux engine setup | Done. Works with the real `libcg.so` on Railway |
+| Run image + entrypoint | Done. Builds and runs on Railway |
 | Upload / `tools/fetch_runs.py` | Done. Tested against a mock S3 server |
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
-| Bucket variable names `BUCKET`, `REGION` | Guessed; `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` are from the docs. First run confirms |
+| Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
 | Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
-| First real run | 2026-12-14: build, Kaggle download, real engine, 200 matches OK; upload hung (fixed, re-testing) |
+| First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | SPRT stopping rule, seeded engine, ladder | Not built |
 | Kaggle env check (stage 3) on Railway | Open |
 | Submitting from the cloud | Open |
@@ -203,6 +207,10 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: Second Railway run passed end to end on `51172c7`: stored data reused,
+  bucket check OK, 200 matches vs `first` 21–179 (10.5% ± 4.2%; first run 6.5%, pooled
+  8.5%, in line with the laptop's 7–8%), 0 errors, 0 fallbacks, 1.6 s on 8 CPUs, 370
+  files uploaded in 9 s. Runs start with `redeploy` + `commitSha`.
 - 2026-12-14: First Railway run: build, data download, real engine and 200 matches worked
   (13–187 vs `first`, 1.6 s on 8 CPUs); the upload hung. Added a bucket check before
   the run, short timeouts, parallel upload and a time limit.
