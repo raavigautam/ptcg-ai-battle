@@ -213,9 +213,9 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
+| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review. v1 and the stage 3 work are on `claude/admiring-hawking-q1hfck` (based on `railway-runs`, no PR yet) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
-| SPRT stopping rule, seeded engine, ladder | Not built |
+| SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Open |
 | Which branch Railway follows long-term | `railway-runs` for now; `main` once merged |

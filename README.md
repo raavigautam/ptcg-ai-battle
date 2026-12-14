@@ -86,12 +86,19 @@ private link to it.
 
 Card names come from `data/` when these tools run. Write-ups go in `evals/error_analysis/`.
 
-## Check against Kaggle's real environment (Docker)
+## Check against Kaggle's real environment
+
+On Railway, set `RUN_CMD` to
+`./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200 --replays all`
+(see `docs/architecture.md` §6.2). On a laptop, in Docker:
 
 ```bash
 ./scripts/build_submission.sh
 ./scripts/docker.sh python tools/kaggle_env_match.py first -n 100 --html 1
 ```
+
+`--replays all|losses|none` saves games in the local runner's replay format, rebuilt from
+Kaggle's step log, so the replay viewer and `analyze_losses.py` read them.
 
 This plays the built archive through Kaggle's own `cabt` environment and official
 Linux engine inside a container, exactly as the leaderboard loads it. It's slower

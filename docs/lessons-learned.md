@@ -11,6 +11,11 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Changing rules and deck together hides what helped.** v1 brought both
+  the play rules and the Metal deck and jumped from about 10% to 96% vs `first`, but
+  which change did how much is unknown. Now: change one thing per A/B where possible,
+  or run the missing combinations (v1 rules with the old deck) to separate them.
+
 - **2026-12-14 · Check a strategy's card claims against the card data.** The owner's
   pasted plan said X-Boot can power Mega Kangaskhan ex and that Latias ex's Skyliner is
   a retreat you activate. The card list says X-Boot only attaches to Psychic/Metal
@@ -45,6 +50,13 @@ Don't paste licensed card data here.
   Now: every error analysis reads games with `tools/narrate.py`, not just counts tags.
 
 ## Engine and Kaggle
+
+- **2026-12-14 · Kaggle's step log is offset and its game log uses names.** In
+  `env.steps`, the observation a player answered is in step i and their answer in step
+  i+1; after a game ends, the waiting player keeps a stale observation from the last
+  game. The per-game final states live in `steps[0][0]["visualize"]`, whose log types are
+  names (`"Result"`), not the engine's numbers (23). Now: `kaggle_env_match.py` handles
+  all three when it rebuilds replays.
 
 - **2026-12-14 · `kaggle-environments` ships its own engine build.** Its `cabt` env loads
   `libcg.so` from the pip package, not from the competition data, so the stage 3 check

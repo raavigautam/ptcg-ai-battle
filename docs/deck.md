@@ -10,7 +10,14 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-The competition's sample deck, unchanged since the baseline (commit bcd352e). Card names
+**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5, branch
+`claude/admiring-hawking-q1hfck`). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
+97.0% ± 1.5% in Kaggle's environment ([results](../evals/2026-12-14_v1-first-run.md)).
+Rules and deck changed together, so how much each one adds is not measured yet.
+
+## Previous deck: the sample (v0, kept in `agents/v0/deck.csv`)
+
+The competition's sample deck, used until v1. Card names
 are left out here because the sample's card data is licensed; the replay viewer shows
 the full list. Shape: 6 Basic Pokémon, 4 Stage 1 Mega ex, 10 Supporters, 4 Items,
 1 Tool, 35 Basic Water Energy.
@@ -19,11 +26,10 @@ Known weaknesses ([analysis](../evals/error_analysis/2026-12-14_v0-vs-first-rail
 only 4 Basics can become the attacker; 35 energy floods the hand; less search than
 `first`'s deck.
 
-## Candidate deck: Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14)
+## Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14; current deck)
 
-**Status: all 60 cards are in the competition card list and the engine accepts and plays
-the deck (2026-12-14). Not in `agent/deck.csv` yet: it waits for the v1 play rules and an
-A/B run.** The list is [`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt), its card
+**Status: in `agent/deck.csv` since v1 (2026-12-14). All 60 cards are in the competition
+card list and the engine accepts and plays the deck.** The list is [`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt), its card
 IDs [`decks/metal_toolbox.csv`](../decks/metal_toolbox.csv); `tools/deck_check.py` checks it.
 
 **Card-list check** (Railway run `20261214-043651_1be24e35-925b-44`, commit d86d79b): every
@@ -217,3 +223,5 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
 - 2026-12-14: v1 built for this deck (`agent/main.py`, scoring rules) with 15
   saved-position tests. Card-text corrections: X-Boot only powers Psychic/Metal
   Pokémon; Skyliner is a passive free retreat for Basics.
+- 2026-12-14: `agent/deck.csv` is now the Metal toolbox (v1); the sample deck moves to
+  `agents/v0/`. Stage 3 (Kaggle's environment) passed: 485–15 vs `first`, 0 errors.

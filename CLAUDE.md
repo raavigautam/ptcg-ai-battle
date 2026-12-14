@@ -70,10 +70,11 @@ needs guesses for hidden cards. It's in the submitted `cg/` package.
   ship the official Linux `libcg.so` from the sample.
 - Local match runner: `tools/run_matches.py A B -n N`. A game takes about 20 ms
   at random speed. It loads agents the way Kaggle does (see below).
-- Reference check: `./scripts/docker.sh python tools/kaggle_env_match.py first -n 100`
-  plays the built `dist/submission.tar.gz` through Kaggle's own `cabt` environment and
-  Linux engine in Docker. About 23× slower than the local runner. Over 400 matches vs
-  `first` the two agreed within noise (7.8% vs 7.0%).
+- Reference check: `tools/kaggle_env_match.py first -n 200 --replays all` plays the built
+  `dist/submission.tar.gz` through Kaggle's own `cabt` environment (it bundles its own
+  engine). Runs on Railway (see `docs/architecture.md` §5) or in laptop Docker
+  (`./scripts/docker.sh`). About 20× slower than the local runner. It agreed with the
+  local runner within noise for v0 (7.8% vs 7.0%) and v1 (95.8% vs 97.0%).
 - **How Kaggle loads `main.py`** (`kaggle_environments/agent.py`), which the agent must
   respect: it `exec()`s the source in an empty namespace (no `__file__` or `__name__`);
   the agent is the **last** callable defined in the file; the agent's folder is on
@@ -120,8 +121,9 @@ earlier ones pass.
    test (SPRT, as Stockfish's testing uses) stops once it is 95% confident either way.
    Default bounds: H0 = no improvement, H1 = +2–3% win rate; adjust as the agent matures.
 3. **Kaggle environment check** (minutes). Run the built archive through
-   `tools/kaggle_env_match.py` in Docker against `first` and `random`. Zero errors
-   required, and win rates within noise of the local runner's.
+   `tools/kaggle_env_match.py` on Railway against `first` and `random`. Zero errors
+   required, and win rates within noise of the local runner's. Its replays go through
+   the same viewer and `analyze_losses.py`.
 4. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
    version, and a few deliberately different styles and decks. Rate all agents with
    TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
