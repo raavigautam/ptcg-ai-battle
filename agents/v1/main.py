@@ -1,0 +1,717 @@
+"""PTCG agent entry point (Kaggle `cabt` environment). v1: rules for the Metal toolbox deck.
+
+Kaggle calls `agent(obs)` once per decision:
+- First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
+- After that: return a list of option indices for `obs["select"]["option"]`, of length
+  between `minCount` and `maxCount`, with no duplicates.
+
+Any invalid answer or exception loses the whole best-of-3 match, so `agent()` always
+falls back to a valid answer.
+
+How Kaggle loads this file (kaggle_environments/agent.py), and what it means here:
+- It runs the source with exec() in an empty namespace: no __file__, no __name__.
+- The agent is the LAST function or class defined in the file, so `agent` must stay last.
+- This folder is on sys.path only while the file loads, so import everything at the top,
+  never inside agent().
+- It calls agent(obs, configuration), and configuration["__raw_path__"] is this file's path.
+
+Strategy (docs/deck.md, "Play rules"): every main-phase option gets a score and the best
+one is played, until only END (or an attack) is left. Setup and search choices rank cards
+by what the board is missing. The game plan: bench Beldum, Latias ex and Mega Kangaskhan
+ex early; Rare Candy into Steven's Metagross ex; X-Boot energy onto the attacker; pivot
+for free with Latias ex (Basics have no retreat cost); attack every turn.
+This file reads the observation as a plain dict and doesn't import the engine's `cg`
+package, so it loads on CI without `data/`.
+"""
+
+import os
+import random
+
+KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
+
+# Why the last move was chosen. The local match runner writes it into replays.
+LAST_REASON = ""
+
+_deck_cache = None
+
+# ---------------------------------------------------------------- card knowledge
+# Our deck (decks/metal_toolbox.txt). Numbers are from the competition card list.
+BELDUM, METANG, METAGROSS = 639, 640, 641
+KANGASKHAN, SKARMORY, CLEFAIRY, GENESECT, LATIAS, FEZANDIPITI = 756, 1064, 272, 547, 184, 140
+LILLIE, PETREL, BOSS, JUDGE = 1227, 1219, 1182, 1213
+ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN = 1121, 1079, 1152, 1086
+ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY, FULL_METAL_LAB = 1139, 1097, 1126, 1244
+E_PSYCHIC, E_METAL = 5, 8
+BASIC_ENERGY = {3: "W", 5: "P", 8: "M"}  # card id -> energy type
+
+# Energy type numbers in `energies`: index into this string (C=0 ... M=8).
+TYPES = "CGRWLPFDMNRT"
+C, P, M = 0, 5, 8
+
+# id: hp, type, stage (0 basic), retreat, attack cost, damage, prizes when knocked out
+POKEMON = {
+    BELDUM: (70, M, 0, 1, (M, C), 30, 1),
+    METANG: (100, M, 1, 2, (M, C), 70, 1),
+    METAGROSS: (340, M, 2, 3, (M, C, C), 200, 2),
+    KANGASKHAN: (300, C, 0, 3, (C, C, C), 250, 3),  # 200 + 50 per heads; ~250 on average
+    SKARMORY: (260, M, 0, 0, (M, M, C), 220, 3),  # Sonic Ripper: 220 to any target
+    CLEFAIRY: (190, P, 0, 1, (P, C), 20, 2),  # +20 per benched Pokémon (both sides)
+    GENESECT: (220, M, 0, 2, (M, M, C), 150, 2),
+    LATIAS: (210, P, 0, 2, (P, P, C), 200, 2),
+    FEZANDIPITI: (210, 7, 0, 1, (C, C, C), 100, 2),
+}
+ATTACKER_RANK = {METAGROSS: 100, SKARMORY: 90, GENESECT: 80, KANGASKHAN: 70, LATIAS: 60,
+                 FEZANDIPITI: 30, CLEFAIRY: 20, METANG: 10, BELDUM: 5}
+# Known opponent cards (the starter deck): weakness type and prizes.
+WEAKNESS = {722: M, 723: M, 721: 4}
+OPP_PRIZES = {723: 3}
+
+# Main-phase option types.
+T_NUMBER, T_YES, T_NO, T_CARD = 0, 1, 2, 3
+T_PLAY, T_ATTACH, T_EVOLVE, T_ABILITY, T_RETREAT, T_ATTACK, T_END = 7, 8, 9, 10, 12, 13, 14
+# Decision contexts.
+X_MAIN, X_SETUP_ACTIVE, X_SETUP_BENCH, X_SWITCH, X_TO_ACTIVE, X_TO_BENCH = 0, 1, 2, 3, 4, 5
+X_TO_HAND, X_DISCARD, X_FROM_DISCARD, X_TARGET = 7, 8, 9, 15
+X_ATTACH_TARGET, X_PICK_FROM_DECK, X_PAY_ENERGY, X_EVOLVE_TARGET, X_COUNT, X_GO_FIRST = 21, 22, 30, 37, 38, 41
+# Areas.
+A_DECK, A_HAND, A_DISCARD, A_ACTIVE, A_BENCH, A_STADIUM = 1, 2, 3, 4, 5, 7
+
+
+def deck_folders(configuration) -> list[str]:
+    """Where deck.csv may be: next to this file (however it was loaded), Kaggle's dir, cwd."""
+    folders = []
+    raw_path = (configuration or {}).get("__raw_path__") if hasattr(configuration, "get") else None
+    if isinstance(raw_path, str):
+        folders.append(os.path.dirname(os.path.abspath(raw_path)))
+    if "__file__" in globals():
+        folders.append(os.path.dirname(os.path.abspath(globals()["__file__"])))
+    return [*folders, KAGGLE_AGENT_DIR, os.getcwd()]
+
+
+def read_deck(configuration=None) -> list[int]:
+    """Return the 60 card IDs from deck.csv."""
+    global _deck_cache
+    if _deck_cache is None:
+        for folder in deck_folders(configuration):
+            path = os.path.join(folder, "deck.csv")
+            if os.path.exists(path):
+                with open(path) as f:
+                    ids = [int(line) for line in f.read().split() if line.strip()]
+                if len(ids) != 60:
+                    raise ValueError(f"{path} has {len(ids)} cards, expected 60")
+                _deck_cache = ids
+                break
+        else:
+            raise FileNotFoundError("deck.csv not found")
+    return list(_deck_cache)
+
+
+def safe_default(select: dict) -> list[int]:
+    """The simplest valid answer: the first minCount options (at least one if allowed)."""
+    n = len(select["option"])
+    k = max(select["minCount"], min(1, select["maxCount"]))
+    return list(range(min(k, n)))
+
+
+def is_valid(choice, select: dict) -> bool:
+    n = len(select["option"])
+    return (
+        isinstance(choice, list)
+        and all(isinstance(i, int) and 0 <= i < n for i in choice)
+        and len(set(choice)) == len(choice)
+        and select["minCount"] <= len(choice) <= select["maxCount"]
+    )
+
+
+# ---------------------------------------------------------------- board view
+class Board:
+    """The parts of an observation the rules use, from the acting player's side."""
+
+    def __init__(self, obs: dict):
+        cur = obs["current"]
+        self.obs, self.cur, self.sel = obs, cur, obs["select"]
+        self.me = cur["yourIndex"]
+        self.my, self.opp = cur["players"][self.me], cur["players"][1 - self.me]
+        self.turn = cur.get("turn", 0)
+        first = cur.get("firstPlayer", -1)
+        self.my_turn_no = (self.turn + 1) // 2 if first == self.me else self.turn // 2
+        self.hand = [c["id"] for c in (self.my.get("hand") or [])]
+        self.active = (self.my.get("active") or [None])[0]
+        self.bench = list(self.my.get("bench") or [])
+        self.in_play = [p for p in [self.active, *self.bench] if p]
+        self.opp_active = (self.opp.get("active") or [None])[0]
+        self.opp_bench = list(self.opp.get("bench") or [])
+        self.bench_room = self.my.get("benchMax", 5) - len(self.bench)
+        self.discard = [c["id"] for c in (self.my.get("discard") or [])]
+        self.my_prizes = len(self.my.get("prize") or [])
+        self.opp_prizes = len(self.opp.get("prize") or [])
+        self.stadium = cur.get("stadium") or []
+        self.deck_left = self._deck_left()
+
+    def _deck_left(self) -> dict[int, int]:
+        """Our cards not seen anywhere (deck or prizes): the deck list minus every known zone."""
+        try:
+            left: dict[int, int] = {}
+            for c in read_deck():
+                left[c] = left.get(c, 0) + 1
+        except (OSError, ValueError):
+            return {}
+        seen = list(self.hand) + list(self.discard)
+        for p in self.in_play:
+            seen.append(p["id"])
+            seen += [c["id"] for c in p.get("preEvolution") or []]
+            seen += [c["id"] for c in p.get("energyCards") or []]
+            seen += [c["id"] for c in p.get("tools") or []]
+        seen += [s["id"] for s in self.stadium if s.get("playerIndex") == self.me]
+        for c in seen:
+            if left.get(c, 0) > 0:
+                left[c] -= 1
+        return left
+
+    def count(self, card_id: int) -> int:
+        return sum(1 for p in self.in_play if p["id"] == card_id)
+
+    def has(self, card_id: int) -> bool:
+        return self.count(card_id) > 0
+
+    def in_deck(self, card_id: int) -> int:
+        return self.deck_left.get(card_id, 0)
+
+    def beldum_lines(self) -> int:
+        return self.count(BELDUM) + self.count(METANG) + self.count(METAGROSS)
+
+    def card_at(self, area: int, index: int, player: int | None = None) -> dict | None:
+        """The card an option points at."""
+        pl = self.cur["players"][self.me if player is None else player]
+        try:
+            if area == A_HAND:
+                return (pl.get("hand") or [])[index]
+            if area == A_ACTIVE:
+                return (pl.get("active") or [])[0]
+            if area == A_BENCH:
+                return (pl.get("bench") or [])[index]
+            if area == A_DISCARD:
+                return (pl.get("discard") or [])[index]
+            if area == A_DECK:
+                return (self.sel.get("deck") or [])[index]
+            if area == A_STADIUM:
+                return self.stadium[index]
+        except (IndexError, TypeError):
+            return None
+        return None
+
+    def metal_lab_up(self) -> bool:
+        return any(s.get("id") == FULL_METAL_LAB for s in self.stadium)
+
+
+def energies(p: dict) -> list[int]:
+    return list(p.get("energies") or [])
+
+
+def missing_cost(p: dict, cost=None) -> int:
+    """How many more energies Pokémon `p` needs for its attack (0 = can attack)."""
+    info = POKEMON.get(p["id"])
+    if info is None and cost is None:
+        return 9
+    need = list(cost if cost is not None else info[4])
+    have = energies(p)
+    unmatched = 0
+    for t in [x for x in need if x != C]:
+        if t in have:
+            have.remove(t)
+        else:
+            unmatched += 1
+    return unmatched + max(0, need.count(C) - len(have))
+
+
+def needs_type(p: dict, etype: int) -> bool:
+    """Would one energy of `etype` bring `p` closer to attacking?"""
+    info = POKEMON.get(p["id"])
+    if info is None or missing_cost(p) == 0:
+        return False
+    need = list(info[4])
+    have = energies(p)
+    for t in [x for x in need if x != C]:
+        if t in have:
+            have.remove(t)
+        elif t == etype:
+            return True
+    return need.count(C) > len(have)
+
+
+def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int = 0) -> int:
+    info = POKEMON.get(attacker_id)
+    if info is None or target is None:
+        return 0
+    dmg = info[5]
+    if attacker_id == CLEFAIRY:
+        dmg += 20 * bench_count
+    if WEAKNESS.get(target["id"]) == info[1]:
+        dmg *= 2
+    return dmg
+
+
+def opp_prize_value(p: dict) -> int:
+    if p["id"] in OPP_PRIZES:
+        return OPP_PRIZES[p["id"]]
+    return 2 if p.get("maxHp", 0) >= 190 else 1
+
+
+def primary_attacker(board: Board) -> dict | None:
+    """The Pokémon our energy should go to: best attacker in play, nearest to ready."""
+    best, best_key = None, None
+    for p in board.in_play:
+        rank = ATTACKER_RANK.get(p["id"], 0)
+        if p["id"] == BELDUM and (RARE_CANDY in board.hand and METAGROSS in board.hand):
+            rank = 95  # about to become Metagross ex; energy carries over
+        key = (rank, -missing_cost(p))
+        if best_key is None or key > best_key:
+            best, best_key = p, key
+    return best
+
+
+def ready(p: dict) -> bool:
+    return POKEMON.get(p["id"]) is not None and missing_cost(p) == 0
+
+
+# ---------------------------------------------------------------- card values
+def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> int:
+    """How much we want this Basic on the bench now (0 = don't bench it)."""
+    lines = sum(1 for c in bench_ids if c in (BELDUM, METANG, METAGROSS))
+    have = bench_ids.count(card_id)
+    keep_open = room <= 1  # last slot stays open for Fezandipiti ex / Clefairy
+    if card_id == BELDUM:
+        return 90 if lines < 2 else (60 if lines < 3 and not keep_open else 0)
+    if card_id == LATIAS:
+        return 85 if have == 0 else 0
+    if card_id == KANGASKHAN:
+        return 80 if have == 0 and not keep_open else 0
+    if card_id == GENESECT:
+        return 75 if have == 0 and not keep_open else 0
+    if card_id == SKARMORY:
+        return 70 if have == 0 and not keep_open else 0
+    if card_id == FEZANDIPITI:
+        return 40 if have == 0 and room >= 1 and board.my_turn_no >= 2 else 0
+    if card_id == CLEFAIRY:
+        return 0
+    return 0
+
+
+def active_value(card_id: int) -> int:
+    """Preference for our first Active: a tank or a free pivot, never Beldum if avoidable."""
+    return {KANGASKHAN: 100, LATIAS: 90, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60,
+            CLEFAIRY: 50, BELDUM: 10}.get(card_id, 30)
+
+
+def need_value(card_id: int, board: Board) -> int:
+    """How much we want this card in hand now (for searches)."""
+    hand = board.hand
+    beldum_in_play = any(p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play)
+    metang_in_play = board.has(METANG)
+    if card_id == METAGROSS:
+        if METAGROSS in hand:
+            return 30
+        return 100 if (beldum_in_play and RARE_CANDY in hand) or metang_in_play else 85
+    if card_id == RARE_CANDY:
+        if RARE_CANDY in hand:
+            return 20
+        return 98 if beldum_in_play and METAGROSS in hand else 70
+    if card_id == TROLLEY:
+        return 97 if board.bench_room >= 3 and board.my_turn_no <= 2 else 30
+    if card_id == METANG:
+        return 75 if board.has(BELDUM) and not metang_in_play and RARE_CANDY not in hand else 25
+    if card_id == BELDUM:
+        return 88 if board.beldum_lines() + hand.count(BELDUM) < 2 else 35
+    if card_id == LATIAS:
+        return 86 if not board.has(LATIAS) and LATIAS not in hand else 10
+    if card_id == KANGASKHAN:
+        return 80 if not board.has(KANGASKHAN) and KANGASKHAN not in hand else 15
+    if card_id == GENESECT:
+        return 70 if not board.has(GENESECT) and GENESECT not in hand else 10
+    if card_id == SKARMORY:
+        return 65 if not board.has(SKARMORY) and SKARMORY not in hand else 10
+    if card_id == POFFIN:
+        return 60 if board.beldum_lines() < 2 else 15
+    if card_id == ULTRA_BALL:
+        return 55
+    if card_id == BOSS:
+        return 50 if board.opp_prizes <= 3 else 25
+    if card_id == FULL_METAL_LAB:
+        return 45 if not board.metal_lab_up() and FULL_METAL_LAB not in hand else 5
+    if card_id == LILLIE:
+        return 42
+    if card_id == POKE_PAD:
+        return 40
+    if card_id == PETREL:
+        return 38
+    if card_id == FEZANDIPITI:
+        return 35 if not board.has(FEZANDIPITI) else 5
+    if card_id in (E_METAL, E_PSYCHIC):
+        return 33
+    if card_id == NIGHT_STRETCHER:
+        return 25
+    if card_id == ENERGY_RECYCLER:
+        return 15
+    if card_id == CLEFAIRY:
+        return 12
+    if card_id == JUDGE:
+        return 10
+    return 20
+
+
+def keep_value(card_id: int, board: Board) -> int:
+    """How much we want to keep this card in hand (lowest gets discarded)."""
+    if card_id in (E_METAL, E_PSYCHIC):
+        return 40 if board.hand.count(card_id) <= 1 else 15
+    return need_value(card_id, board) + (30 if card_id in (METAGROSS, RARE_CANDY) else 0)
+
+
+# ---------------------------------------------------------------- main phase
+def score_main(o: dict, board: Board) -> tuple[int, str]:
+    t = o.get("type")
+    hand = board.hand
+    if t == T_END:
+        return 0, "end"
+    if t == T_ATTACK:
+        return score_attack(o, board)
+    if t == T_PLAY:
+        cid = hand[o["index"]] if o.get("index") is not None and o["index"] < len(hand) else None
+        return score_play(cid, board)
+    if t == T_ATTACH:
+        return score_attach(o, board)
+    if t == T_EVOLVE:
+        cid = hand[o["index"]] if o.get("index") is not None and o["index"] < len(hand) else None
+        target = board.card_at(o.get("inPlayArea"), o.get("inPlayIndex", 0))
+        if cid == METAGROSS:
+            return 93, "evolve Metagross ex"
+        if cid == METANG and target is not None:
+            combo = RARE_CANDY in hand and METAGROSS in hand
+            return (20 if combo else 86), "evolve Metang"
+        return 50, "evolve"
+    if t == T_ABILITY:
+        return score_ability(o, board)
+    if t == T_RETREAT:
+        return score_retreat(board)
+    return 1, "other"
+
+
+def score_play(cid, board: Board) -> tuple[int, str]:
+    hand, room = board.hand, board.bench_room
+    if cid in POKEMON and POKEMON[cid][2] == 0:
+        v = bench_value(cid, board, [p["id"] for p in board.bench], room)
+        return (v, "bench basic") if room > 0 else (0, "bench full")
+    if cid == TROLLEY:
+        basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY))
+        return (96, "Trolley: fill bench") if room >= 2 and basics >= 2 else (0, "Trolley later")
+    if cid == POFFIN:
+        ok = room >= 1 and board.in_deck(BELDUM) > 0 and board.beldum_lines() < 3
+        return (91, "Poffin: Beldum") if ok else (0, "Poffin later")
+    if cid == RARE_CANDY:
+        ok = METAGROSS in hand and board.my_turn_no >= 2 and any(
+            p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play)
+        return (94, "Rare Candy -> Metagross ex") if ok else (0, "Rare Candy later")
+    if cid == ULTRA_BALL:
+        others = len(hand) - 1
+        want = max((need_value(c, board) for c in (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY)
+                    if board.in_deck(c)), default=0)
+        junk = sorted(keep_value(c, board) for i, c in enumerate(hand) if c != ULTRA_BALL)[:2]
+        ok = others >= 2 and want >= 70 and sum(junk) <= 2 * 45
+        return (80, "Ultra Ball") if ok else (0, "Ultra Ball later")
+    if cid == POKE_PAD:
+        want = max(need_value(BELDUM, board) if board.in_deck(BELDUM) else 0,
+                   need_value(METANG, board) if board.in_deck(METANG) else 0)
+        return (82, "Poké Pad") if want >= 70 else (5, "Poké Pad (thin)")
+    if cid == PETREL or cid == LILLIE or cid == JUDGE or cid == BOSS:
+        return score_supporter(cid, board)
+    if cid == FULL_METAL_LAB:
+        ours = any(p["id"] in (METAGROSS, SKARMORY, GENESECT, BELDUM, METANG) for p in board.in_play)
+        return (60, "Full Metal Lab") if ours and not board.metal_lab_up() else (0, "Lab later")
+    if cid == ENERGY_RECYCLER:
+        in_discard = sum(1 for c in board.discard if c in (E_METAL, E_PSYCHIC))
+        in_deck = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC)
+        return (55, "Energy Recycler") if in_discard >= 3 and in_deck <= 3 else (0, "Recycler later")
+    if cid == NIGHT_STRETCHER:
+        useful = any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
+        return (45, "Night Stretcher") if useful else (0, "Stretcher later")
+    return 10, "play"
+
+
+def score_supporter(cid, board: Board) -> tuple[int, str]:
+    hand = board.hand
+    if cid == BOSS:
+        ko = boss_target(board)
+        return (85, "Boss's Orders for a knockout") if ko is not None else (0, "Boss later")
+    if cid == JUDGE:
+        return (35, "Judge") if board.opp.get("handCount", 0) >= 7 and len(hand) <= 3 else (0, "Judge later")
+    others = [c for c in hand if c != cid]
+    if cid == PETREL:
+        key_missing = (need_value(RARE_CANDY, board) >= 90 or need_value(TROLLEY, board) >= 90)
+        if key_missing:
+            return 79, "Petrel for a key Trainer"
+        return (60 if len(others) >= 4 else 50), "Petrel"
+    if cid == LILLIE:
+        if len(others) <= 3:
+            return 78, "Lillie: small hand"
+        return (58 if board.my_prizes == 6 else 45), "Lillie"
+    return 10, "supporter"
+
+
+def boss_target(board: Board) -> dict | None:
+    """An opponent's benched Pokémon our ready Active can knock out, worth more than their Active."""
+    a = board.active
+    if a is None or not ready(a) or a["id"] == SKARMORY:
+        return None
+    best = None
+    for p in board.opp_bench:
+        knockout = p["hp"] <= damage(a["id"], p, board)
+        if knockout and (best is None or opp_prize_value(p) > opp_prize_value(best)):
+            best = p
+    if best is None:
+        return None
+    opp_a = board.opp_active
+    if opp_a is not None and opp_a["hp"] <= damage(a["id"], opp_a, board) and opp_prize_value(opp_a) >= opp_prize_value(best):
+        return None
+    return best
+
+
+def score_attach(o: dict, board: Board) -> tuple[int, str]:
+    hand = board.hand
+    cid = hand[o["index"]] if o.get("index") is not None and o["index"] < len(hand) else None
+    etype = {E_METAL: M, E_PSYCHIC: P}.get(cid, C)
+    target = board.card_at(o.get("inPlayArea"), o.get("inPlayIndex", 0))
+    if target is None:
+        return 30, "attach"
+    prim = primary_attacker(board)
+    tid = target["id"]
+    if tid == SKARMORY and len(energies(target)) >= 3:
+        return 20, "attach (Skarmory full)"
+    if prim is not None and target is prim and needs_type(target, etype):
+        return 75, "attach to main attacker"
+    if target is board.active and needs_type(target, etype):
+        return 72, "attach to Active"
+    if needs_type(target, etype):
+        return 65 + ATTACKER_RANK.get(tid, 0) // 20, "attach to attacker"
+    if tid == BELDUM and METAGROSS in hand:
+        return 62, "attach to Beldum (Metagross soon)"
+    return 40 + ATTACKER_RANK.get(tid, 0) // 10, "attach"
+
+
+def score_ability(o: dict, board: Board) -> tuple[int, str]:
+    card = board.card_at(o.get("area"), o.get("index", 0))
+    cid = card["id"] if card else None
+    if cid == METAGROSS:
+        return (92, "X-Boot") if board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC) > 0 else (30, "X-Boot (no energy)")
+    if cid == GENESECT:
+        want = board.in_deck(METAGROSS) + board.in_deck(METANG) > 0 and (board.has(BELDUM) or board.has(METANG))
+        return (91, "Metallic Signal") if want else (0, "Metallic Signal later")
+    if cid == KANGASKHAN:
+        return (89, "Run Errand") if board.my.get("deckCount", 0) >= 5 else (0, "Run Errand: deck low")
+    if cid == FEZANDIPITI:
+        return (88, "Flip the Script") if board.my.get("deckCount", 0) >= 6 else (0, "Flip the Script: deck low")
+    return 25, "ability"
+
+
+def best_bench_attacker(board: Board) -> dict | None:
+    best = None
+    for p in board.bench:
+        if ready(p) and p["id"] in ATTACKER_RANK:
+            key = damage(p["id"], board.opp_active, board) + ATTACKER_RANK[p["id"]]
+            if best is None or key > best[0]:
+                best = (key, p)
+    return best[1] if best else None
+
+
+def retreat_cost(board: Board) -> int:
+    a = board.active
+    if a is None:
+        return 9
+    info = POKEMON.get(a["id"])
+    if info is not None and info[2] == 0 and board.has(LATIAS):
+        return 0  # Skyliner: our Basics have no retreat cost
+    return info[3] if info else 9
+
+
+def score_retreat(board: Board) -> tuple[int, str]:
+    a = board.active
+    if a is None or board.cur.get("retreated"):
+        return 0, "no retreat"
+    cost = retreat_cost(board)
+    if cost > len(energies(a)):
+        return 0, "can't pay retreat"
+    target = best_bench_attacker(board)
+    opp_a = board.opp_active
+    if target is None:
+        return 0, "no ready attacker on bench"
+    my_dmg = damage(a["id"], opp_a, board) if ready(a) else 0
+    their_dmg = damage(target["id"], opp_a, board)
+    if a["id"] == KANGASKHAN and a["hp"] <= 200 and cost == 0:
+        return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
+    if their_dmg > my_dmg and (cost == 0 or not ready(a)):
+        return 64, "pivot to a stronger attacker"
+    return 0, "stay"
+
+
+def score_attack(o: dict, board: Board) -> tuple[int, str]:
+    a = board.active
+    if a is None:
+        return 50, "attack"
+    dmg = damage(a["id"], board.opp_active, board, len(board.bench) + len(board.opp_bench))
+    opp_a = board.opp_active
+    if opp_a is not None and dmg >= opp_a["hp"]:
+        return 52, "attack: knockout"
+    return 50, "attack"
+
+
+# ---------------------------------------------------------------- other decisions
+def pick(scores: list[float], select: dict, take_all_positive: bool = True) -> list[int]:
+    """Indices of the best options: as many as are worth taking, within min/max."""
+    order = sorted(range(len(scores)), key=lambda i: -scores[i])
+    k = select["maxCount"]
+    if take_all_positive:
+        k = min(k, max(select["minCount"], sum(1 for s in scores if s > 0)))
+    else:
+        k = select["minCount"]
+    return order[:max(k, select["minCount"])]
+
+
+def option_card(o: dict, board: Board) -> dict | None:
+    if o.get("area") is None:
+        return None
+    return board.card_at(o["area"], o.get("index", 0), o.get("playerIndex"))
+
+
+def choose_other(board: Board) -> tuple[list[int], str]:
+    sel = board.sel
+    ctx, opts = sel.get("context"), sel["option"]
+    if ctx == X_GO_FIRST:
+        no = [i for i, o in enumerate(opts) if o.get("type") == T_NO]
+        return (no[:1] or [0]), "go second"
+    if ctx == X_COUNT:
+        best = max(range(len(opts)), key=lambda i: opts[i].get("number", 0))
+        return [best], "take the most"
+    cards = [option_card(o, board) for o in opts]
+    ids = [c["id"] if c else None for c in cards]
+
+    if ctx == X_SETUP_ACTIVE:
+        return pick([active_value(c) for c in ids], sel), "setup Active"
+    if ctx in (X_SETUP_BENCH, X_TO_BENCH):
+        chosen, bench_ids = [], [p["id"] for p in board.bench]
+        room = board.bench_room
+        for _ in range(sel["maxCount"]):
+            vals = [bench_value(c, board, bench_ids, room) if i not in chosen and c is not None else -1
+                    for i, c in enumerate(ids)]
+            if not vals:
+                break
+            i = max(range(len(vals)), key=lambda j: vals[j])
+            if vals[i] <= 0 and len(chosen) >= sel["minCount"]:
+                break
+            chosen.append(i)
+            bench_ids.append(ids[i])
+            room -= 1
+        return chosen, "bench Basics"
+    if ctx in (X_TO_ACTIVE, X_SWITCH):
+        mine = all(o.get("playerIndex", board.me) == board.me for o in opts)
+        if mine:
+            return pick([promote_value(c, board) for c in cards], sel), "promote"
+        return pick([gust_value(c, board) for c in cards], sel), "gust"
+    if ctx == X_TO_HAND:
+        return pick([need_value(c, board) if c is not None else 0 for c in ids], sel), "search"
+    if ctx == X_DISCARD:
+        vals = [-keep_value(c, board) if c is not None else 0 for c in ids]
+        return pick(vals, sel, take_all_positive=False), "discard least useful"
+    if ctx == X_FROM_DISCARD:
+        return pick([1] * len(opts), sel), "recover"
+    if ctx == X_TARGET:
+        return pick([target_value(c, board, o) for c, o in zip(cards, opts, strict=False)], sel), "target"
+    if ctx == X_ATTACH_TARGET:
+        prim = primary_attacker(board)
+        vals = [(100 if prim is not None and c is not None and c.get("serial") == prim.get("serial") else 0)
+                + (ATTACKER_RANK.get(c["id"], 0) if c else 0) - (40 if c and missing_cost(c) == 0 else 0)
+                for c in cards]
+        return pick(vals, sel), "X-Boot target"
+    if ctx == X_PICK_FROM_DECK:
+        vals = [2 if c == E_METAL else 1 for c in ids]
+        return pick(vals, sel), "energy from deck"
+    if ctx == X_PAY_ENERGY:
+        return pick([1] * len(opts), sel, take_all_positive=False), "pay energy"
+    if ctx == X_EVOLVE_TARGET:
+        vals = []
+        for o in opts:
+            t = board.card_at(o.get("inPlayArea"), o.get("inPlayIndex", 0))
+            vals.append((50 if o.get("inPlayArea") == A_ACTIVE else 0) + (len(energies(t)) if t else 0))
+        return pick(vals, sel), "Rare Candy target"
+    # Yes/no and anything else: say yes, take what is offered.
+    yes = [i for i, o in enumerate(opts) if o.get("type") == T_YES]
+    if yes:
+        return yes[:1], "yes"
+    vals = [need_value(c, board) if c is not None else 1 for c in ids]
+    return pick(vals, sel), f"context {ctx}"
+
+
+def promote_value(card: dict | None, board: Board) -> float:
+    if card is None:
+        return 0
+    cid = card["id"]
+    v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
+    v += {KANGASKHAN: 60, LATIAS: 50, METAGROSS: 45, SKARMORY: 40, GENESECT: 35, FEZANDIPITI: 20,
+          CLEFAIRY: 10, METANG: 5, BELDUM: 0}.get(cid, 10)
+    return v + card.get("hp", 0) / 100
+
+
+def gust_value(card: dict | None, board: Board) -> float:
+    if card is None:
+        return 0
+    a = board.active
+    dmg = damage(a["id"], card, board) if a else 0
+    return (100 * opp_prize_value(card) if card["hp"] <= dmg else 0) + (400 - card["hp"]) / 10
+
+
+def target_value(card: dict | None, board: Board, o: dict) -> float:
+    """Where to put damage from an attack or effect: a knockout worth the most prizes."""
+    if card is None:
+        return 0
+    if o.get("playerIndex", 1 - board.me) == board.me:
+        return -card.get("hp", 0)  # an effect hurting our own: pick the least harmful... unknown
+    a = board.active
+    dmg = POKEMON[a["id"]][5] if a and a["id"] in POKEMON else 100
+    return (100 * opp_prize_value(card) if card["hp"] <= dmg else 0) + (400 - card["hp"]) / 10
+
+
+# ---------------------------------------------------------------- entry
+def choose(obs: dict) -> tuple[list[int], str]:
+    """Pick options for the current selection. Returns (choice, reason)."""
+    select = obs["select"]
+    board = Board(obs)
+    if select.get("context") == X_MAIN:
+        scored = [score_main(o, board) for o in select["option"]]
+        best = max(range(len(scored)), key=lambda i: scored[i][0])
+        if scored[best][0] <= 0:
+            end = [i for i, o in enumerate(select["option"]) if o.get("type") == T_END]
+            if end:
+                return [end[0]], "end turn"
+        return [best], scored[best][1]
+    return choose_other(board)
+
+
+def random_choice(select: dict) -> list[int]:
+    n = len(select["option"])
+    k = random.randint(select["minCount"], min(select["maxCount"], n))
+    return random.sample(range(n), k)
+
+
+def agent(obs: dict, configuration=None) -> list[int]:
+    global LAST_REASON
+    if obs.get("select") is None:
+        LAST_REASON = "deck"
+        return read_deck(configuration)
+
+    select = obs["select"]
+    try:
+        choice, reason = choose(obs)
+        if is_valid(choice, select):
+            LAST_REASON = reason
+            return choice
+        LAST_REASON = f"fallback: invalid choice {choice!r} from '{reason}'"
+    except Exception as e:  # noqa: BLE001 - never lose a match to a bug
+        LAST_REASON = f"fallback: {type(e).__name__}: {e}"
+    return safe_default(select)
