@@ -137,7 +137,8 @@ def main():
     bench = [b for g in games for b in g["bench_sizes"]]
     print(f"\nA attacked on {attacks}/{turns} turns ({attacks / max(turns, 1):.0%});"
           f" average bench size at A's turns {sum(bench) / max(len(bench), 1):.2f}")
-    took = [6 - g["opp_prizes_left"] for g in games if "opp_prizes_left" in g]
+    # Each player takes prizes from their own pile, so A's prizes taken = 6 - A's prizes left.
+    took = [6 - g["a_prizes_left"] for g in games if "a_prizes_left" in g]
     print(f"prizes A took before losing: average {sum(took) / max(len(took), 1):.2f},"
           f" zero in {sum(1 for t in took if t == 0)} of {len(took)} games")
 

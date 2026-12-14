@@ -11,6 +11,20 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · v1 loses on its first turn, not in the late game.** By the end of our
+  second turn Metagross ex was in play in 67% of wins but 24% of losses, and at the start
+  of that turn wins held Beldum + Rare Candy + Metagross ex 53% of the time vs 13% in
+  losses. The first-turn searches chased Basics and Trolley instead of the next turn's
+  combo. Now: v2 plans the first turn around the second-turn Metagross ex.
+  ([analysis](../evals/error_analysis/2026-12-14_v1-vs-first.md))
+- **2026-12-14 · Compare losses with wins before calling something a cause.** Idle tanks
+  in the Active spot and Ultra Ball discards were as common in wins as in losses; the
+  early Metagross ex was what differed. Now: every error analysis counts each pattern in
+  a sample of wins too.
+- **2026-12-14 · Answering "go second" plus `first` choosing "go first" means v1 never
+  goes first.** All 1,106 games of the v1 run were played second, so the first-vs-second
+  question can only be answered with a test that forces each side.
+
 - **2026-12-14 · Changing rules and deck together hides what helped.** v1 brought both
   the play rules and the Metal deck and jumped from about 10% to 96% vs `first`, but
   which change did how much is unknown. Now: change one thing per A/B where possible,
@@ -76,6 +90,12 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · A summary statistic was wrong and I repeated it.** `analyze_losses.py`
+  printed "prizes A took" from the opponent's prize pile; I reported v1's losses as
+  close races (5.2–5.7 prizes) when v1 took 1.3. Reading one game showed it. Now: the
+  tool is fixed, and a headline number gets checked against a few games before it's
+  reported.
 
 - **2026-12-14 · New threads start from `main`, not from the branch we work on.** All
   the docs, the session hook, Railway setup and v1 lived on `railway-runs` and a
