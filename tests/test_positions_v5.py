@@ -104,7 +104,10 @@ def test_x_boot_psychic_on_excadrill_once_it_has_three_metal():
 
 
 def test_energy_fit_typed_slots_first():
-    assert v1.energy_fit(mon(v1.LATIAS), v1.M) == 0  # Latias ex: Psychic, Psychic before Colorless
+    assert v1.energy_fit(mon(v1.LATIAS), v1.M) == 1  # fills Latias ex's Colorless slot
+    assert v1.energy_fit(mon(v1.METAGROSS), v1.P) == 1  # Metal + Psychic arrive one at a time
+    assert v1.energy_fit(mon(v1.DEOXYS), v1.M) == 0
+    assert v1.energy_fit(mon(v1.EXCADRILL, energies=[M_EN]), v1.P) == 0
     assert v1.energy_fit(mon(v1.LATIAS, energies=[P_EN, P_EN]), v1.M) == 1
     assert v1.energy_fit(mon(v1.GENESECT, energies=[M_EN]), v1.M) == 2
     assert v1.energy_fit(mon(v1.METAGROSS, energies=[M_EN]), v1.P) == 1

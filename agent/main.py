@@ -309,9 +309,12 @@ EXTRA_ENERGY = {EXCADRILL: EXCADRILL_FULL, DEOXYS: 5}  # attacks that grow with 
 
 def energy_fit(p: dict, etype: int) -> int:
     """How well one Basic Energy of `etype` suits `p` (v5 Fix 1, X-Boot):
-    2 = fills a typed slot of its attack; 1 = useful once the typed slots are met (a
-    Colorless slot, or Excadrill's / Deoxys's two extra Energy); 0 = no use yet, because
-    a typed slot is still open and this energy can't fill it."""
+    2 = fills a typed slot of its attack; 1 = fills a Colorless slot, or one of Excadrill's /
+    Deoxys's two extra Energy once their typed slots are met; 0 = no use.
+    A first cut refused off-type energy while any typed slot was open (strategy doc §3 Fix 1)
+    and lost 11 points to v2 (25.6% vs 36.4%, run 20261214-205219_d65d95a1-0e11-42): X-Boot
+    places its two energies one at a time, so a Psychic placed before the Metal was turned
+    away from an empty Metagross ex, which then ended one short."""
     info = POKEMON.get(p["id"])
     if info is None:
         return 0
@@ -324,10 +327,10 @@ def energy_fit(p: dict, etype: int) -> int:
             unmet.append(t)
     if etype in unmet:
         return 2
-    if unmet:
-        return 0  # off-type energy only after the typed requirements are met
     if info[4].count(C) > len(have):
-        return 1
+        return 1  # a Colorless slot is still open
+    if unmet:
+        return 0  # only typed slots left, and this energy can't fill them
     return 1 if len(energies(p)) < EXTRA_ENERGY.get(p["id"], 0) else 0
 
 
