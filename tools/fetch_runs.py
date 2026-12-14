@@ -1,0 +1,70 @@
+"""List or download Railway runs from the storage bucket (see railway/upload_results.py).
+
+  python tools/fetch_runs.py list            # run ids, newest last, with each run's summary
+  python tools/fetch_runs.py get <run_id>    # into runs/<run_id>/ locally (git-ignored)
+
+Needs the same S3_* variables as railway/upload_results.py (copy them from the bucket's
+Credentials tab in Railway). Downloaded replays work with tools/narrate.py and
+tools/analyze_losses.py.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import boto3
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def client():
+    return boto3.client(
+        "s3",
+        endpoint_url=os.environ["S3_ENDPOINT"],
+        aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
+        region_name=os.environ.get("S3_REGION") or "auto",
+    )
+
+
+def keys(s3, bucket, prefix):
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            yield obj["Key"]
+
+
+def list_runs(s3, bucket):
+    for key in sorted(k for k in keys(s3, bucket, "runs/") if k.endswith("/logs/runs.jsonl")):
+        run_id = key.split("/")[1]
+        lines = s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode().splitlines()
+        for line in lines:
+            s = json.loads(line)
+            print(f"{run_id}  {s['a']} vs {s['b']}  {s['match_w']}-{s['match_l']}-{s['match_d']}"
+                  f"  win {s['match_win_rate']:.1%}  errors A/B {s['errors_a']}/{s['errors_b']}"
+                  f"  workers {s.get('workers', 1)}  {s['seconds']}s")
+
+
+def get_run(s3, bucket, run_id, dest_root=ROOT / "runs"):
+    prefix = f"runs/{run_id}/"
+    n = 0
+    for key in keys(s3, bucket, prefix):
+        dest = dest_root / run_id / key[len(prefix):]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        s3.download_file(bucket, key, str(dest))
+        n += 1
+    print(f"Downloaded {n} files to {(dest_root / run_id).relative_to(ROOT)}/")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("list", "get") or (sys.argv[1] == "get" and len(sys.argv) != 3):
+        sys.exit(__doc__)
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    if sys.argv[1] == "list":
+        list_runs(s3, bucket)
+    else:
+        get_run(s3, bucket, sys.argv[2])
+
+
+if __name__ == "__main__":
+    main()

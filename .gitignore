@@ -22,6 +22,7 @@ venv/
 # Logs and replays
 logs/
 replays/
+runs/
 *.log
 
 # OS / editors
