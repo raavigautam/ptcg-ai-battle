@@ -110,7 +110,10 @@ Tools: `python tools/narrate.py <replay>` prints one game turn by turn with card
 `python tools/analyze_losses.py replays/<run>` tags missed actions at the end of each of
 A's turns and counts how games ended; `python tools/replay_pages.py replays/<run>` builds a
 phone-friendly viewer of every game (decks, step-through, mistake tags). Railway runs build
-it automatically and print a private link (see `docs/architecture.md`). Write each analysis up in `evals/error_analysis/`.
+it automatically and print a private link (see `docs/architecture.md`);
+`python tools/strategy_review.py replays/<run>` asks Gemini for loss causes and rule
+proposals (a second opinion on Railway, §6.6 there). Its proposals are leads: check each
+against the games before acting on it. Write each analysis up in `evals/error_analysis/`.
 
 Repeat this after each major change.
 

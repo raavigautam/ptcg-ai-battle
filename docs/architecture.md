@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (leaderboard episodes downloaded on Railway: `tools/kaggle_episodes.py`).
+Last updated: 2026-12-14 (Gemini strategy reviewer `tools/strategy_review.py`; leaderboard episodes on Railway).
 
 ## 1. Why it's built this way
 
@@ -49,6 +49,7 @@ Last updated: 2026-12-14 (leaderboard episodes downloaded on Railway: `tools/kag
 | **Railway `kaggle-data` volume** | Private 1 GB disk at `/app/data` on `eval-runs`: the competition data, downloaded once | Hold results; be shared or made public |
 | **Railway `eval-results` bucket** | Keeps every run's `logs/` and `replays/` | Hold competition data |
 | **Kaggle** | Competition data (downloaded per run), submissions, leaderboard | — |
+| **Gemini API** (strategy reviewer) | Called once at the end of a run by `tools/strategy_review.py`: reads lost games, rules and card text, proposes rule changes | Edit code; run during a Kaggle game (the submitted agent stays offline) |
 | **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/`; on PRs, `tools/check_docs.py` fails if a change skips its doc | Play real games |
 
 ## 3. Lifecycle of one run
@@ -95,6 +96,7 @@ engine's own shuffles use `std::random_device`, so games aren't reproducible yet
 | Code | GitHub | |
 | Competition data (engine, cards, sample) | Railway volume `kaggle-data` (private, attached to `eval-runs` only) | Licensed. Never in git, image, bucket or chat |
 | `KAGGLE_API_TOKEN` | Railway variable on `eval-runs`, sealed | Entered by the owner in the Railway app. Never in chat or git |
+| `GEMINI_API_KEY` | Railway variable on `eval-runs`, set by the owner (Google AI Studio key) | Never in chat or git. Owner OK'd sending game data and card text to Gemini (2026-12-14) |
 | Bucket credentials | `eval-results`, referenced by `eval-runs` as `S3_*` variables | Reference variables, so no value is copied anywhere |
 | Run results (summaries, replays, console) | Bucket `runs/<run id>/` | Replays hold card ids and game states, not licensed code |
 | Replay viewer pages | Bucket `runs/<run id>/reports/<run>/` | Show card names (licensed): opened only through private 7-day links; never published |
@@ -189,7 +191,21 @@ result, our final status, game score, opponent deck), and rebuilds every game in
 real leaderboard games against real opponents' decks. All of it lands in the bucket with
 the run and stays there for later analysis.
 
-### 6.6 Rules
+### 6.6 Strategy review (Gemini)
+
+Append to `RUN_CMD`, after the matches:
+`python tools/strategy_review.py replays/<run folder> [--max-games 12]`, e.g.
+`python tools/kaggle_episodes.py 59849224 && python tools/strategy_review.py replays/*kaggle-ladder*`.
+It narrates the lost games, adds the mistake tags, card text, `agent/main.py`,
+`docs/deck.md` and `docs/game-rules.md`, and asks Gemini (`GEMINI_MODEL`, default
+`gemini-2.5-pro`) for loss causes with game and turn, and ranked rule changes, each with a
+saved-position test. The answer is printed between `===== STRATEGY REVIEW` lines in the log
+and saved to `reports/strategy/<stamp>.md`; the full prompt and raw response go to
+`logs/strategy_review/<stamp>/` (trace). `--dry-run` builds the prompt without calling
+Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
+and they pass the eval stages like any change. A 404 prints the models the key can use.
+
+### 6.7 Rules
 
 - Never print, echo or read back secrets. `get-service-config` shows variable names only;
   prefer it over `list-variables`, which can return values.
@@ -212,6 +228,9 @@ the run and stays there for later analysis.
   rule.
 - Builds take build minutes; avoid needless deploys.
 - Check spend with the connector's `get-bill`.
+- A strategy review is one Gemini call of roughly 50–150k input tokens (about 12 lost
+  games plus rules and card text). The free tier may let Google use the data; billing on
+  the AI Studio project avoids that and costs cents per review.
 
 ## 8. Status and open questions
 
@@ -240,6 +259,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `tools/strategy_review.py`: a Gemini strategy reviewer runs at the end of a
+  Railway run, reads lost games and proposes rule changes (§6.6). New secret
+  `GEMINI_API_KEY` on `eval-runs` (§4).
 
 - 2026-12-14: `tools/kaggle_episodes.py` downloads a submission's leaderboard episodes
   (Kaggle CLI `competitions episodes/replay/logs`) on Railway and rebuilds them as
