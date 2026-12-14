@@ -4,3 +4,4 @@ numpy
 pandas
 pytest
 ruff
+boto3

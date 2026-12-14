@@ -1,0 +1,248 @@
+# Architecture: how work and eval runs happen
+
+A living document. **Any agent or person who changes how code is built, run, evaluated or
+stored updates this file in the same commit** (see "Keeping this file current" at the end).
+It describes how things run, not how the agent plays; game rules are in
+[game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
+
+Last updated: 2026-12-14 (Railway eval runs working end to end; replay viewer on real games).
+
+## 1. Why it's built this way
+
+- The owner works from a phone. Nothing may depend on the laptop.
+- The agent will use lookahead search, so eval runs are CPU-heavy: thousands of games at
+  seconds each. A phone, or the Claude cloud session, is the wrong place for that.
+- Compute should cost money only while a run is going.
+- The engine, card data and sample code are licensed for competition use only. They must
+  never be committed, baked into an image, or put anywhere public. They are kept only on
+  the owner's private Railway volume (and a laptop's git-ignored `data/`).
+
+## 2. The pieces
+
+```
+  Owner (phone, Claude app)
+        |  asks in chat: "run agent vs first, 2000 matches"
+        v
+  Claude cloud session  -------- git push --------->  GitHub
+  (control plane)                                     raavigautam/ptcg-ai-battle
+   - edits code, runs pytest/ruff                     branch railway-runs (for now)
+   - drives Railway via the Railway connector               |
+   - reads results from Railway logs                        | Railway builds from it
+        |                                                    v
+        |  set RUN_CMD, deploy, read logs        Railway project "ptcg-ai-battle"
+        +--------------------------------------> ┌────────────────────────────────┐
+                                                 │ service eval-runs (run-once)   │
+                     Kaggle  <-- data download --│  railway/Dockerfile            │
+                     (first run, or refresh)     │  railway/entrypoint.sh         │
+                                                 │  volume kaggle-data -> data/   │
+                                                 │         | upload logs+replays  │
+                                                 │         v                      │
+                                                 │ bucket eval-results (S3)       │
+                                                 └────────────────────────────────┘
+```
+
+| Piece | What it does | What it never does |
+|---|---|---|
+| **Claude cloud session** | Writes code, runs fast checks (pytest, ruff), commits, pushes when the owner approves, starts Railway runs and reports results | Run heavy evals; hold Kaggle data or secrets |
+| **GitHub** | Source of truth for code. Railway builds from it | Hold `data/`, replays, logs, secrets |
+| **Railway `eval-runs`** | Builds the image, gets Kaggle data from its volume (downloads it the first time), plays matches, analyses replays, uploads results, exits | Stay running between jobs; serve traffic |
+| **Railway `kaggle-data` volume** | Private 1 GB disk at `/app/data` on `eval-runs`: the competition data, downloaded once | Hold results; be shared or made public |
+| **Railway `eval-results` bucket** | Keeps every run's `logs/` and `replays/` | Hold competition data |
+| **Kaggle** | Competition data (downloaded per run), submissions, leaderboard | — |
+| **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/` | Play real games |
+
+## 3. Lifecycle of one run
+
+1. **Code is on GitHub.** The run uses whatever commit Railway builds (see §6.2).
+2. **Agent sets `RUN_CMD`** on `eval-runs` and starts a deployment.
+3. **Railway builds** `railway/Dockerfile` with the repo root as context: Python 3.11-slim,
+   `requirements.txt`, the repo minus `.dockerignore` (no `data/`, logs, replays, secrets).
+4. **Container starts** `railway/entrypoint.sh`:
+   1. Fails fast (exit 2) if `RUN_CMD` or the Kaggle credentials are missing.
+   2. Uses the competition data already on the volume (`data/`, mounted from
+      `kaggle-data`) and prints when it was downloaded. If it's missing, or
+      `REFRESH_DATA=1`, it wipes `data/` and downloads again with `KAGGLE_API_TOKEN`
+      (`scripts/download_data.sh`), then stamps the time in `data/.downloaded_at`.
+      Credentials are checked for presence only, never printed.
+   3. `scripts/build_engine.sh` copies the official Linux `libcg.so` into `data/local/cg`.
+   4. If `S3_BUCKET` is set, checks the bucket (`upload_results.py check`): prints bucket
+      name, endpoint host and whether the keys are set (never their values), and exits 3 if
+      it can't reach it, so a long run can't fail only at the end.
+   5. Prints the CPU count it may use, a run id (`<UTC time>_<deployment id>`), and runs
+      `RUN_CMD`, teeing output to `logs/console.log`.
+   6. Builds replay viewer pages for each replay folder (`tools/replay_pages.py` ->
+      `reports/<run>/`); a failure here never fails the run.
+   7. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
+   8. Uploads `logs/`, `replays/` and `reports/` to `runs/<run id>/` in the bucket: 16 files
+      at a time, 10 s connect timeout, 3 attempts, and a 20-minute hard limit. Then uploads
+      `index-private.html` per viewer (game links are private links valid 7 days) and prints
+      `Replay viewer (private link, valid 7 days): <url>`.
+   9. Exits with `RUN_CMD`'s exit code (1 if the upload failed).
+5. **Container stops.** Restart policy is Never, so compute billing stops. The data stays
+   on the volume for the next run.
+6. **Agent reads the result** from the deployment logs and reports to the owner.
+
+Inside the run, `tools/run_matches.py --workers 0` plays one match per task across all
+CPUs the container may use (cgroup quota respected). Each worker process loads its own
+engine, because the engine keeps one game in global state. With `--seed S`, match `m`
+reseeds `random` with `S*1_000_003 + m`, so results don't depend on the worker count. The
+engine's own shuffles use `std::random_device`, so games aren't reproducible yet.
+
+## 4. Where data and secrets live
+
+| Thing | Lives in | Notes |
+|---|---|---|
+| Code | GitHub | |
+| Competition data (engine, cards, sample) | Railway volume `kaggle-data` (private, attached to `eval-runs` only) | Licensed. Never in git, image, bucket or chat |
+| `KAGGLE_API_TOKEN` | Railway variable on `eval-runs`, sealed | Entered by the owner in the Railway app. Never in chat or git |
+| Bucket credentials | `eval-results`, referenced by `eval-runs` as `S3_*` variables | Reference variables, so no value is copied anywhere |
+| Run results (summaries, replays, console) | Bucket `runs/<run id>/` | Replays hold card ids and game states, not licensed code |
+| Replay viewer pages | Bucket `runs/<run id>/reports/<run>/` | Show card names (licensed): opened only through private 7-day links; never published |
+| Local outputs | `logs/`, `replays/`, `runs/`, `dist/` | Git-ignored |
+
+**Consequence for analysis:** tools that print card names (`narrate.py`,
+`analyze_losses.py`) need `data/`. Only Railway runs have it. So replay analysis runs on
+Railway too, as part of `RUN_CMD`, and its output is read from the logs (§6.3).
+The Claude cloud session holds no bucket keys, but its environment ("Kaggle - Pokemon
+battle") allows the bucket hosts `t3.storageapi.dev` and
+`eval-results-j7fpqdfk-lbi.t3.storageapi.dev`, so it can open any private link a run
+prints (viewer pages, and replays through them). `tools/fetch_runs.py` needs the keys, so
+it runs on Railway or a machine that has them.
+
+## 5. Eval stages: where each runs
+
+| CLAUDE.md stage | Where | How |
+|---|---|---|
+| 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
+| 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
+| 3. Kaggle environment check | Laptop Docker today | **Open:** needs a Railway variant (see §8) |
+| 4. Ladder before submitting | Railway | **Not built yet** |
+| 5. Kaggle leaderboard | Kaggle | `scripts/submit.sh`, needs the Kaggle token: **open** how to submit from the cloud |
+
+## 6. Agent playbook
+
+For a Claude session asked to run an eval. Use the Railway connector tools.
+
+### 6.1 IDs
+
+| Name | ID |
+|---|---|
+| Workspace | `ca4b5f51-c4a3-4420-a42d-a3a1a08e9b1b` |
+| Project `ptcg-ai-battle` | `cdcb2e7c-16f2-4592-8bb4-2a7e84b37cef` |
+| Environment `production` | `33314e8a-1462-4a87-9145-2aa5e640a165` |
+| Service `eval-runs` | `cb860cc0-8692-4069-b8bc-a1e6939c4ea6` |
+| Bucket `eval-results` | `1e1dc51c-b30c-49c9-8ceb-aaf19d94bdcc` |
+| Volume `kaggle-data` (mounted at `/app/data`) | `40fb8024-0e40-4328-adbe-5b93db7add94` |
+
+### 6.2 Start a run
+
+1. Make sure the code to test is committed and pushed (push only with the owner's OK).
+2. Set `RUN_CMD` with `set-variables`, `skipDeploys: true`. Examples:
+   - `python tools/run_matches.py agent first -n 2000 --workers 0`
+   - analysis in the same run:
+     `python tools/run_matches.py agent first -n 2000 --workers 0 && python tools/analyze_losses.py replays/*`
+3. Start the run with the connector's `redeploy`, passing `commitSha` (the full 40-character
+   SHA of the pushed commit to test) or `latestCommit: true`. This builds that commit with
+   the current settings, like the dashboard's "Deploy Latest Commit".
+   - Pushes don't start runs, and neither does `connect-service-source`: both are marked
+     SKIPPED by the watch pattern `__no_auto_deploy__`.
+   - A plain `redeploy` (no `commitSha`/`latestCommit`) reuses the last build: only for
+     rerunning the same code.
+   - Starting a run replaces any deployment still running; Railway marks the old one REMOVED.
+4. Tell the owner what is running, on which commit, and roughly how long it should take.
+
+### 6.3 Follow and report
+
+- `get-logs` on the deployment (filter `-"%]"` hides progress lines): progress lines `[done/total pct] A w-l-d ...` about every
+  5%, then the summary line(s) and `Uploaded N files to runs/<run id>/`.
+- Report: win rate with its 95% margin, errors A/B (must be 0), fallbacks (must be 0),
+  ms/move mean and max, matches, workers, wall time, run id.
+- The log says `Using stored competition data, downloaded <time>` or
+  `Competition data downloaded <time>`. Mention the data date when reporting.
+- Exit code 3 = bucket check failed; the log line says why.
+- Exit code 2 = missing `RUN_CMD` or Kaggle token. Kaggle 401/403 = token expired or rules
+  not accepted. `Upload failed` = bucket variables wrong.
+
+### 6.4 Debugging games
+
+- Runs should save every game: `--replays all` (default is losses only).
+- The run log ends with `Replay viewer (private link, valid 7 days): <url>`. Give the owner
+  that link: an index of every game (filter won/lost/mistake), each game with both 60-card
+  decks, the result, and a step-through of every decision (boards, hand, legal moves, the
+  chosen move and reason, mistake tags, final board).
+- The cloud session can open the same link (Playwright) to check a game before discussing it.
+- Text versions, on Railway: `tools/analyze_losses.py replays/<run>` (tag counts) and
+  `tools/narrate.py <replay>` (one game). For an older run, prefix
+  `python tools/fetch_runs.py get <run id> &&` and use `runs/<run id>/replays/<run>`.
+
+### 6.5 Rules
+
+- Never print, echo or read back secrets. `get-service-config` shows variable names only;
+  prefer it over `list-variables`, which can return values.
+- Don't change restart policy, watch patterns, vCPU limits or the volume without the
+  owner's OK; they control cost.
+- **Refreshing data:** when Kaggle announces a data or engine update, set `REFRESH_DATA=1`
+  for exactly one run, then delete the variable. Left on, it re-downloads every run.
+- Don't commit anything from `data/`, `logs/`, `replays/`, `runs/`.
+- Record every run that informs a decision (SPRT result, ladder, error analysis) in
+  `evals/`, with its run id.
+
+## 7. Cost
+
+- `eval-runs` is billed for vCPU and memory only while a deployment runs. Cost ≈ vCPUs ×
+  minutes. `--workers 0` uses all vCPUs given, so a bigger limit finishes sooner at about
+  the same total cost.
+- The `kaggle-data` volume (1 GB) is billed for its size all month, even with no runs.
+  It can grow, never shrink.
+- The bucket is billed for storage. Old replays can be deleted or expired with a lifecycle
+  rule.
+- Builds take build minutes; avoid needless deploys.
+- Check spend with the connector's `get-bill`.
+
+## 8. Status and open questions
+
+| Item | Status |
+|---|---|
+| `--workers` runner | Done. Tested with a stand-in engine (same results at 1/2/4 workers) |
+| Linux engine setup | Done. Works with the real `libcg.so` on Railway |
+| Run image + entrypoint | Done. Builds and runs on Railway |
+| Upload / `tools/fetch_runs.py` | Done; both use short timeouts and 16 parallel transfers. Fetch tested on Railway |
+| Replay viewer (`tools/replay_pages.py`) | Done. Works on real Railway runs (100 matches, 222 game pages); phone layout checked with Playwright |
+| Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
+| Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
+| Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
+| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
+| First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
+| SPRT stopping rule, seeded engine, ladder | Not built |
+| Kaggle env check (stage 3) on Railway | Open |
+| Submitting from the cloud | Open |
+| Which branch Railway follows long-term | `railway-runs` for now; `main` once merged |
+| Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
+
+## 9. Keeping this file current
+
+Update this file in the same commit as any change to: what runs where, the run lifecycle,
+Railway settings or IDs, variables, where data or secrets live, eval stages, or costs.
+Move items in §8 as they change, bump "Last updated", and add a line to the change log.
+
+### Change log
+
+- 2026-12-14: Replay viewer ran on real games (run `20261214-035019`, 222 pages). Long mistake
+  tags overflowed a phone screen and hid the step controls; fixed by wrapping them.
+- 2026-12-14: Replay viewer: every game gets a phone page (decks, result, step-through), linked
+  from a private index printed by each run. Replays now record both decks. The cloud
+  session's environment allows the bucket hosts so Claude can open the pages.
+- 2026-12-14: Second Railway run passed end to end on `51172c7`: stored data reused,
+  bucket check OK, 200 matches vs `first` 21–179 (10.5% ± 4.2%; first run 6.5%, pooled
+  8.5%, in line with the laptop's 7–8%), 0 errors, 0 fallbacks, 1.6 s on 8 CPUs, 370
+  files uploaded in 9 s. Runs start with `redeploy` + `commitSha`.
+- 2026-12-14: First Railway run: build, data download, real engine and 200 matches worked
+  (13–187 vs `first`, 1.6 s on 8 CPUs); the upload hung. Added a bucket check before
+  the run, short timeouts, parallel upload and a time limit.
+- 2026-12-14: Added docs/lessons-learned.md alongside this file; both load in every session.
+- 2026-12-14: Imported into CLAUDE.md and listed by the session-start hook, so every
+  session loads it.
+- 2026-12-14: Competition data kept on the `kaggle-data` volume and downloaded once;
+  `REFRESH_DATA=1` forces a fresh download.
+- 2026-12-14: First version. Parallel runner, Linux engine setup, Railway run image,
+  bucket upload/fetch, Railway project created. Not yet run on Railway.

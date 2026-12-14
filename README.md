@@ -22,7 +22,9 @@ Kaggle plays best-of-3 matches. Seat 0 chooses whether to go first in games 1 an
 Any invalid move or exception loses the whole match. Each agent has a 600-second time
 budget per game, with no separate per-move limit.
 
-Full game and match rules: [docs/game-rules.md](docs/game-rules.md).
+Full game and match rules: [docs/game-rules.md](docs/game-rules.md). The deck, candidate decks and their strategy: [docs/deck.md](docs/deck.md).
+How runs and evals work (cloud session, Railway, storage): [docs/architecture.md](docs/architecture.md).
+What we've learned the hard way: [docs/lessons-learned.md](docs/lessons-learned.md).
 
 ## Repo layout
 
@@ -50,7 +52,7 @@ kaggle auth login              # browser sign-in, no token to copy
 ./scripts/build_engine.sh      # compiles the engine for this machine into data/local/
 ```
 
-`build_engine.sh` is needed on Intel Macs, because the sample only ships an Apple Silicon
+On Linux, `build_engine.sh` just copies the sample's official `libcg.so`. It is needed on Intel Macs, because the sample only ships an Apple Silicon
 `libcg.dylib`. It needs Xcode's command line tools (clang).
 
 ## Local matches
@@ -59,7 +61,11 @@ kaggle auth login              # browser sign-in, no token to copy
 python tools/run_matches.py agent first -n 200     # vs the "first" starter bot
 python tools/run_matches.py agent random -n 200    # vs the "random" starter bot
 python tools/run_matches.py agent path/to/other_agent_dir
+python tools/run_matches.py agent first -n 2000 --workers 0   # one process per CPU
 ```
+
+`--workers N` plays matches in N processes (`0` = all CPUs); each loads its own engine.
+With `--seed`, results don't depend on the worker count.
 
 Each run prints the match win rate with a 95% margin, errors, fallback moves and time
 per move. It appends a summary to `logs/runs.jsonl` and saves gzipped replays of
@@ -71,7 +77,12 @@ are git-ignored.
 ```bash
 python tools/narrate.py replays/<run>/m0003_g1_aseat0.jsonl.gz   # one game, turn by turn
 python tools/analyze_losses.py replays/<run>                     # tag and count A's losses
+python tools/replay_pages.py replays/<run>                       # phone viewer -> reports/<run>/index.html
+python tools/deck_check.py decks/metal_toolbox.txt --games 50   # deck list -> card IDs, then play it (needs data/)
 ```
+
+Run with `--replays all` to keep won games too. Railway runs build the viewer and print a
+private link to it.
 
 Card names come from `data/` when these tools run. Write-ups go in `evals/error_analysis/`.
 
@@ -87,6 +98,14 @@ Linux engine inside a container, exactly as the leaderboard loads it. It's slowe
 than the local runner, so use it as the final check before submitting. `--html N`
 saves Kaggle's visual replay of the first N matches to `replays/kaggle_env/`.
 Needs Docker Desktop running. The image is built on first use from `docker/Dockerfile`.
+
+## Heavy runs on Railway
+
+`railway/Dockerfile` (build context: repo root) builds a run image. At start,
+`railway/entrypoint.sh` uses the competition data kept on a private Railway volume
+(downloaded once with `KAGGLE_API_TOKEN`, never printed, never in the image), sets up the
+engine, runs the command in `RUN_CMD`, uploads logs and replays to a storage bucket and exits.
+Setup, starting runs and fetching results: [railway/README.md](railway/README.md).
 
 ## Build and submit
 

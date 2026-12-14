@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the cabt engine for this machine into data/local/cg (git-ignored), for local matches.
-# Needed on Intel Macs: the sample only ships an Apple Silicon libcg.dylib.
+# Set up the cabt engine for this machine in data/local/cg (git-ignored), for local matches.
+# Linux (Docker, Railway): copies the sample's cg/ with the official libcg.so; no compiling.
+# macOS: compiles the engine, because the sample only ships an Apple Silicon libcg.dylib.
 # Submissions still use the official Linux libcg.so from the sample (see build_submission.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,6 +9,16 @@ cd "$(dirname "$0")/.."
 SRC="data/ptcg_engine_playground/ptcgProgram 22"
 SAMPLE="data/sample_submission/sample_submission/sample_submission"
 OUT="data/local"
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+  [[ -f "$SAMPLE/cg/libcg.so" ]] || { echo "Sample engine not found. Run ./scripts/download_data.sh first."; exit 1; }
+  rm -rf "$OUT/cg"
+  mkdir -p "$OUT"
+  cp -R "$SAMPLE/cg" "$OUT/cg"
+  cp "$SAMPLE/deck.csv" "$OUT/"
+  echo "Engine ready in $OUT/cg (official Linux libcg.so)"
+  exit 0
+fi
 
 [[ -f "$SRC/Export.cpp" ]] || { echo "Engine source not found. Run ./scripts/download_data.sh first."; exit 1; }
 

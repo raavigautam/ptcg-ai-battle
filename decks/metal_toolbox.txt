@@ -1,0 +1,35 @@
+# Metal pivot-and-accelerate toolbox (owner's deck, see docs/deck.md).
+# Check with: python tools/deck_check.py decks/metal_toolbox.txt (needs data/, so on Railway)
+
+# Pokémon (16)
+3 Steven's Beldum (DRI 143)
+2 Steven's Metang (DRI 144)
+3 Steven's Metagross ex (DRI 145)
+2 Mega Kangaskhan ex (MEG 182)
+1 Mega Skarmory ex (POR 55)
+1 Lillie's Clefairy ex
+1 Genesect ex (BLK 67)
+2 Latias ex (SSP 239)
+1 Fezandipiti ex (SFA 38)
+
+# Trainers (32)
+4 Lillie's Determination (MEG 119)
+4 Team Rocket's Petrel (DRI 176)
+2 Boss's Orders (MEG 114)
+1 Judge (POR 76)
+4 Ultra Ball (MEG 131)
+4 Rare Candy (MEG 125)
+3 Poké Pad (POR 81)
+2 Buddy-Buddy Poffin (TEF 144)
+2 Energy Recycler (DRI 164)
+2 Night Stretcher (SFA 61)
+1 Precious Trolley (SSP 185)
+3 Full Metal Lab (TEF 148)
+
+# Energy (12)
+6 Basic Metal Energy
+6 Basic Psychic Energy
+
+# Alternates if a card above is missing from the card list
+alt 1 Mega Mawile ex (MEG 94)
+alt 1 Genesect ex (BLK 67)

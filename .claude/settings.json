@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"This project follows the llm-product-builder skill. Before starting a new feature, agent version or deck change, run /llm-product-builder:llm-product-builder. The project rules (spec, logging, error analysis first, eval stages) are in CLAUDE.md.\"}}'"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_start.py\" 2>/dev/null || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"This project follows the llm-product-builder skill. Read CLAUDE.md and docs/architecture.md before starting work.\"}}'"
           }
         ]
       }
