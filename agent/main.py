@@ -1042,7 +1042,10 @@ def choose_other(board: Board) -> tuple[list[int], str]:
                 continue
             v = attacker_rank(c["id"], board)
             if etype is not None and wants_energy(c):
-                v += {2: 200, 1: 0, 0: -1500}[energy_fit(c, etype)]
+                fit = energy_fit(c, etype)
+                # Never an energy it can't use; the +200 for filling a typed slot (strategy doc
+                # rule "typed slots first") is test-switchable as `xboot_first` while it is A/B'd.
+                v += -1500 if fit == 0 else (200 if fit == 2 and "xboot_first" not in OFF else 0)
             if not wants_energy(c):
                 v -= 300  # already ready: stacking more is waste
             else:
