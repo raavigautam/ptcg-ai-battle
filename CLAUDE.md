@@ -151,8 +151,12 @@ cards ahead or behind over the game.
 ## Submissions
 
 - Build with `./scripts/build_submission.sh`, submit with `./scripts/submit.sh "<message>"`.
-- Tag the exact commit of every submission (`git tag sub-vN`) and note its local ladder
-  rating, so each leaderboard entry maps to its code.
+- Submit from Railway (the token lives there): set `RUN_CMD` to
+  `./scripts/submit.sh "<message>"` and redeploy the merged `main` commit
+  (`docs/architecture.md` §6.2). Submit only with the owner's go-ahead.
+- Record every submission in `evals/submissions.md` (Kaggle ref, commit, local results)
+  and tag the commit `sub-vN` so each leaderboard entry maps to its code. The cloud
+  session can't push tags; the owner adds them, or they stay in the log.
 - Never submit a version that regressed on stages 1–4.
 
 ## Coding rules

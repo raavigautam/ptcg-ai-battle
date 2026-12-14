@@ -91,6 +91,13 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · The cloud session can push branches but not tags.** `git push origin
+  sub-v1` was cut off by the git proxy and the GitHub API refused to create the ref.
+  Now: submissions are logged in `evals/submissions.md`; the owner adds `sub-vN` tags.
+- **2026-12-14 · Starting a Railway run cancels the one still uploading.** A run's
+  matches end minutes before its replay upload does (6,000 files took ~3 minutes).
+  Now: check the previous run's log for `Run finished` before redeploying.
+
 - **2026-12-14 · A summary statistic was wrong and I repeated it.** `analyze_losses.py`
   printed "prizes A took" from the opponent's prize pile; I reported v1's losses as
   close races (5.2–5.7 prizes) when v1 took 1.3. Reading one game showed it. Now: the
