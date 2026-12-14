@@ -111,6 +111,8 @@ def main():
     ap.add_argument("--replays", choices=["losses", "all", "none"], default="losses",
                     help="games to save in the local runner's replay format (default: losses)")
     ap.add_argument("--html", type=int, default=0, help="save the first N matches as HTML replays")
+    ap.add_argument("--fail-on-error", action="store_true",
+                    help="exit 1 if our agent made any error, so a chained submit doesn't run")
     args = ap.parse_args()
 
     from kaggle_environments import make
@@ -173,6 +175,8 @@ def main():
     print(f"games {game_w}-{game_l}  errors ours/opp {errors_ours}/{errors_opp}  [{summary['seconds']}s]")
     if summary["replays"]:
         print(f"replays: {summary['replays']}")
+    if args.fail_on_error and errors_ours:
+        sys.exit(f"Stage 3 failed: our agent made {errors_ours} error(s)")
 
 
 if __name__ == "__main__":

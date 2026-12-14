@@ -10,7 +10,16 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5). v2's rules
+**The v3 Metal toolbox** (`decks/metal_toolbox_v3.csv`, list in
+[`decks/metal_toolbox_v3.txt`](../decks/metal_toolbox_v3.txt)), since 2026-12-14, the owner's
+decision for sub-v2 (see "v3 candidate deck" below and
+[the v3 record](../evals/2026-12-14_v3-run.md)). With v3's rules it went 97.7% vs `first`
+and 47.7% vs v2 (a small regression, ±2.2%); on the first ladder its average on the 8 hard
+decks was 52.6% vs v2's 52.0%. `agents/v3` keeps this agent and deck as a baseline.
+
+## Previous deck: the Metal toolbox (v1–v2, `decks/metal_toolbox.csv`, kept in `agents/v2/deck.csv`)
+
+The Metal toolbox below, used from v1 (commit 13ee3f5) to sub-v1. v2's rules
 (going first) win 98.3% ± 0.8% vs `first` and 84.4% ± 2.2% vs v1 with the same deck
 ([results](../evals/2026-12-14_v2-first-run.md)). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
 97.0% ± 1.5% in Kaggle's environment ([results](../evals/2026-12-14_v1-first-run.md)).
@@ -27,7 +36,7 @@ Known weaknesses ([analysis](../evals/error_analysis/2026-12-14_v0-vs-first-rail
 only 4 Basics can become the attacker; 35 energy floods the hand; less search than
 `first`'s deck.
 
-## Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14; current deck)
+## Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14; v1–v2 deck)
 
 **Status: in `agent/deck.csv` since v1 (2026-12-14). All 60 cards are in the competition
 card list and the engine accepts and plays the deck.** The list is [`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt), its card
@@ -214,7 +223,7 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
 
 ## v3 candidate deck (owner's v3 plan, 2026-12-14)
 
-**Status: candidate, not in `agent/deck.csv`.** List in [`decks/metal_toolbox_v3.txt`](../decks/metal_toolbox_v3.txt).
+**Status: current deck since 2026-12-14 (sub-v2).** List in [`decks/metal_toolbox_v3.txt`](../decks/metal_toolbox_v3.txt).
 Changes from the current deck: cut Mega Kangaskhan ex ×2 (3 prizes each, the most costly
 leaderboard loss cause) and one Latias ex; add a 3rd Steven's Metang (evolve naturally under
 Item lock, a non-ex attacker against Crustle), a 2nd Genesect ex and Meowth ex (Last-Ditch
@@ -248,6 +257,8 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- 2026-12-14: v3 deck is now `agent/deck.csv` (IDs resolved on Railway, deployment
+  `fcaff971`), by the owner's decision to submit v3 with it (sub-v2).
 - 2026-12-14: Pool committed: 23 real decks (self-play removed) and 6 Gemini decks;
   Trynewthing and the Slowpoke deck held out; `kaggle_v2` results added.
 - 2026-12-14: File created. Current deck = the sample. Owner's Metal toolbox deck and

@@ -296,6 +296,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: `tools/kaggle_env_match.py --fail-on-error` exits 1 when our agent errs, so
+  stage 3 can gate a submit in the same `RUN_CMD` (`check && check && submit`).
+
 - 2026-12-14: `scripts/ladder.sh` takes `PILOT=search` (pool decks played by
   `agents/search_pilot` through the forward model) and `SET=real`, and ends with
   `tools/ladder_calibration.py` (ladder vs v2's real Kaggle result per deck, `kaggle_v2` in
