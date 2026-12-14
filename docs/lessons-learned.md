@@ -42,6 +42,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · A network call with default timeouts can hang a paid run for hours.**
+  The first Railway run finished its matches in 1.6 s, then the bucket upload stalled
+  with zero CPU and no output; botocore's defaults (60 s timeouts, several retries per
+  file) would have kept the container alive for hours.
+  Now: check external services *before* the expensive part, set short timeouts and a
+  hard `timeout` on every network step, and print enough (never secrets) to diagnose.
 - **2026-12-14 · Work left on the laptop is invisible to cloud sessions.** Cloud sessions
   start from GitHub only; anything not pushed doesn't exist for them.
   Now: push (with the owner's OK) before switching devices; docs live in the repo.

@@ -65,11 +65,15 @@ Last updated: 2026-12-14 (Railway eval runs added, data kept on a volume; not ye
       (`scripts/download_data.sh`), then stamps the time in `data/.downloaded_at`.
       Credentials are checked for presence only, never printed.
    3. `scripts/build_engine.sh` copies the official Linux `libcg.so` into `data/local/cg`.
-   4. Prints the CPU count it may use, a run id (`<UTC time>_<deployment id>`), and runs
+   4. If `S3_BUCKET` is set, checks the bucket (`upload_results.py check`): prints bucket
+      name, endpoint host and whether the keys are set (never their values), and exits 3 if
+      it can't reach it, so a long run can't fail only at the end.
+   5. Prints the CPU count it may use, a run id (`<UTC time>_<deployment id>`), and runs
       `RUN_CMD`, teeing output to `logs/console.log`.
-   5. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
-   6. Uploads `logs/` and `replays/` to `runs/<run id>/` in the bucket.
-   7. Exits with `RUN_CMD`'s exit code (1 if the upload failed).
+   6. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
+   7. Uploads `logs/` and `replays/` to `runs/<run id>/` in the bucket: 16 files at a time,
+      10 s connect timeout, 3 attempts, and a 20-minute hard limit.
+   8. Exits with `RUN_CMD`'s exit code (1 if the upload failed).
 5. **Container stops.** Restart policy is Never, so compute billing stops. The data stays
    on the volume for the next run.
 6. **Agent reads the result** from the deployment logs and reports to the owner.
@@ -144,6 +148,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
   ms/move mean and max, matches, workers, wall time, run id.
 - The log says `Using stored competition data, downloaded <time>` or
   `Competition data downloaded <time>`. Mention the data date when reporting.
+- Exit code 3 = bucket check failed; the log line says why.
 - Exit code 2 = missing `RUN_CMD` or Kaggle token. Kaggle 401/403 = token expired or rules
   not accepted. `Upload failed` = bucket variables wrong.
 
@@ -183,7 +188,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names `BUCKET`, `REGION` | Guessed; `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` are from the docs. First run confirms |
 | Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
-| First real run | Not done |
+| First real run | 2026-12-14: build, Kaggle download, real engine, 200 matches OK; upload hung (fixed, re-testing) |
 | SPRT stopping rule, seeded engine, ladder | Not built |
 | Kaggle env check (stage 3) on Railway | Open |
 | Submitting from the cloud | Open |
@@ -198,6 +203,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: First Railway run: build, data download, real engine and 200 matches worked
+  (13–187 vs `first`, 1.6 s on 8 CPUs); the upload hung. Added a bucket check before
+  the run, short timeouts, parallel upload and a time limit.
 - 2026-12-14: Added docs/lessons-learned.md alongside this file; both load in every session.
 - 2026-12-14: Imported into CLAUDE.md and listed by the session-start hook, so every
   session loads it.

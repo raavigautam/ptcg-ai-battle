@@ -5,7 +5,8 @@
 #   KAGGLE_USERNAME, KAGGLE_KEY   Kaggle API credentials (or KAGGLE_API_TOKEN)
 #   REFRESH_DATA=1   wipe data/ and download again (after Kaggle updates the data)
 #   S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY   the Railway bucket;
-#               when set, logs/ and replays/ are uploaded to runs/<run id>/ at the end
+#               when set, the bucket is checked before the run (exit 3 if unreachable) and
+#               logs/ and replays/ are uploaded to runs/<run id>/ at the end
 # Credentials are only checked for presence, never printed. No `set -x` here: it would echo them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,6 +32,10 @@ else
 fi
 ./scripts/build_engine.sh
 
+if [[ -n "${S3_BUCKET:-}" ]]; then
+  timeout 120 python railway/upload_results.py check || { echo "Fix the bucket variables (S3_*) or unset S3_BUCKET to run without uploading."; exit 3; }
+fi
+
 echo "CPUs available: $(python -c 'import sys; sys.path.insert(0, "tools"); import run_matches as r; print(r.available_cpus())')"
 RUN_ID="$(date -u +%Y%m%d-%H%M%S)_${RAILWAY_DEPLOYMENT_ID:-local}"
 RUN_ID="${RUN_ID:0:32}"
@@ -45,7 +50,7 @@ if [[ -f logs/runs.jsonl ]]; then
   cat logs/runs.jsonl
 fi
 if [[ -n "${S3_BUCKET:-}" ]]; then
-  if ! python railway/upload_results.py "$RUN_ID"; then
+  if ! timeout 1200 python railway/upload_results.py upload "$RUN_ID"; then
     echo "Upload failed."
     if [[ "$status" -eq 0 ]]; then status=1; fi
   fi
