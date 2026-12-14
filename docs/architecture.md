@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (Railway eval runs added, data kept on a volume; not yet run for real).
+Last updated: 2026-12-14 (Railway eval runs working end to end; replay viewer on real games).
 
 ## 1. Why it's built this way
 
@@ -207,7 +207,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Linux engine setup | Done. Works with the real `libcg.so` on Railway |
 | Run image + entrypoint | Done. Builds and runs on Railway |
 | Upload / `tools/fetch_runs.py` | Done; both use short timeouts and 16 parallel transfers. Fetch tested on Railway |
-| Replay viewer (`tools/replay_pages.py`) | Built; tested with a stand-in engine and fake cards (phone screenshots), `tests/test_replay_pages.py`; first real run pending |
+| Replay viewer (`tools/replay_pages.py`) | Done. Works on real Railway runs (100 matches, 222 game pages); phone layout checked with Playwright |
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
@@ -227,6 +227,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: Replay viewer ran on real games (run `20261214-035019`, 222 pages). Long mistake
+  tags overflowed a phone screen and hid the step controls; fixed by wrapping them.
 - 2026-12-14: Replay viewer: every game gets a phone page (decks, result, step-through), linked
   from a private index printed by each run. Replays now record both decks. The cloud
   session's environment allows the bucket hosts so Claude can open the pages.
