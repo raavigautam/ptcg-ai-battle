@@ -143,6 +143,8 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
    - `python tools/run_matches.py agent first -n 2000 --workers 0`
    - stage 3 (Kaggle's environment):
      `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200 && python tools/kaggle_env_match.py random -n 200`
+   - rule build-up A/B (every `AGENT_OFF` rule alone vs `agents/v2`, about 40 s per 2000
+     matches on 8 CPUs): `./scripts/rule_buildup.sh` (`N`, `RULES`, `OPP` override)
    - analysis in the same run:
      `python tools/run_matches.py agent first -n 2000 --workers 0 && python tools/analyze_losses.py replays/*`
 3. Start the run with the connector's `redeploy`, passing `commitSha` (the full 40-character
@@ -259,6 +261,9 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `scripts/rule_buildup.sh`: plays v3 with all switchable rules off, each
+  rule on by itself, then all on, against `agents/v2` (§6.2).
 
 - 2026-12-14: `tools/strategy_review.py`: a Gemini strategy reviewer runs at the end of a
   Railway run, reads lost games and proposes rule changes (§6.6). New secret

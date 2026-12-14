@@ -91,11 +91,15 @@ CRUSTLE, DWEBBLE = 345, 344  # Mysterious Rock Inn: no damage from our Pokémon 
 BUDEW = 235  # Itchy Pollen: we can't play Items next turn
 TERA_BENCH = {96, 121}  # Teal Mask Ogerpon ex, Dragapult ex: no damage while on the bench
 DRAGONS = {121}  # Dragapult ex ({N}); Clefairy ex's Fairy Zone makes it weak to {P}
+# Spread and bench-snipe attackers: extra 2-prize support Pokémon on our bench are free
+# prizes for them. Only Dragapult ex so far; Dusknoir and Alakazam ids still to be checked.
+SPREAD = set(DRAGONS)
 NON_EX = {BELDUM, METANG}  # our only Pokémon that can damage Crustle
 ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY}
 
 # Per-game memory (reset when the deck is requested at the start of each game).
-_memory = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None}
+_memory = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
+           "xboot": None}
 
 # Main-phase option types.
 T_NUMBER, T_YES, T_NO, T_CARD = 0, 1, 2, 3
@@ -304,6 +308,12 @@ def dragon_seen(board: Board) -> bool:
     return any(c in DRAGONS for c in seen)
 
 
+def spread_seen(board: Board) -> bool:
+    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen += [c["id"] for c in (board.opp.get("discard") or [])]
+    return any(c in SPREAD for c in seen)
+
+
 def item_locked(board: Board) -> bool:
     """Budew's Itchy Pollen: we can't play Items this turn."""
     if "lock" in OFF:
@@ -353,6 +363,8 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
     if card_id == SKARMORY:
         return 70 if have == 0 and not keep_open else 0
     if card_id == FEZANDIPITI:
+        if "spread_bench" not in OFF and spread_seen(board) and len(board.hand) > 2:
+            return 0  # a 2-prize liability against spread; only for draw when the hand is nearly empty
         if "fez_ko" in OFF:
             return 40 if have == 0 and room >= 1 and board.my_turn_no >= 2 else 0
         return 87 if have == 0 and room >= 1 and _memory.get("ko_last_turn") else 0
@@ -432,6 +444,23 @@ def need_value(card_id: int, board: Board) -> int:
     if card_id == JUDGE:
         return 10
     return 20
+
+
+def recover_value(card_id: int | None, board: Board) -> int:
+    """What to take back from the discard pile (Night Stretcher): matchup counters first,
+    then the Metagross ex line; Basic Energy last."""
+    if card_id is None:
+        return 1
+    if card_id == CLEFAIRY and dragon_seen(board) and not board.has(CLEFAIRY):
+        return 100
+    if card_id == METANG and crustle_wall(board) and not board.has(METANG):
+        return 98
+    v = {METAGROSS: 90, BELDUM: 85 if board.beldum_lines() < 2 else 55, METANG: 60,
+         LATIAS: 80 if not board.has(LATIAS) else 20, SKARMORY: 70, GENESECT: 65,
+         KANGASKHAN: 60, FEZANDIPITI: 30, CLEFAIRY: 20}.get(card_id)
+    if v is not None:
+        return v
+    return 5 if card_id in (E_METAL, E_PSYCHIC) else 10
 
 
 def keep_value(card_id: int, board: Board) -> int:
@@ -533,7 +562,8 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         in_deck = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC)
         return (55, "Energy Recycler") if in_discard >= 3 and in_deck <= 3 else (0, "Recycler later")
     if cid == NIGHT_STRETCHER:
-        useful = any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
+        useful = any(recover_value(c, board) >= 50 for c in board.discard) if "stretcher" not in OFF \
+            else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
         return (45, "Night Stretcher") if useful else (0, "Stretcher later")
     return 10, "play"
 
@@ -549,7 +579,16 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
             return 84, "Boss's Orders around a wall"
         return 0, "Boss later"
     if cid == JUDGE:
-        return (35, "Judge") if board.opp.get("handCount", 0) >= 7 and len(hand) <= 3 else (0, "Judge later")
+        opp_hand = board.opp.get("handCount", 0)
+        if "judge" in OFF:
+            return (35, "Judge") if opp_hand >= 7 and len(hand) <= 3 else (0, "Judge later")
+        if RARE_CANDY in hand and METAGROSS in hand and board.combo_live():
+            return 0, "Judge later: would shuffle away Rare Candy / Metagross ex"
+        if board.opp_prizes <= 2:
+            return 72, "Judge: opponent is 2 prizes from winning"
+        if opp_hand >= 7:
+            return 72, "Judge: opponent's hand is big"
+        return 0, "Judge later"
     others = [c for c in hand if c != cid]
     if cid == PETREL:
         key_missing = (need_value(RARE_CANDY, board) >= 90 or need_value(TROLLEY, board) >= 90)
@@ -761,11 +800,14 @@ def choose_other(board: Board) -> tuple[list[int], str]:
         vals = [-keep_value(c, board) if c is not None else 0 for c in ids]
         return pick(vals, sel, take_all_positive=False), "discard least useful"
     if ctx == X_FROM_DISCARD:
-        return pick([1] * len(opts), sel), "recover"
+        if "stretcher" in OFF:
+            return pick([1] * len(opts), sel), "recover"
+        return pick([recover_value(c, board) for c in ids], sel), "recover"
     if ctx == X_TARGET:
         return pick([target_value(c, board, o) for c, o in zip(cards, opts, strict=False)], sel), "target"
     if ctx == X_ATTACH_TARGET:
         prim = primary_attacker(board)
+        lock = _memory.get("xboot") if "xboot_lock" not in OFF else None
         vals = []
         for c in cards:
             if c is None:
@@ -775,12 +817,18 @@ def choose_other(board: Board) -> tuple[list[int], str]:
             if missing_cost(c) == 0:
                 v -= 300  # already ready: stacking more is waste
             else:
+                if lock is not None and lock == (board.turn, c.get("serial")):
+                    v += 400  # X-Boot's second energy goes where the first went
+
                 if prim is not None and c.get("serial") == prim.get("serial"):
                     v += 100
                 if board.active is not None and c.get("serial") == board.active.get("serial"):
                     v += 120  # the Active can use it now
             vals.append(v)
-        return pick(vals, sel), "X-Boot target"
+        choice = pick(vals, sel)
+        if choice and cards[choice[0]] is not None:
+            _memory["xboot"] = (board.turn, cards[choice[0]].get("serial"))
+        return choice, "X-Boot target"
     if ctx == X_PICK_FROM_DECK:
         prim = primary_attacker(board)
         want_p = prim is not None and needs_type(prim, P) and not needs_type(prim, M)
@@ -809,7 +857,8 @@ def promote_value(card: dict | None, board: Board) -> float:
     v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
     latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
     kanga = 60 if ready(card) or "kanga_promote" in OFF else (12 if board.opp_prizes > 3 else 4)  # 3 prizes if knocked out
-    v += {KANGASKHAN: kanga, METAGROSS: 55, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
+    gross = 55 if ready(card) or "gross_promote" in OFF else 8  # 3 retreat: stuck if it can't attack
+    v += {KANGASKHAN: kanga, METAGROSS: gross, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
           CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
     return v + card.get("hp", 0) / 100
 
@@ -886,7 +935,7 @@ def random_choice(select: dict) -> list[int]:
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
-        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None)
+        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
 

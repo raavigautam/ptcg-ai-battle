@@ -122,3 +122,73 @@ def test_skarmory_does_not_target_benched_tera():
     options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 1} for i in range(2)]
     choice, reason = chosen(obs(me, them, options, context=v1.X_TARGET))
     assert choice == [1], reason
+
+
+# ---- owner's v3 guardrails (2026-12-14), each switchable with AGENT_OFF for the A/B
+
+
+def test_judge_when_opponent_is_two_prizes_from_winning():
+    me = player(hand=[v1.JUDGE, v1.E_METAL, v1.POKE_PAD, v1.E_PSYCHIC], active=mon(v1.METAGROSS))
+    them = player(active=mon(9003, player=1), prizes=2, idx=1)
+    choice, reason = chosen(obs(me, them, [play(0), END]))
+    assert choice == [0], reason
+
+
+def test_judge_when_opponent_hand_is_big():
+    me = player(hand=[v1.JUDGE, v1.E_METAL, v1.POKE_PAD, v1.E_PSYCHIC, v1.ULTRA_BALL], active=mon(v1.METAGROSS))
+    them = player(hand=[1] * 8, active=mon(9003, player=1), idx=1)
+    choice, reason = chosen(obs(me, them, [play(0), END]))
+    assert choice == [0], reason
+
+
+def test_no_judge_that_shuffles_away_the_combo():
+    me = player(hand=[v1.JUDGE, v1.RARE_CANDY, v1.METAGROSS], active=mon(v1.LATIAS), bench=[mon(v1.BELDUM)])
+    them = player(active=mon(9003, player=1), prizes=2, idx=1)
+    choice, reason = chosen(obs(me, them, [play(0), END]))
+    assert choice == [1], reason
+
+
+def test_never_promote_unpowered_metagross():
+    # 3 retreat: an unpowered Metagross ex in the Active spot is stuck there.
+    me = player(bench=[mon(v1.METAGROSS), mon(v1.GENESECT, energies=[8])])
+    options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(2)]
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), options, context=v1.X_TO_ACTIVE))
+    assert choice == [1], reason
+
+
+def test_no_fezandipiti_against_spread_with_a_full_hand():
+    me = player(hand=[v1.FEZANDIPITI, v1.E_METAL, v1.POKE_PAD], active=mon(v1.METAGROSS), bench=[mon(v1.BELDUM)])
+    o = obs(me, opp(mon(121, hp=320, player=1)), [play(0), END])
+    assert chosen(o, memory={"turn": 4, "opp_prizes": 6, "ko_last_turn": True})[0] == [1]
+
+
+def test_night_stretcher_takes_clefairy_against_dragapult():
+    me = player(active=mon(v1.METAGROSS))
+    me["discard"] = [{"id": c, "serial": 900 + i, "playerIndex": 0}
+                     for i, c in enumerate([v1.E_METAL, v1.BELDUM, v1.CLEFAIRY])]
+    options = [{"type": v1.T_CARD, "area": 3, "index": i, "playerIndex": 0} for i in range(3)]
+    choice, reason = chosen(obs(me, opp(mon(121, hp=320, player=1)), options, context=v1.X_FROM_DISCARD))
+    assert choice == [2], reason
+
+
+def test_night_stretcher_takes_metang_against_crustle():
+    me = player(active=mon(v1.METAGROSS), bench=[mon(v1.BELDUM)])
+    me["discard"] = [{"id": c, "serial": 910 + i, "playerIndex": 0}
+                     for i, c in enumerate([v1.E_METAL, v1.METANG, v1.LATIAS])]
+    options = [{"type": v1.T_CARD, "area": 3, "index": i, "playerIndex": 0} for i in range(3)]
+    choice, reason = chosen(obs(me, opp(mon(v1.CRUSTLE, player=1)), options, context=v1.X_FROM_DISCARD))
+    assert choice == [1], reason
+
+
+def test_x_boot_second_energy_follows_the_first():
+    # The first X-Boot energy went to Genesect ex; the second follows it, even though
+    # Skarmory ex would score higher on its own. (Scoring alone rarely splits them; the
+    # lock is a safety net.)
+    gen, sk = mon(v1.GENESECT), mon(v1.SKARMORY)
+    me = player(active=mon(v1.METAGROSS, energies=[8, 8, 5]), bench=[gen, sk])
+    options = [{"type": v1.T_CARD, "inPlayArea": 5, "inPlayIndex": i, "area": 5, "index": i, "playerIndex": 0}
+               for i in range(2)]
+    o = obs(me, opp(mon(9003, player=1)), options, context=v1.X_ATTACH_TARGET)
+    assert chosen(o)[0] == [1]  # no lock yet: Skarmory ex
+    choice, reason = chosen(o, memory={"xboot": (4, gen["serial"])})
+    assert choice == [0], reason

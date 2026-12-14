@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Build-up A/B for v3's switchable rules (AGENT_OFF in agent/main.py, test-only).
+# Plays agent vs agents/v2 with every rule off, then with each rule on by itself, then
+# with all on. A rule is worth keeping only if switching it on alone doesn't lose to v2.
+#   N=2000 ./scripts/rule_buildup.sh            (on Railway: --workers 0 uses all CPUs)
+#   RULES="judge stretcher" ./scripts/rule_buildup.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ALL="kanga_pivot kanga_promote retreat_ko beldum lock fez_ko unique ultra keep judge gross_promote spread_bench stretcher xboot_lock"
+RULES="${RULES:-$ALL}"
+N="${N:-2000}"
+OPP="${OPP:-agents/v2}"
+play() { python tools/run_matches.py agent "$OPP" -n "$N" --workers 0 --replays none; }
+
+all_off=$(echo $ALL | tr ' ' ,)
+echo "== ON: none (AGENT_OFF=$all_off)"
+AGENT_OFF=$all_off play
+for r in $RULES; do
+  off=$(for x in $ALL; do [ "$x" != "$r" ] && echo -n "$x,"; done)
+  echo "== ON: $r"
+  AGENT_OFF=${off%,} play
+done
+echo "== ON: all"
+AGENT_OFF= play
