@@ -116,6 +116,31 @@ for Kangaskhan (`ep130544527_g1` T4), that a powered Skarmory is still promoted,
 switch restores the old choice. Stage 2 (`RULES=mega_promote ./scripts/rule_buildup.sh` vs
 v2) and the stage 4 ladder still have to run.
 
+**Stage 2 result** (run `20261214-155846_566872b8-be15-40`, commit `b7e4db3`, 2000 BO3
+matches each vs `agents/v2`, 0 errors, 0 fallbacks, under 11 ms per move at worst):
+
+| Rules on | Win rate vs v2 |
+|---|---|
+| none | 49.9% ± 2.2% |
+| `mega_promote` alone | 46.6% ± 2.2% |
+| all v3 rules | 46.0% ± 2.2% |
+| all v3 rules except `mega_promote` | 46.0% ± 2.2% |
+
+- Alone, the rule loses about 3 points to v2. The gap is just past the 95% noise for a
+  difference of two runs (about ±3.1). On top of the other v3 rules it changes nothing.
+- A likely reason: v2's attackers rarely knock out a 260-HP Skarmory ex in one hit, so an
+  unready Skarmory is a fair wall against v2 but a 3-prize gift against the ladder's
+  one-hit-KO decks. The v2 A/B can't see the ladder's damage, the same limit noted for v3's
+  matchup rules ([v3 record](../2026-12-14_v3-run.md)). This reason is a guess and hasn't
+  been checked in games.
+- By the project rule (a rule stays only if it doesn't lose to v2 alone), it fails stage 2
+  as written. Options for the owner:
+  1. Keep it as a matchup rule judged by the leaderboard, as for v3's matchup rules.
+  2. Narrow it to fire only when the opponent's Active can knock our Mega out. That needs a
+     damage forecast the agent doesn't have yet.
+  3. Drop it.
+
+
 ## Saved-position tests
 
 `tests/test_positions_ladder.py`. Each test was `xfail(strict=True)` until its fix landed,
