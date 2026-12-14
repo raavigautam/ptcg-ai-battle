@@ -34,9 +34,16 @@ def replay(sub_seat=1):
 
 
 def test_finds_our_seat_by_submission_id():
-    assert ke.our_seat(replay(1), "222", None) == 1
-    assert ke.our_seat(replay(0), "222", None) == 0
-    assert ke.our_seat({"info": {"TeamNames": ["a", "us"]}}, "9", "us") == 1
+    assert ke.our_seat(replay(1), "222", []) == 1
+    assert ke.our_seat(replay(0), "222", []) == 0
+
+
+def test_finds_our_seat_by_any_of_our_team_names():
+    teams = ["Bridgerunners", "Gautam Reddy"]
+    assert ke.our_seat({"info": {"TeamNames": ["netaro", "Bridgerunners"]}}, "9", teams) == 1
+    assert ke.our_seat({"info": {"TeamNames": ["Gautam Reddy", "x"]}}, "9", teams) == 0
+    assert ke.our_seat({"info": {"TeamNames": ["Gautam Reddy", "Gautam Reddy"]}}, "9", teams) == 0
+    assert ke.our_seat({"info": {"TeamNames": ["a", "b"]}}, "9", teams) is None
 
 
 def test_episode_record_and_games():

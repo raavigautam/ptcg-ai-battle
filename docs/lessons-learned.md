@@ -65,6 +65,11 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-14 · Kaggle episode replays name teams, not submissions.** The replay's
+  `info.Agents` has only `Name`, and the team showed as "Gautam Reddy" in older episodes
+  and "Bridgerunners" in newer ones; the first `kaggle_episodes.py` run found no seat.
+  Now: it matches any of our team names (`--team`), and self-play counts as seat 0.
+
 - **2026-12-14 · Kaggle's step log is offset and its game log uses names.** In
   `env.steps`, the observation a player answered is in step i and their answer in step
   i+1; after a game ends, the waiting player keeps a stale observation from the last

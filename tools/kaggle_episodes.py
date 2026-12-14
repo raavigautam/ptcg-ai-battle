@@ -60,17 +60,21 @@ def list_episodes(sub: str) -> list[dict]:
     lines = out.splitlines()
     start = next((i for i, ln in enumerate(lines) if ln.startswith("id,")), 0)  # skip CLI warnings
     rows = list(csv.DictReader(io.StringIO("\n".join(lines[start:]))))
+    rows = [r for r in rows if str(r.get("id", "")).isdigit()]  # drop the CLI's trailing hint line
     return sorted(rows, key=lambda r: r.get("createTime", ""), reverse=True)
 
 
-def our_seat(replay: dict, sub: str, team: str | None) -> int | None:
+def our_seat(replay: dict, sub: str, teams: list[str]) -> int | None:
     info = replay.get("info") or {}
     for i, a in enumerate(info.get("Agents") or []):
         if str((a or {}).get("SubmissionId", "")) == sub:
             return i
     names = info.get("TeamNames") or []
-    if team and names.count(team) == 1:
-        return names.index(team)
+    ours = [i for i, n in enumerate(names) if n in teams]
+    if len(ours) == 1:
+        return ours[0]
+    if len(ours) == 2:
+        return 0  # self-play (validation episode): both seats are us
     return None
 
 
@@ -99,9 +103,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("submission", help="Kaggle submission id (see evals/submissions.md)")
     ap.add_argument("--limit", type=int, default=0, help="newest N episodes only (default: all)")
-    ap.add_argument("--team", default=None, help="our team name, if the replay has no submission ids")
+    ap.add_argument("--team", default="Bridgerunners,Gautam Reddy",
+                    help="our team name(s), comma-separated; Kaggle replays carry names, not submission ids, "
+                         "and a renamed team shows its old name in older episodes")
     args = ap.parse_args()
     sub = args.submission
+    teams = [t.strip() for t in args.team.split(",") if t.strip()]
 
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     raw_dir = ROOT / "logs" / "kaggle_episodes" / sub
@@ -128,9 +135,7 @@ def main():
         except Exception as ex:  # noqa: BLE001 - one bad episode must not stop the rest
             print(f"episode {ep}: replay not downloaded: {ex}")
             continue
-        seat = our_seat(replay, sub, args.team)
-        if seat is None and e.get("type", "").lower().startswith("validation"):
-            seat = 0  # self-play validation episode: both seats are us
+        seat = our_seat(replay, sub, teams)
         try:
             rec, games = episode_record(ep, replay, seat)
         except Exception as ex:  # noqa: BLE001
@@ -157,12 +162,12 @@ def main():
 
     print(f"\n{'episode':>10}  {'type':<10} {'seat':>4}  {'result':<6} {'games':<5} {'status':<8} opponent")
     for r in records:
-        print(f"{r['episode']:>10}  {str(r.get('type'))[:10]:<10} {r.get('seat')!s:>4}  "
+        print(f"{r['episode']:>10}  {str(r.get('type')).rsplit('_', 1)[-1][:10]:<10} {r.get('seat')!s:>4}  "
               f"{r.get('result', '?'):<6} {r.get('games', '?'):<5} {str(r.get('our_status'))[:8]:<8} "
               f"{r.get('opponent', '?')}")
 
     ladder = [r for r in records if r.get("seat") is not None and r.get("opponent") not in (None, "?")
-              and not str(r.get("type", "")).lower().startswith("validation")]
+              and "validation" not in str(r.get("type", "")).lower()]
     res = collections.Counter(r["result"] for r in ladder)
     bad = [r for r in records if r.get("our_status") not in (None, "DONE")]
     print(f"\nLadder episodes: {len(ladder)}  won {res['won']}  lost {res['lost']}  draw {res['draw']}")
