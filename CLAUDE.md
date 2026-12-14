@@ -26,6 +26,13 @@ last-updated line and open items.
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
 
+**Enforced:** `tools/check_docs.py` fails CI on a pull request, and warns a Claude session
+before it stops, when a change skips its doc: the deck (`agent/deck.csv`, `decks/`) needs
+`docs/deck.md`; runs and infrastructure (`railway/`, `scripts/`, the runner, the
+Kaggle-env check, upload/fetch, CI) need `docs/architecture.md`; `agent/main.py` needs a
+record under `evals/`. Put `docs: none needed` in a commit message when no doc change is
+right. New sessions start from `main`, so docs only reach them once merged there.
+
 @docs/architecture.md
 
 @docs/lessons-learned.md

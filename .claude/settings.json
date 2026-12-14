@@ -9,6 +9,16 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/check_docs.py\" --hook 2>/dev/null || true"
+          }
+        ]
+      }
     ]
   }
 }

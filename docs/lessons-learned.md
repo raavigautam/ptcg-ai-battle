@@ -77,6 +77,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · New threads start from `main`, not from the branch we work on.** All
+  the docs, the session hook, Railway setup and v1 lived on `railway-runs` and a
+  `claude/...` branch; `main` was 26 commits behind, so a new thread would have seen
+  none of it. Separately, `docs/deck.md` missed a deck change. Now: merge finished work
+  to `main`, and `tools/check_docs.py` (CI + Stop hook) catches changes that skip their doc.
+
 - **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
   with a commit SHA in the same batch as the commit and push gave "No commit found for
   SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy.

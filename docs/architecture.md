@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (Kaggle environment check, stage 3, runs on Railway).
+Last updated: 2026-12-14 (doc check in CI and a Stop hook; work merged to `main`).
 
 ## 1. Why it's built this way
 
@@ -49,7 +49,7 @@ Last updated: 2026-12-14 (Kaggle environment check, stage 3, runs on Railway).
 | **Railway `kaggle-data` volume** | Private 1 GB disk at `/app/data` on `eval-runs`: the competition data, downloaded once | Hold results; be shared or made public |
 | **Railway `eval-results` bucket** | Keeps every run's `logs/` and `replays/` | Hold competition data |
 | **Kaggle** | Competition data (downloaded per run), submissions, leaderboard | — |
-| **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/` | Play real games |
+| **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/`; on PRs, `tools/check_docs.py` fails if a change skips its doc | Play real games |
 
 ## 3. Lifecycle of one run
 
@@ -213,12 +213,12 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review. v1 and the stage 3 work are on `claude/admiring-hawking-q1hfck` (based on `railway-runs`, no PR yet) |
+| Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Open |
-| Which branch Railway follows long-term | `railway-runs` for now; `main` once merged |
+| Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
 ## 9. Keeping this file current
@@ -228,6 +228,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `tools/check_docs.py` added: CI fails a PR whose change skips its doc
+  (deck -> docs/deck.md, runs/infra -> this file, agent -> evals/), and a Claude Code
+  Stop hook asks the session to fix it before finishing. New sessions start from `main`,
+  which had none of these docs; PR #1 and the v1 branch were merged so they do.
 
 - 2026-12-14: Stage 3 passed on Railway for v1 (run `20261214-045537_c053b0b3-63b0-4e`):
   195–5 vs `first` (97.5% ± 2.2%; local runner 95.8% ± 1.8%), 200–0 vs `random`, 0 errors.
