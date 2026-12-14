@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 API = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-2.5-pro"
+DEFAULT_MODEL = "gemini-pro-latest"  # alias for the current Pro model; pinned names get retired
 TIMEOUT = 600  # seconds for one generateContent call
 
 INSTRUCTIONS = """You are the strategy coach for a rule-based agent that plays the Pokémon Trading Card

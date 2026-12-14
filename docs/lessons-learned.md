@@ -96,6 +96,11 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · Pinned Gemini model names get retired for new keys.** The first strategy
+  review asked for `gemini-2.5-pro` and got 404 "no longer available to new users".
+  Now: `GEMINI_MODEL=gemini-pro-latest` (an alias) on Railway, and a 404 prints the
+  models the key can use.
+
 - **2026-12-14 · The cloud session can push branches but not tags.** `git push origin
   sub-v1` was cut off by the git proxy and the GitHub API refused to create the ref.
   Now: submissions are logged in `evals/submissions.md`; the owner adds `sub-vN` tags.
