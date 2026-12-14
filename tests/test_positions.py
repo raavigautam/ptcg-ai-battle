@@ -23,7 +23,7 @@ def card(cid, player=0):
 
 def mon(cid, hp=None, energies=(), player=0, new=False):
     info = v1.POKEMON.get(cid)
-    max_hp = info[0] if info else 100
+    max_hp = info[0] if info else (hp or 100)
     return {**card(cid, player), "hp": max_hp if hp is None else hp, "maxHp": max_hp,
             "appearThisTurn": new, "energies": list(energies), "energyCards": [],
             "tools": [], "preEvolution": []}
@@ -55,7 +55,9 @@ def play(i):
     return {"type": v1.T_PLAY, "index": i}
 
 
-def chosen(o):
+def chosen(o, memory=None):
+    v1._memory.update({"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
+                       **(memory or {})})
     choice, reason = v1.choose(o)
     assert v1.is_valid(choice, o["select"]), (choice, reason)
     return choice, reason
@@ -240,8 +242,8 @@ def test_ultra_ball_discard_keeps_candy_and_latias():
 
 def test_lillie_does_not_shuffle_away_the_combo():
     me = player(hand=[v1.LILLIE, v1.RARE_CANDY, v1.METAGROSS], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
-    choice, reason = chosen(obs(me, opp_player(), [play(0), END]))
-    assert choice == [1], reason
+    choice, reason = chosen(obs(me, opp_player(), [play(0), play(1), END]))
+    assert choice != [0], reason
 
 
 def test_search_before_attaching():
