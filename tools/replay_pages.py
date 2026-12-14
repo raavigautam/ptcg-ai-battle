@@ -136,12 +136,13 @@ CSS = """
 @media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f25;--ink:#e6e9ec;--mute:#98a2ad;
 --line:#2c333b;--chip:#252c34;--hl:#1d3324;--us:#58a6ff;--them:#f0886b;--ok:#3fb950;--bad:#f85149}}
 *{box-sizing:border-box}body{margin:0;font:15px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;
-background:var(--bg);color:var(--ink)}main{max-width:760px;margin:0 auto;padding:12px 12px 96px}
+background:var(--bg);color:var(--ink);overflow-x:hidden;overflow-wrap:anywhere}main{max-width:760px;margin:0 auto;padding:12px 12px 96px}
 h1{font-size:18px;margin:4px 0 10px}h2{font-size:15px;margin:14px 0 6px;color:var(--mute);
 text-transform:uppercase;letter-spacing:.04em}.card{background:var(--card);border:1px solid var(--line);
 border-radius:12px;padding:10px 12px;margin:8px 0}.mute{color:var(--mute)}.won{color:var(--ok)}
 .lost{color:var(--bad)}.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:2px 9px;
-margin:2px 4px 2px 0;font-size:13px;white-space:nowrap}.chip.bad{background:var(--bad);color:#fff}
+margin:2px 4px 2px 0;font-size:13px;max-width:100%;overflow-wrap:anywhere}.chip.bad{background:var(--bad);color:#fff}
+.nowrap{white-space:nowrap}
 a{color:var(--us)}button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);
 border-radius:10px;padding:8px 10px;min-height:40px}button.on{background:var(--us);color:#fff;border-color:var(--us)}
 details summary{cursor:pointer;font-weight:600}table{border-collapse:collapse;width:100%}
@@ -247,7 +248,7 @@ def game_page(game: dict, info: dict) -> str:
 </div><div id="note" class="mute" style="min-height:1.2em"></div>
 <div id="step"></div>
 </main>
-<div style="position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:8px 12px">
+<div style="position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--line);padding:8px 12px">
  <div style="max-width:760px;margin:0 auto;display:flex;gap:8px;align-items:center">
   <button onclick="go(-1)" aria-label="previous step">◀</button>
   <input id="slider" type="range" min="0" value="0" style="flex:1">
@@ -267,7 +268,7 @@ function render(){
    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:center">
     <div><b>${esc(x.stem)}</b> <span class="${x.result}">${x.result}</span>
      <div class="mute" style="font-size:13px">${esc(x.end)} · ${x.turns} turns · went ${x.first===x.a_seat?'first':'second'}</div></div>
-    <div>${x.mistakes?`<span class="chip bad">${x.mistakes} flagged</span>`:''}</div></div></a>`).join('');
+    <div>${x.mistakes?`<span class="chip bad nowrap">${x.mistakes} flagged</span>`:''}</div></div></a>`).join('');
 }
 document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {res = b.dataset.r;
   document.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); render();});
