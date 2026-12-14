@@ -236,6 +236,15 @@ with a full hand, Night Stretcher priorities, X-Boot energies on one target) are
 with their switches and results in [`evals/2026-12-14_v3-run.md`](../evals/2026-12-14_v3-run.md).
 They join the play rules above only once they pass the build-up A/B against v2.
 
+## Opponent pool (`decks/pool/`)
+
+Decks our agent is tested against in the ladder (stage 4), listed in `decks/pool/pool.json`
+with their source: `ladder: <player>` (the real deck from leaderboard replays,
+`tools/opponent_pool.py`) or `gemini` (a deck the opponent builder proposed and the code
+and engine accepted, `tools/opponent_builder.py`). They're played by `agents/pilot`, not
+by their owners' strategies. One or two real decks are held out (never studied while
+tuning). See `docs/architecture.md` §6.8.
+
 ## Change log
 
 - 2026-12-14: File created. Current deck = the sample. Owner's Metal toolbox deck and
@@ -253,3 +262,4 @@ They join the play rules above only once they pass the build-up A/B against v2.
 - 2026-12-14: Decision 4 reversed: the agent goes first (v2 A/B, see `evals/2026-12-14_v2-first-run.md`).
 - 2026-12-14: v3 rules (same deck) and the v3 candidate deck list; see `evals/2026-12-14_v3-run.md`.
 - 2026-12-14: v3 play rules note (owner's guardrails, under test) added to the v3 section.
+- 2026-12-14: Opponent pool section: `decks/pool/` for ladder opponents.

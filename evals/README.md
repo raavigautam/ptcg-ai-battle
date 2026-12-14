@@ -33,6 +33,11 @@ Details and how each deck plays: [docs/deck.md](../docs/deck.md).
 | 2026-12-14 | [v2 runs](2026-12-14_v2-first-run.md) | v2 84.4% vs v1; going first 57.2% vs second; stage 3 passed |
 | 2026-12-14 | [v3 runs](2026-12-14_v3-run.md) | v3 46.6% vs v2 (regression); ablation; rule build-up |
 
+## Opponent pool (ladder)
+
+Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected ones, played by
+`agents/pilot` in `scripts/ladder.sh`. Ladder results go in the record of the version tested.
+
 ## Kaggle leaderboard
 
 | Submission | Record |

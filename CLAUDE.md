@@ -138,7 +138,9 @@ earlier ones pass.
 4. **Ladder run before submitting** (longer). Pool: starter bots, every tagged past
    version, and a few deliberately different styles and decks. Rate all agents with
    TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
-   and not fall noticeably against any part of the pool.
+   and not fall noticeably against any part of the pool. First version: `scripts/ladder.sh`
+   against `decks/pool/` (real leaderboard decks and Gemini-projected ones, played by
+   `agents/pilot`); see `docs/architecture.md` §6.8.
 5. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
    versions only after enough games.
 
