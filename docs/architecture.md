@@ -224,7 +224,9 @@ spec and eval stages, lessons learned, and the narration of the `--spot-check N`
 and decisions for the owner. Its prompt has no card list and few games, so the slower
 model answers in time (Hydrogen timed out at 600 s on a 97k-token review). Example:
 `python tools/strategy_review.py replays/*ladder-59860137 --model gemini-flash-latest --label sub-v2 --max-games 20 --docs <doc> ; python tools/manager_review.py --records reports/gemini/*strategy-review* --replays replays/*kaggle-ladder-* --docs <doc>`.
-Both records are committed to `docs/gemini/` like any other.
+Both records are committed to `docs/gemini/` like any other. Gemini calls retry HTTP
+429/500/503 after 65 s, then 130 s (the free tier allows 250k input tokens per minute per
+model; keep one review under ~200k tokens, about 30 games).
 
 ### 6.8 Opponent pool (ladder decks)
 

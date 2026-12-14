@@ -130,6 +130,11 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · The free Gemini tier allows 250k input tokens per minute per model.** Two
+  ~200k-token Flash reviews started seconds apart: the first got 503 (model overloaded),
+  the second 429 (quota). Now: `ask_gemini` retries 429/500/503 after 65 s, then 130 s;
+  keep one review under ~200k tokens (about 30 narrated games).
+
 - **2026-12-14 · Hydrogen timed out on a full strategy review.** `gemini-4-hydrogen` gave no
   answer within 600 s for a ~97k-token prompt (12 narrated games + card text), so the run
   ended with exit 1 and no record. Now (owner's design): Flash, which is fast, does the

@@ -49,3 +49,34 @@ def test_prompt_with_docs_asks_to_check_them(tmp_path):
     assert "## Documented findings checked" in prompt
     assert "Lead: benching Basics" in prompt
     assert "## Documented findings checked" not in sr.build_prompt(sr.lost_games([tmp_path], 0), [tmp_path], {})
+
+
+def test_ask_gemini_retries_quota_and_overload(monkeypatch):
+    import io
+    import urllib.error
+
+    calls, waits = [], []
+
+    def fake_urlopen(req, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError("u", [429, 503][len(calls) - 1], "busy", {}, io.BytesIO(b""))
+        return io.BytesIO(b'{"candidates": []}')
+
+    monkeypatch.setattr(sr.urllib.request, "urlopen", fake_urlopen)
+    assert sr.ask_gemini("p", "m", "k", sleep=waits.append) == {"candidates": []}
+    assert waits == list(sr.RETRY_WAITS)
+
+
+def test_ask_gemini_does_not_retry_other_errors(monkeypatch):
+    import io
+    import urllib.error
+
+    import pytest
+
+    def fake_urlopen(req, timeout):
+        raise urllib.error.HTTPError("u", 404, "no", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(sr.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(urllib.error.HTTPError):
+        sr.ask_gemini("p", "m", "k", sleep=lambda s: None)

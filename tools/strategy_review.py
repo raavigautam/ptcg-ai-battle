@@ -27,6 +27,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -156,13 +157,25 @@ def build_prompt(games: list[tuple[Path, list[dict]]], folders: list[Path], card
     return "\n".join(parts)
 
 
-def ask_gemini(prompt: str, model: str, key: str, timeout: int = TIMEOUT) -> dict:
+RETRY_CODES = (429, 500, 503)  # quota per minute, overloaded model: both pass within a minute or two
+RETRY_WAITS = (65, 130)  # seconds; the free tier's input-token quota is per minute
+
+
+def ask_gemini(prompt: str, model: str, key: str, timeout: int = TIMEOUT, sleep=time.sleep) -> dict:
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                        "generationConfig": {"temperature": 0.2}}).encode()
-    req = urllib.request.Request(f"{API}/models/{model}:generateContent", data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "x-goog-api-key": key})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    for attempt in range(len(RETRY_WAITS) + 1):
+        req = urllib.request.Request(f"{API}/models/{model}:generateContent", data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_CODES or attempt == len(RETRY_WAITS):
+                raise
+            print(f"Gemini {model}: HTTP {e.code}, retrying in {RETRY_WAITS[attempt]} s", flush=True)
+            sleep(RETRY_WAITS[attempt])
+    raise AssertionError("unreachable")
 
 
 def list_models(key: str) -> list[str]:
