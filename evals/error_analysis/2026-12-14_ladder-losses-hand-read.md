@@ -161,6 +161,33 @@ non-Beldum shield worth fewer than 3 prizes. Tests: `test_unready_skarmory_retre
 (`ep130554964_g0` T7), one energy short stays to attach, no pivot into a lone Beldum,
 switch off restores staying. A/B below.
 
+**Stage 2 result** (run `20261214-162335_3d6a2f02-4bdd-41`, commit `81691a0`, 2000 BO3
+matches each vs `agents/v2`, 0 errors, 0 fallbacks, under 11 ms per move at worst). The
+first run's numbers are repeated for comparison: the same setup moved by up to 2 points
+between the runs, so single gaps under ~3 points are noise.
+
+| Rules on | This run | First run (`b7e4db3`) |
+|---|---|---|
+| none | 47.9% | 49.9% |
+| `mega_promote` alone | 46.0% | 46.6% |
+| `mega_pivot` alone | 47.1% | — |
+| `mega_promote` + `mega_pivot` only | 45.9% | — |
+| all v3 rules + both | 43.9% | 46.0% (pivot not built) |
+| all v3 rules + `mega_pivot` | 47.6% | — |
+| all v3 rules, neither (= v3) | 47.7% | 46.0% |
+
+All ± 2.2% (95%).
+
+- **`mega_pivot`** doesn't lose to v2, alone (47.1% vs 47.9%) or on top of v3 (47.6% vs
+  47.7%). That passes stage 2. Its benefit is meant for the ladder's one-hit-KO decks,
+  which the v2 A/B can't show.
+- **`mega_promote`** loses in every comparison:
+  - alone vs none: −2.6 points pooled over both runs;
+  - with all rules on: −3.7 points (43.9% vs 47.6%).
+
+  It fails stage 2. The pivot also covers its case: Skarmory can be promoted as a
+  260-HP wall, then retreated for free on our turn.
+
 ## Saved-position tests
 
 `tests/test_positions_ladder.py`. Each test was `xfail(strict=True)` until its fix landed,
