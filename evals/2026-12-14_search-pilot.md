@@ -48,4 +48,21 @@ Things to measure before building:
 | Run | Result |
 |---|---|
 | deployment `5213b652` (commit `c493ede`) | API read from the package (now in game-rules.md). The experiments called `search_begin` with the wrong arguments (a guess), so none ran |
-| next run | pending |
+| deployment `311d1c91` (commit `eb944e3`) | 3 games, 18 searches, our deck vs itself, our turn played with first options (table below) |
+
+| Check | Result |
+|---|---|
+| Live game untouched | Yes, 18 of 18. All 3 games finished normally after the searches, in the same process |
+| Speed | 0.08–0.33 ms per step; a whole turn (1–14 steps) 0.3–2.7 ms |
+| Branching | Every root option stepped from one state in 0.4–2.4 ms (3–14 options). Twice 0 ok: multi-pick choices (`minCount` > 1), which the probe skipped; the pilot must answer those with a full pick |
+| Same guesses twice | Same end in 12 of 18. The engine still draws its own randomness inside a search (shuffles, coin flips) |
+| New guesses | End changed in 7 of 18 |
+
+**What it means for the pilot:**
+- Fast enough for real search: about 1,000 whole-turn rollouts cost about 1–2 seconds.
+- A search must be averaged. The engine's own randomness and the hidden-card guesses both
+  change results, so each option gets several rollouts with fresh guesses (Perfect
+  Information Monte Carlo, PIMC). `manual_coin=True` can fix coin flips where that helps.
+- Rollouts here stop when our turn ends. Scoring knockout risk needs the opponent's reply
+  simulated too (the search plays both sides).
+
