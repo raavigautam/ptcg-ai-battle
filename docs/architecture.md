@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (search pilot built and calibrated once; sub-v2 submitted with a stage 3 gate; opponent pool §6.8).
+Last updated: 2026-12-14 (eval-system check: mirrors and Kaggle env agree; Gemini analyst + manager reviews, §6.6; search pilot calibrated once; sub-v3 submitted; opponent pool §6.8).
 
 ## 1. Why it's built this way
 
@@ -211,6 +211,23 @@ prints links for an older run); the full prompt and raw response go to
 Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
 and they pass the eval stages like any change. A 404 prints the models the key can use.
 
+**Analyst and manager (owner's design).** Two models, two jobs. The analyst,
+`strategy_review.py --model gemini-flash-latest`, gets everything (narrated lost games,
+card text, rules) plus our documented findings (`--docs evals/error_analysis/<file>.md`)
+and writes the detailed review, including a "Documented findings checked" table;
+`--label sub-v2` names its record. The manager, `tools/manager_review.py` (default
+`gemini-4-hydrogen`, `GEMINI_MODEL_MANAGER` to change), gets only the analysts' records,
+our docs (`evals/submissions.md`, `evals/README.md`, `docs/deck.md`, `--docs`), CLAUDE.md's
+spec and eval stages, lessons learned, and the narration of the `--spot-check N` (default
+4) games the records cite most. It gives a verdict on every finding (confirmed / plausible
+/ rejected / needs evidence), ranked next steps with who, eval stage and success check,
+and decisions for the owner. Its prompt has no card list and few games, so the slower
+model answers in time (Hydrogen timed out at 600 s on a 97k-token review). Example:
+`python tools/strategy_review.py replays/*ladder-59860137 --model gemini-flash-latest --label sub-v2 --max-games 20 --docs <doc> ; python tools/manager_review.py --records reports/gemini/*strategy-review* --replays replays/*kaggle-ladder-* --docs <doc>`.
+Both records are committed to `docs/gemini/` like any other. Gemini calls retry HTTP
+429/500/503 after 65 s, then 130 s (the free tier allows 250k input tokens per minute per
+model; keep one review under ~200k tokens, about 30 games).
+
 ### 6.8 Opponent pool (ladder decks)
 
 Spec: test the agent against the decks it will meet on the leaderboard, not only `first`.
@@ -277,14 +294,14 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PRs #1–#8 merged 2026-12-14 (latest: #7 search pilot, pool, v3 deck; #8 sub-v2 record) |
+| Code on GitHub | On `main`: PRs merged through 2026-12-14 (latest: v4 / v4.1, strategy docs, sub-v3 record, eval-system check) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137, gated by stage 3 `--fail-on-error` in the same `RUN_CMD`). Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -295,6 +312,21 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: Eval-system check (owner's request, run `20261214-191902_297dc428-4fd0-42`): v4.1
+  vs itself 50.0%, vs a copy in another folder 50.8%, `first` vs `first` 50.3%, Kaggle's env
+  96.0% vs `first` (local 97.1%); 0 errors. `scripts/rule_buildup.sh` lists v4.1's switches
+  (`engine_first`, `priority_fix`, `active_first`, `drilling`).
+
+- 2026-12-14: `scripts/rule_buildup.sh` lists v4's switches (`excadrill`, `psychic_ko`); the four
+  rules v4 dropped are gone from it. `agents/sub_v3` freezes sub-v3 as an A/B baseline.
+
+- 2026-12-14: sub-v3 (v3 + `mega_pivot`, commit `469f4cc`) submitted from Railway with the
+  stage 3 gate (run `20261214-164751_e2a9e7ac-2cc4-42`), §8.
+
+- 2026-12-14: Gemini analyst + manager (§6.6): `strategy_review.py` takes `--docs`, `--label`,
+  `--timeout`; new `tools/manager_review.py` (Hydrogen) validates the Flash analysts' records
+  and our docs, spot-checks cited games, and ranks next steps.
 
 - 2026-12-14: sub-v2 submitted from Railway with stage 3 as a gate in the same command
   (`build && check first && check random && submit`), §8. Status rows brought up to date.

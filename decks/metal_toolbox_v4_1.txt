@@ -1,0 +1,32 @@
+# v4.1 deck (docs/strategy/v4.1.md, owner 2026-12-14): the v4 deck with Drilbur, Deoxys and
+# Clefairy ex cut to 1 each, Poké Pad back (3), Rare Candy back to 4, Judge down to 1.
+
+# Pokémon (18)
+3 Steven's Beldum (DRI 143)
+3 Steven's Metang (DRI 144)
+3 Steven's Metagross ex (DRI 145)
+2 Genesect ex (BLK 67)
+2 Latias ex (SSP 76)
+1 Drilbur (PBL 46)
+1 Mega Excadrill ex (PBL 65)
+1 Deoxys (CRI 32)
+1 Lillie's Clefairy ex
+1 Fezandipiti ex (SFA 38)
+
+# Trainers (30)
+4 Lillie's Determination (MEG 119)
+4 Team Rocket's Petrel (DRI 176)
+2 Boss's Orders (MEG 114)
+1 Judge (POR 76)
+4 Ultra Ball (MEG 131)
+4 Rare Candy (MEG 125)
+3 Poké Pad (POR 81)
+2 Buddy-Buddy Poffin (TEF 144)
+2 Energy Recycler (DRI 164)
+2 Night Stretcher (SFA 61)
+1 Precious Trolley (SSP 185)
+1 Full Metal Lab (TEF 148)
+
+# Energy (12)
+7 Basic Metal Energy
+5 Basic Psychic Energy

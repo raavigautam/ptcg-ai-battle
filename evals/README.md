@@ -11,6 +11,9 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
 | v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |
 | v3 | `agent/`, frozen in `agents/v3` | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`); v3 deck | **Submitted as sub-v2** (owner's decision): 47.7% vs v2 with the v3 deck, 97.0% vs `first` in Kaggle's env, 0 errors |
+| v3 + `mega_pivot` | `agent/` (sub-v3, ref 59878555) | An unready 3-prize Active retreats for free (`mega_promote` tried and dropped) ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Owner kept pivot, dropped promote |
+| v4 | `agent/` ([record](2026-12-14_v4-run.md)) | [Strategy doc](../docs/strategy/v4.md): Mega Excadrill ex + 2 Deoxys (CRI 32) deck, bench-evolve Excadrill to 330, Psychic-weakness knockouts, 4 v3 rules removed | **Fails stage 2**: 17.1% vs v2 (v4 rules on the v3 deck 48.9%; old rules on the v4 deck 37.9%). Diagnosis in progress |
+| v4.1 | `agent/` ([record](2026-12-14_v4-run.md#v41-docsstrategyv41md)) | [Strategy doc](../docs/strategy/v4.1.md): 18-Pokémon deck, Beldum engine first (`engine_first`), Excadrill evolve and Night Stretcher priority fixes (`priority_fix`) | **Fails stage 2**: 27.9% vs v2. Deck fixed (46.8% with sub-v3's rules); v4.1's play of Drilbur / Deoxys / Excadrill costs ~19 points. `active_first` (X-Boot to the Active) changed nothing (27.7%). Not recognising Drilbur / Excadrill / all three: 42.8% / 44.4% / 45.0%, so the loss is v4.1's play of the Drilbur line. Cause found in 499 lost games: Excadrill always used Undermine (90), never Maximum Drilling; fix `drilling` ([analysis](error_analysis/2026-12-14_v4.1-drilbur-line.md)): **36.9% vs v2** (control 27.2%), 97.2% vs `first`. Wins vs losses: [analysis](error_analysis/2026-12-14_v4.1-drilling-wins-vs-losses.md) |
 
 ## Decks
 
@@ -18,7 +21,9 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 |---|---|---|
 | Sample deck | `agents/v0/deck.csv` | v0 only |
 | Metal pivot-and-accelerate toolbox | `decks/metal_toolbox.csv`, `agents/v2/deck.csv` | v1–v2 (sub-v1) |
-| v3 deck (no Mega Kangaskhan ex) | `agent/deck.csv`, `decks/metal_toolbox_v3.csv` / `.txt` | **Current** since sub-v2 (owner's decision) |
+| v3 deck (no Mega Kangaskhan ex) | `agents/sub_v3/deck.csv`, `decks/metal_toolbox_v3.csv` / `.txt` | sub-v2, sub-v3 |
+| v4 deck (Mega Excadrill ex, 2 Deoxys CRI 32) | `decks/metal_toolbox_v4.csv` / `.txt` | Failed: 37.9% vs v2 with sub-v3's rules |
+| v4.1 deck (18 Pokémon, Poké Pad back) | `agent/deck.csv`, `decks/metal_toolbox_v4_1.csv` / `.txt` | **Current** since v4.1 (under test) |
 
 Details and how each deck plays: [docs/deck.md](../docs/deck.md).
 
@@ -48,6 +53,9 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 |---|---|
 | sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
 | sub-v2 (agent v3, v3 deck; ref 59860137) | [submissions.md](submissions.md), [v3 record](2026-12-14_v3-run.md#decision-submit-v3-with-the-v3-deck-as-sub-v2-owner-2026-12-14) |
+| sub-v3 (v3 + `mega_pivot`; ref 59878555) | [submissions.md](submissions.md), [analysis and A/B](error_analysis/2026-12-14_ladder-losses-hand-read.md) |
+| Both, 12:40 UTC check | [ladder check](error_analysis/2026-12-14_sub-v1-v2-ladder-check.md): sub-v1 449.1, 33–42; sub-v2 394.6, 18–28; 0 errors; by archetype |
+| Both, 50 losses read by hand | [hand-read analysis](error_analysis/2026-12-14_ladder-losses-hand-read.md): top cause is an unready Mega ex we put Active and lose for 3 prizes (Kangaskhan in sub-v1, Skarmory in sub-v2: 15 losses vs 0 wins); 4 saved-position tests (xfail until fixed) |
 
 ## Gemini answers
 

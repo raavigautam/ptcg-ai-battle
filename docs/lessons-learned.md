@@ -11,6 +11,30 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Four A/B runs chased the wrong cause; reading the games found it.** v4.1 lost
+  15 points to its Drilbur line. Switching off routing, ranks and card entries changed
+  nothing, and a bench-timing guess was nearly shipped. Counting choices in 499 lost games
+  showed Mega Excadrill ex used its 90-damage attack in 462 of 462 attacks: every attack
+  scored the same, so the first listed won. Now: a card with two attacks gets a test that
+  the stronger one is chosen, and an unexplained A/B result is followed by reading games
+  before writing a fix. ([analysis](../evals/error_analysis/2026-12-14_v4.1-drilbur-line.md))
+- **2026-12-14 · A rule that fixed one Mega ex moved the bug to another.** v3 stopped
+  promoting an unready Kangaskhan and lowered unready Metagross ex to 8, but left Skarmory ex
+  at 45. With Kangaskhan out of the deck, sub-v2 promoted an unready Skarmory and lost it for
+  3 prizes in 15 losses and 0 wins. Fixing the promotion lost to v2; the real gap was that we
+  never used Latias ex's free retreat to pull it out on our turn (0 of 21 times). Now: a rule
+  about one card is written for the whole class (every 3-prize Pokémon: `mega_pivot`), and a
+  fix is checked against the step that actually costs the game, not only the first one.
+  ([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md))
+- **2026-12-14 · A deck change shipped a card the rules don't know.** The v3 deck added
+  Meowth ex (1071), but `agent/main.py` has no entry for it: it can't tell when Meowth ex
+  can attack, reads its retreat cost as 9, and may start it Active. Found by the Flash
+  analyst, confirmed in the code. Now: every Pokémon in `agent/deck.csv` needs an entry in
+  `POKEMON` (worth a test).
+- **2026-12-14 · Gemini's citations are often wrong.** The Hydrogen manager opened 4 games
+  Flash cited and found several misread turns (energy said missing was attached; a
+  4-card hand called 11). Now: open each cited turn before writing a rule or a test from it.
+
 - **2026-12-14 · A first-option pilot makes the ladder too easy.** v2 beat 22 of 30 pool
   decks 96–100% when they were played by `agents/pilot`, but went 8–17 against the same
   decks on Kaggle. Kaggle's simulator can't help: it only offers `random` and `first`, and
@@ -129,6 +153,17 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · The free Gemini tier allows 250k input tokens per minute per model.** Two
+  ~200k-token Flash reviews started seconds apart: the first got 503 (model overloaded),
+  the second 429 (quota). Now: `ask_gemini` retries 429/500/503 after 65 s, then 130 s;
+  keep one review under ~200k tokens (about 30 narrated games).
+
+- **2026-12-14 · Hydrogen timed out on a full strategy review.** `gemini-4-hydrogen` gave no
+  answer within 600 s for a ~97k-token prompt (12 narrated games + card text), so the run
+  ended with exit 1 and no record. Now (owner's design): Flash, which is fast, does the
+  full-context analysis; Hydrogen manages, on a small prompt of Flash's records, our docs
+  and a few cited games (`tools/manager_review.py`, 900 s limit).
 
 - **2026-12-14 · Railway logs can return lines out of order.** Lines with the same
   timestamp came back shuffled, so a Gemini answer copied from the log was scrambled.

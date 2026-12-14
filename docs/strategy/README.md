@@ -1,0 +1,34 @@
+# Strategy docs: one per agent version
+
+**Owner's rule (2026-12-14): every agent version has a strategy doc before it is built.**
+A session asked to start a new agent version, or to change `agent/` for it, first checks
+that `docs/strategy/vN.md` exists for that version. If it doesn't, the session stops and
+asks the owner for one (or drafts it with the owner) before writing code or changing the
+deck. `tools/check_docs.py` enforces this in CI and in the Stop hook (see below).
+
+## What a strategy doc holds
+
+- What the version is for: the losses or results it answers, with links to the records.
+- The deck (full list, or "unchanged from vN-1") and its game plan.
+- The play rules to add, change or remove, each with its intended effect.
+- The matchup plan for the archetypes we meet on the ladder.
+- The saved-position tests and the eval stages it must pass (CLAUDE.md).
+- A **status header**: proposal / checked / built / submitted, and the claims still to be
+  checked against the card data and the games. A doc from Gemini or anyone else is advice:
+  each card claim is checked before it becomes a rule (`docs/gemini/README.md`).
+
+Card names and paraphrased effects are fine; never paste the licensed card text.
+
+## Which version a change belongs to
+
+- Frozen versions live in `agents/vN/`. Work in `agent/` builds the next one: highest
+  frozen N + 1 (with `agents/v3` frozen, `agent/` builds **v4**).
+- Freezing a version (adding `agents/vN/`) also needs `docs/strategy/vN.md`.
+
+## Index
+
+| Version | Strategy doc | Source | Status |
+|---|---|---|---|
+| v1–v3 | Before this rule: the plan is in [docs/deck.md](../deck.md) and the version records in [evals/README.md](../../evals/README.md) | Owner, Claude, Gemini reviews | Built; v2 = sub-v1, v3 = sub-v2, v3 + `mega_pivot` = sub-v3 |
+| v4 | [v4.md](v4.md) | Gemini, from the review doc of 2026-12-14 | First cut built 2026-12-14; **failed stage 2** (17.1% vs v2; its rules on the v3 deck 48.9%). Superseded by v4.1 |
+| v4.1 | [v4.1.md](v4.1.md) | Gemini, from v4's stage 2 results (owner, 2026-12-14) | Revision of v4: 18-Pokémon deck with Poké Pad and 4 Rare Candy back, setup gated on the Beldum engine, two priority fixes. Revision 2 (2026-12-14) adds nine loophole fixes and an X-Boot tier order. Built with `active_first` and `drilling` (Excadrill's attack fix); **fails stage 2**: 36.9% vs v2 |

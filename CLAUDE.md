@@ -22,6 +22,7 @@ last-updated line and open items.
 | `docs/architecture.md` (imported below) | What runs where: cloud session, GitHub, Railway eval runs, data and secrets, the agent playbook for runs | Always; update with any change to runs, Railway, data, secrets, eval stages or costs |
 | `docs/lessons-learned.md` (imported below) | Surprises and mistakes, so no session repeats them | Always; add an entry in the same commit whenever something surprising costs time |
 | `docs/game-rules.md` | Game and match rules, checked against the engine source | Agent logic, deck, match runner |
+| `docs/strategy/` | One strategy doc per agent version (`vN.md`): deck, game plan, rules, matchups, tests, status | **Before starting or changing an agent version**: no doc for the version, no code (see below) |
 | `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
@@ -33,7 +34,16 @@ before it stops, when a change skips its doc: the deck (`agent/deck.csv`, `decks
 `docs/deck.md`; runs and infrastructure (`railway/`, `scripts/`, the runner, the
 Kaggle-env check, upload/fetch, CI) need `docs/architecture.md`; `agent/main.py` needs a
 record under `evals/`. Put `docs: none needed` in a commit message when no doc change is
-right. New sessions start from `main`, so docs only reach them once merged there.
+right.
+
+**Strategy doc first (owner's rule, 2026-12-14).** Every agent version has a strategy doc,
+`docs/strategy/vN.md`, before it is built. Work in `agent/` builds the next version
+(highest frozen `agents/vN` + 1, so v4 now). If the doc is missing, stop and ask the owner
+for it before writing agent code or changing the deck. A strategy doc is a plan, not
+truth: check its card claims against the card data and its proposals through the eval
+stages. `tools/check_docs.py` enforces it (no waiver). Details: `docs/strategy/README.md`.
+
+New sessions start from `main`, so docs only reach them once merged there.
 
 @docs/architecture.md
 
