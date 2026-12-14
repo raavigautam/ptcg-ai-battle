@@ -31,4 +31,4 @@ Card names and paraphrased effects are fine; never paste the licensed card text.
 |---|---|---|---|
 | v1–v3 | Before this rule: the plan is in [docs/deck.md](../deck.md) and the version records in [evals/README.md](../../evals/README.md) | Owner, Claude, Gemini reviews | Built; v2 = sub-v1, v3 = sub-v2, v3 + `mega_pivot` = sub-v3 |
 | v4 | [v4.md](v4.md) | Gemini, from the review doc of 2026-12-14 | First cut built 2026-12-14; **failed stage 2** (17.1% vs v2; its rules on the v3 deck 48.9%). Superseded by v4.1 |
-| v4.1 | [v4.1.md](v4.1.md) | Gemini, from v4's stage 2 results (owner, 2026-12-14) | Revision of v4: 18-Pokémon deck with Poké Pad and 4 Rare Candy back, setup gated on the Beldum engine, two priority fixes. Building |
+| v4.1 | [v4.1.md](v4.1.md) | Gemini, from v4's stage 2 results (owner, 2026-12-14) | Revision of v4: 18-Pokémon deck with Poké Pad and 4 Rare Candy back, setup gated on the Beldum engine, two priority fixes. Revision 2 (2026-12-14) adds nine loophole fixes and an X-Boot tier order. Building; A/B vs v2/sub-v3 on hold (owner) |
