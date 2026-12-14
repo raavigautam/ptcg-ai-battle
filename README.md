@@ -78,6 +78,7 @@ are git-ignored.
 python tools/narrate.py replays/<run>/m0003_g1_aseat0.jsonl.gz   # one game, turn by turn
 python tools/analyze_losses.py replays/<run>                     # tag and count A's losses
 python tools/replay_pages.py replays/<run>                       # phone viewer -> reports/<run>/index.html
+python tools/deck_check.py decks/metal_toolbox.txt --games 50   # deck list -> card IDs, then play it (needs data/)
 ```
 
 Run with `--replays all` to keep won games too. Railway runs build the viewer and print a

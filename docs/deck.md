@@ -21,8 +21,9 @@ only 4 Basics can become the attacker; 35 energy floods the hand; less search th
 
 ## Candidate deck: Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14)
 
-**Status: proposed. Not yet checked against the competition card list or the engine,
-not in `deck.csv`.**
+**Status: decisions made (below); not yet checked against the competition card list or
+the engine, not in `deck.csv`.** The list lives in
+[`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt); `tools/deck_check.py` checks it.
 
 ### List
 
@@ -34,7 +35,7 @@ not in `deck.csv`.**
 | 3 | Steven's Metagross ex | DRI 145 | Stage 2; X-Boot energy acceleration, bench battery |
 | 2 | Mega Kangaskhan ex | MEG 182 | 300 HP Basic; Run Errand draw engine and heavy finisher (any Energy) |
 | 1 | Mega Skarmory ex | POR 55 | Main Metal attacker |
-| 1 | Mega Mawile ex | MEG 94 | Secondary Basic Metal attacker |
+| 1 | Lillie's Clefairy ex | | Dragon counter: Fairy Zone gives opposing Dragons Psychic weakness. Replaces Mega Mawile ex (MEG 94), which stays as the alternate |
 | 1 | Genesect ex | BLK 67 | Searches out Metang / Metagross ex |
 | 2 | Latias ex | SSP 239 | Skyliner: free retreat for the Active. 2 copies so it's rarely prized |
 | 1 | Fezandipiti ex | SFA 38 | Flip the Script: draw 3 after an opponent's knockout |
@@ -91,8 +92,8 @@ and counter-attackers cycle through the Active spot.
 |---|---|---|
 | 300+ HP tanks and Mega ex | Mega Kangaskhan ex | X-Boot loads any energy onto it; 200 base plus 50 per heads clears big HP |
 | Standard 2-prize ex, Basic rush | Mega Skarmory ex or Metagross ex | Bulky Metal attackers with Full Metal Lab (-30 damage) force 2-hit trades |
-| Dragon decks | (Lillie's Clefairy ex: not in the list, see open questions) | Fairy Zone gives Dragons Psychic weakness |
-| Spread / effect-heavy decks | (Jellicent ex: not in the list, see open questions) | Item lock while Metagross powers up |
+| Dragon decks | Any charged attacker with Lillie's Clefairy ex on the bench | Fairy Zone gives Dragons Psychic weakness, so 200-damage hits double |
+| Spread / effect-heavy decks | Mega Kangaskhan ex (300 HP) behind Full Metal Lab | Jellicent ex was cut (see decisions) |
 
 **Three rules to avoid losing**
 
@@ -105,28 +106,76 @@ and counter-attackers cycle through the Active spot.
    benched 2-prize support Pokémon (Latias ex, Fezandipiti ex, Genesect ex) for the
    winning knockout.
 
-### Open questions before adopting it
+### Decisions (owner, 2026-12-14)
 
-1. **Is every card in the competition's card list, and does the engine implement it?**
-   The deck can only use IDs from the competition's card data. The current sample is
-   from a different card pool, so some of these sets may be missing. Check on Railway
-   (only it has the data), map each card to its ID, and list anything missing with
-   substitutes.
-2. **Two cards in the strategy aren't in the list:** Lillie's Clefairy ex and
-   Jellicent ex. Add them (and cut what?), or drop those rows from the plan.
-3. **Rare Candy:** the note says "add your 4th copy", but the list already has 4.
-4. **Engine timing:** no Supporter on the very first turn of the game and no evolving
-   (or Rare Candy) before turn 3. Going first, "Petrel on turn 1" isn't possible, so the
-   first turn has to lean on Ultra Ball, Poffin, Poké Pad and Precious Trolley. Going
-   second, Petrel works. This affects whether to choose to go first with this deck.
-5. **The agent has to play it.** v0 picks moves at random and would waste this deck.
-   The plan above becomes rules for the agent: bench order, Active choice, when to use
-   Run Errand, X-Boot and Skyliner, which attacker to charge, and when to play Boss's
-   Orders. The deck change and the play rules should be built and tested together.
+| # | Question | Decision | Still to check |
+|---|---|---|---|
+| 1 | Are the cards in the competition card list, and does the engine run them? | Check before anything else: `tools/deck_check.py` on Railway maps each card to its ID, lists missing ones with similar names, and plays the deck vs `first` through the engine. If DRI / MEG / POR are missing, the shell can't be ported 1:1; switch to an engine-supported Metal/Psychic acceleration line rather than playing cards without their effects | Railway run |
+| 2 | Lillie's Clefairy ex and Jellicent ex | **Cut Jellicent ex** (a second evolution line clogs the bench and the rules). **Add 1 Lillie's Clefairy ex for Mega Mawile ex** if the card list has it; otherwise keep Mawile or play a 2nd Genesect ex | Card list |
+| 3 | Rare Candy count | Keep 4 (already 4) | — |
+| 4 | Go first or second? | **Go second** when choosing: Petrel on our first turn, first attachment, and Metagross ex via Rare Candy on our second turn either way. Going first, turn 1 is Items only: Precious Trolley, Buddy-Buddy Poffin (Beldum), Ultra Ball (Latias ex if the Active has a retreat cost, else Beldum), Poké Pad (Beldum), then attach to Kangaskhan if Active, else a benched Beldum | Measure it: v1 choosing first vs second, head to head. With the sample deck and random play, going first won more (26% vs 19%) |
+| 5 | The agent has to play it | v1 play rules below, built together with the deck | Saved-position tests, Railway runs |
+
+### Play rules (v1 spec, owner, 2026-12-14)
+
+Ordered each turn, before attacking. Card text (HP, damage, costs, abilities) is the
+owner's reading; check it against the competition card data before relying on numbers.
+
+**1. Bench and search targets.** Fill missing roles in this order: Beldum, Beldum,
+Latias ex (if none in play), Genesect ex (if none in play and no Metagross ex in hand),
+Mega Kangaskhan ex (if none in play), Lillie's Clefairy ex (only if the opponent has a
+Dragon in play or discard). Keep one bench slot open in the early and mid game for
+Fezandipiti ex or Clefairy. Never bench a second Latias ex, Genesect ex or Fezandipiti ex
+unless the first is prized or discarded.
+
+**2. Abilities and evolution, in order.**
+1. Fezandipiti ex, Flip the Script: if the opponent knocked out one of ours last turn and
+   the deck has 3+ cards.
+2. Genesect ex: search Metagross ex (or Metang if no Rare Candy) when a Beldum or Metang
+   in play can use it.
+3. Evolve: Beldum to Metagross ex with Rare Candy as soon as allowed (turn 3+);
+   otherwise Beldum to Metang to Metagross ex.
+4. Metagross ex, X-Boot: every Metagross ex, every turn, before the manual attachment:
+   1 Psychic + 1 Metal from the deck onto the chosen attacker that still needs energy.
+5. Pivot-draw loop (Latias ex in play, Kangaskhan in play, deck 4+): if Kangaskhan is on
+   the bench and the Active is a Basic, retreat for free (Skyliner) and promote
+   Kangaskhan; use Run Errand (draw 2); after Trainers, if Kangaskhan isn't this turn's
+   attacker or is in knockout range, retreat it for free and promote the attacker.
+
+**3. Supporters (one per turn) and Trainers.**
+- Petrel: our first turn going second, find Precious Trolley (fewer than 3 core Basics
+  benched) or Ultra Ball / Poffin; later, find Rare Candy when Beldum is in play and
+  Metagross ex in hand (or vice versa via Genesect ex).
+- Boss's Orders: only for a knockout that takes our last prizes, or to one-shot a key
+  benched engine or charged attacker when our Active survives the counter-attack. Never
+  for chip damage.
+- Lillie's Determination: hand of 4 or fewer, or no playable evolution or search left.
+- Judge: opponent's hand 6+ and our hand lacks Rare Candy, Metagross ex and a lethal
+  Boss's Orders.
+- Energy Recycler: 4+ basic energy in the discard and 2 or fewer in the deck, before
+  X-Boot.
+- Full Metal Lab: when no Stadium is in play (or to replace the opponent's), if our
+  Active or chosen attacker is Metal.
+
+**4. Choosing the attacker.**
+
+| Priority | Attacker | When |
+|---|---|---|
+| 1 | Any charged attacker, with Lillie's Clefairy ex benched | Opponent's Active is a Dragon (Psychic weakness doubles 200 to 400) |
+| 2 | Mega Kangaskhan ex (3 Colorless) | Opponent's Active has more than 200 HP, Kangaskhan has 3+ energy and won't be knocked out back for 3 prizes |
+| 3 | Mega Skarmory ex or Metagross ex | Opponent's Active has 200 HP or less, or Kangaskhan is in knockout range and must stay benched |
+
+**3-prize guardrail:** before ending a turn with Kangaskhan Active, if its HP is at or below
+the most damage the opponent's board can deal and Latias ex is in play, retreat it and
+promote a 2-prize attacker.
+
+**What to measure:** win rate (vs `first`, vs the current deck, head to head), how often
+Metagross ex is in play by our second turn, Run Errand uses per game.
 
 ### How it gets adopted
 
-1. Resolve the open questions; write the 60 IDs to a candidate deck file.
+1. Run `tools/deck_check.py decks/metal_toolbox.txt --games 50` on Railway: every card
+   found, 60 IDs printed, 0 errors when played. Swap in alternates for missing cards.
 2. Saved-position tests for its key plays (X-Boot targets, free retreat out of a
    knockout, Boss's Orders for the last prizes).
 3. Eval stage 2 on Railway: the same agent with the current deck vs with the candidate,
@@ -137,3 +186,6 @@ and counter-attackers cycle through the Active spot.
 
 - 2026-12-14: File created. Current deck = the sample. Owner's Metal toolbox deck and
   strategy recorded as the candidate; not yet checked against the card list.
+- 2026-12-14: Owner's decisions: Lillie's Clefairy ex in for Mega Mawile ex, Jellicent ex
+  cut, go second, v1 play rules recorded. List in `decks/metal_toolbox.txt`, checker
+  `tools/deck_check.py` added.
