@@ -42,6 +42,9 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,
+  which can't live in the Claude sandbox, but a presigned link carries its own signature.
+  Allowing the bucket hosts in the session's environment was enough to open run pages.
 - **2026-12-14 · Railway's watch pattern blocks more than pushes.** With
   `__no_auto_deploy__`, re-connecting the GitHub source was also SKIPPED; I had told the
   owner it would start a run. What works: `redeploy` with `commitSha` (or

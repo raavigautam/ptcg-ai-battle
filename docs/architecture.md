@@ -70,10 +70,14 @@ Last updated: 2026-12-14 (Railway eval runs added, data kept on a volume; not ye
       it can't reach it, so a long run can't fail only at the end.
    5. Prints the CPU count it may use, a run id (`<UTC time>_<deployment id>`), and runs
       `RUN_CMD`, teeing output to `logs/console.log`.
-   6. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
-   7. Uploads `logs/` and `replays/` to `runs/<run id>/` in the bucket: 16 files at a time,
-      10 s connect timeout, 3 attempts, and a 20-minute hard limit.
-   8. Exits with `RUN_CMD`'s exit code (1 if the upload failed).
+   6. Builds replay viewer pages for each replay folder (`tools/replay_pages.py` ->
+      `reports/<run>/`); a failure here never fails the run.
+   7. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
+   8. Uploads `logs/`, `replays/` and `reports/` to `runs/<run id>/` in the bucket: 16 files
+      at a time, 10 s connect timeout, 3 attempts, and a 20-minute hard limit. Then uploads
+      `index-private.html` per viewer (game links are private links valid 7 days) and prints
+      `Replay viewer (private link, valid 7 days): <url>`.
+   9. Exits with `RUN_CMD`'s exit code (1 if the upload failed).
 5. **Container stops.** Restart policy is Never, so compute billing stops. The data stays
    on the volume for the next run.
 6. **Agent reads the result** from the deployment logs and reports to the owner.
@@ -93,14 +97,17 @@ engine's own shuffles use `std::random_device`, so games aren't reproducible yet
 | `KAGGLE_API_TOKEN` | Railway variable on `eval-runs`, sealed | Entered by the owner in the Railway app. Never in chat or git |
 | Bucket credentials | `eval-results`, referenced by `eval-runs` as `S3_*` variables | Reference variables, so no value is copied anywhere |
 | Run results (summaries, replays, console) | Bucket `runs/<run id>/` | Replays hold card ids and game states, not licensed code |
+| Replay viewer pages | Bucket `runs/<run id>/reports/<run>/` | Show card names (licensed): opened only through private 7-day links; never published |
 | Local outputs | `logs/`, `replays/`, `runs/`, `dist/` | Git-ignored |
 
 **Consequence for analysis:** tools that print card names (`narrate.py`,
 `analyze_losses.py`) need `data/`. Only Railway runs have it. So replay analysis runs on
 Railway too, as part of `RUN_CMD`, and its output is read from the logs (§6.3).
-The Claude cloud session can't fetch from the bucket either: its network doesn't allow the
-bucket host (`t3.storageapi.dev`), and S3 needs the keys inside the sandbox.
-`tools/fetch_runs.py` is for a machine that holds the bucket keys.
+The Claude cloud session holds no bucket keys, but its environment ("Kaggle - Pokemon
+battle") allows the bucket hosts `t3.storageapi.dev` and
+`eval-results-j7fpqdfk-lbi.t3.storageapi.dev`, so it can open any private link a run
+prints (viewer pages, and replays through them). `tools/fetch_runs.py` needs the keys, so
+it runs on Railway or a machine that has them.
 
 ## 5. Eval stages: where each runs
 
@@ -146,7 +153,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 
 ### 6.3 Follow and report
 
-- `get-logs` on the deployment: progress lines `[done/total pct] A w-l-d ...` about every
+- `get-logs` on the deployment (filter `-"%]"` hides progress lines): progress lines `[done/total pct] A w-l-d ...` about every
   5%, then the summary line(s) and `Uploaded N files to runs/<run id>/`.
 - Report: win rate with its 95% margin, errors A/B (must be 0), fallbacks (must be 0),
   ms/move mean and max, matches, workers, wall time, run id.
@@ -156,7 +163,19 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 - Exit code 2 = missing `RUN_CMD` or Kaggle token. Kaggle 401/403 = token expired or rules
   not accepted. `Upload failed` = bucket variables wrong.
 
-### 6.4 Rules
+### 6.4 Debugging games
+
+- Runs should save every game: `--replays all` (default is losses only).
+- The run log ends with `Replay viewer (private link, valid 7 days): <url>`. Give the owner
+  that link: an index of every game (filter won/lost/mistake), each game with both 60-card
+  decks, the result, and a step-through of every decision (boards, hand, legal moves, the
+  chosen move and reason, mistake tags, final board).
+- The cloud session can open the same link (Playwright) to check a game before discussing it.
+- Text versions, on Railway: `tools/analyze_losses.py replays/<run>` (tag counts) and
+  `tools/narrate.py <replay>` (one game). For an older run, prefix
+  `python tools/fetch_runs.py get <run id> &&` and use `runs/<run id>/replays/<run>`.
+
+### 6.5 Rules
 
 - Never print, echo or read back secrets. `get-service-config` shows variable names only;
   prefer it over `list-variables`, which can return values.
@@ -187,7 +206,8 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | `--workers` runner | Done. Tested with a stand-in engine (same results at 1/2/4 workers) |
 | Linux engine setup | Done. Works with the real `libcg.so` on Railway |
 | Run image + entrypoint | Done. Builds and runs on Railway |
-| Upload / `tools/fetch_runs.py` | Done. Tested against a mock S3 server |
+| Upload / `tools/fetch_runs.py` | Done; both use short timeouts and 16 parallel transfers. Fetch tested on Railway |
+| Replay viewer (`tools/replay_pages.py`) | Built; tested with a stand-in engine and fake cards (phone screenshots), `tests/test_replay_pages.py`; first real run pending |
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
@@ -207,6 +227,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: Replay viewer: every game gets a phone page (decks, result, step-through), linked
+  from a private index printed by each run. Replays now record both decks. The cloud
+  session's environment allows the bucket hosts so Claude can open the pages.
 - 2026-12-14: Second Railway run passed end to end on `51172c7`: stored data reused,
   bucket check OK, 200 matches vs `first` 21–179 (10.5% ± 4.2%; first run 6.5%, pooled
   8.5%, in line with the laptop's 7–8%), 0 errors, 0 fallbacks, 1.6 s on 8 CPUs, 370

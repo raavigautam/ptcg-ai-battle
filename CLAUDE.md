@@ -99,7 +99,9 @@ A game with no replay can't be analysed.
 
 Tools: `python tools/narrate.py <replay>` prints one game turn by turn with card names;
 `python tools/analyze_losses.py replays/<run>` tags missed actions at the end of each of
-A's turns and counts how games ended. Write each analysis up in `evals/error_analysis/`.
+A's turns and counts how games ended; `python tools/replay_pages.py replays/<run>` builds a
+phone-friendly viewer of every game (decks, step-through, mistake tags). Railway runs build
+it automatically and print a private link (see `docs/architecture.md`). Write each analysis up in `evals/error_analysis/`.
 
 Repeat this after each major change.
 

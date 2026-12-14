@@ -45,6 +45,12 @@ mkdir -p logs
 status=0
 bash -c "$RUN_CMD" 2>&1 | tee logs/console.log || status=$?
 
+# Replay viewer pages for every replay folder this run wrote (a failure here never fails the run).
+for d in replays/*/; do
+  [[ -d "$d" ]] || continue
+  timeout 900 python tools/replay_pages.py "$d" || echo "Replay pages failed for $d (run results are unaffected)."
+done
+
 if [[ -f logs/runs.jsonl ]]; then
   echo "Summary (logs/runs.jsonl):"
   cat logs/runs.jsonl

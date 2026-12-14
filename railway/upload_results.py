@@ -2,7 +2,14 @@
 
 Runs from railway/entrypoint.sh: `check` before RUN_CMD (so a long run can't fail only at
 the end), `upload <run_id>` after it. Files go under runs/<run_id>/ in the bucket, keeping
-their paths (logs/runs.jsonl, replays/<run>/...). Fetch them back with tools/fetch_runs.py.
+their paths (logs/runs.jsonl, replays/<run>/..., reports/<run>/...). Fetch them back with
+tools/fetch_runs.py.
+
+For each replay viewer in reports/<run>/ (tools/replay_pages.py), it also uploads
+index-private.html, whose game links are private links valid for 7 days, and prints a
+private link to it. Those links work in any browser without a login; anyone holding one
+can open that page until it expires, so share them only with people allowed to see the
+competition data.
 
 Bucket settings come from the environment (Railway reference variables to the bucket):
 S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION (default "auto").
@@ -12,6 +19,7 @@ Usage: python railway/upload_results.py check
        python railway/upload_results.py upload <run_id>
 """
 
+import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -22,10 +30,13 @@ import boto3
 from botocore.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+LINK_SECONDS = 7 * 24 * 3600  # the longest S3 allows for a private link
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".json": "application/json", ".jsonl": "application/json"}
 # Fail in seconds, not hours: botocore's defaults (60 s timeouts, several retries per
 # file) let one bad connection stall a run for a very long time.
 CONFIG = Config(connect_timeout=10, read_timeout=60, retries={"max_attempts": 3, "mode": "standard"},
-                max_pool_connections=16)
+                max_pool_connections=16, signature_version="s3v4", s3={"addressing_style": "virtual"})
 
 
 def describe() -> str:
@@ -53,16 +64,42 @@ def check() -> None:
     print("Bucket check: OK", flush=True)
 
 
-def upload(run_id: str, root: Path = ROOT) -> int:
-    s3, bucket = client(), os.environ["S3_BUCKET"]
-    files = [p for folder in ("logs", "replays") for p in sorted((root / folder).rglob("*")) if p.is_file()]
+def key_for(run_id: str, path: Path, root: Path) -> str:
+    return f"runs/{run_id}/{path.relative_to(root).as_posix()}"
 
+
+def put_all(s3, bucket: str, run_id: str, files: list[Path], root: Path) -> None:
     def put(path: Path) -> None:
-        s3.upload_file(str(path), bucket, f"runs/{run_id}/{path.relative_to(root).as_posix()}")
+        ctype = CONTENT_TYPES.get(path.suffix)
+        extra = {"ContentType": ctype} if ctype else None
+        s3.upload_file(str(path), bucket, key_for(run_id, path, root), ExtraArgs=extra)
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         list(pool.map(put, files))  # re-raises the first failure
-    return len(files)
+
+
+def private_link(s3, bucket: str, key: str) -> str:
+    return s3.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=LINK_SECONDS)
+
+
+def upload(run_id: str, root: Path = ROOT) -> tuple[int, list[str]]:
+    """Upload logs/, replays/ and reports/; return (files uploaded, private viewer links)."""
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    files = [p for folder in ("logs", "replays", "reports") for p in sorted((root / folder).rglob("*"))
+             if p.is_file() and p.name != "index-private.html"]
+    put_all(s3, bucket, run_id, files, root)
+    viewers = []
+    for meta in sorted((root / "reports").glob("*/games.json")):
+        import replay_pages  # tools/; only needed when there are pages
+
+        out = meta.parent
+        games = json.loads(meta.read_text(encoding="utf-8"))["games"]
+        links = {g["stem"]: private_link(s3, bucket, key_for(run_id, out / "games" / f"{g['stem']}.html", root))
+                 for g in games}
+        index = replay_pages.write_index(out, links, name="index-private.html")
+        put_all(s3, bucket, run_id, [index], root)
+        viewers.append(private_link(s3, bucket, key_for(run_id, index, root)))
+    return len(files) + len(viewers), viewers
 
 
 if __name__ == "__main__":
@@ -72,6 +109,9 @@ if __name__ == "__main__":
         except Exception as e:  # noqa: BLE001 - report any failure plainly and exit non-zero
             sys.exit(f"Bucket check failed: {type(e).__name__}: {e}")
     elif sys.argv[1:2] == ["upload"] and len(sys.argv) == 3:
-        print(f"Uploaded {upload(sys.argv[2])} files to runs/{sys.argv[2]}/", flush=True)
+        n, viewers = upload(sys.argv[2])
+        print(f"Uploaded {n} files to runs/{sys.argv[2]}/", flush=True)
+        for url in viewers:
+            print(f"Replay viewer (private link, valid 7 days): {url}", flush=True)
     else:
         sys.exit(__doc__)

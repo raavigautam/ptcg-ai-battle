@@ -110,7 +110,7 @@ def main():
                     print(f"   result log: {lg}")
             continue
         if ln["event"] != "decision":
-            if ln["event"] != "result":
+            if ln["event"] not in ("result", "start"):
                 print(f"  !! {ln['event']}: {ln}")
             continue
         obs, p = ln["obs"], ln["player"]

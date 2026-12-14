@@ -118,6 +118,7 @@ def play_game(game, agents, decks, reverse, log):
     if obs is None:
         return None, start.errorPlayer, {"deck_error": start.errorType}
     stats = {"decisions": [0, 0], "time": [0.0, 0.0], "max_time": [0.0, 0.0], "fallbacks": [0, 0]}
+    log({"event": "start", "decks": [list(decks[0]), list(decks[1])], "reverse": reverse})
     try:
         while obs["current"]["result"] < 0:
             p = obs["current"]["yourIndex"]

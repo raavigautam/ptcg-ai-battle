@@ -5,6 +5,7 @@ dist/
 logs/
 replays/
 runs/
+reports/
 kaggle.json
 .env
 .venv/

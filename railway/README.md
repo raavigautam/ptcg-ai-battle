@@ -47,6 +47,13 @@ in the service's Variables and press Deploy.
 Use `--workers 0` so every vCPU the service is given is used. Raise the service's
 vCPU limit for big runs; cost scales with vCPU × minutes.
 
+## Viewing games
+
+Each run's log ends with `Replay viewer (private link, valid 7 days): <url>`: every game
+the run saved (use `--replays all` for wins too), each with both decks and a step-through.
+The link works without a login, so share it only with people allowed to see the
+competition data.
+
 ## Getting results back
 
 ```bash
