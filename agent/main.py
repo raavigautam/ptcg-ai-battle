@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v4.1: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v5: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -45,6 +45,11 @@ searched and fetched by Poffin only once two Beldum lines are in play (Deoxys ea
 Crustle or Mega Lucario ex), and Deoxys gets energy only in those matchups (`engine_first`).
 Mega Excadrill ex evolves before X-Boot fires, and Night Stretcher for a key Pokémon is
 played before the attack (`priority_fix`).
+v5 (docs/strategy/v5.md, from sub-v3 / sub-v4's leaderboard losses): X-Boot puts each energy
+where its type counts, read from `select.contextCard` (`xboot_type`); a walled Active pays its
+retreat into a bench attacker that does damage (`paid_retreat`); no Lillie's Determination,
+Ultra Ball, Poké Pad or Flip the Script with 8 or fewer cards in the deck (`low_deck`); against
+Crustle, Ultra Ball keeps Deoxys or the last Metang (`crustle_keep`).
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -299,6 +304,36 @@ def needs_type(p: dict, etype: int) -> bool:
     return need.count(C) > len(have)
 
 
+EXTRA_ENERGY = {EXCADRILL: EXCADRILL_FULL, DEOXYS: 5}  # attacks that grow with 2 more Energy of any type
+
+
+def energy_fit(p: dict, etype: int) -> int:
+    """How well one Basic Energy of `etype` suits `p` (v5 Fix 1, X-Boot):
+    2 = fills a typed slot of its attack; 1 = fills a Colorless slot, or one of Excadrill's /
+    Deoxys's two extra Energy once their typed slots are met; 0 = no use.
+    A first cut refused off-type energy while any typed slot was open (strategy doc §3 Fix 1)
+    and lost 11 points to v2 (25.6% vs 36.4%, run 20261214-205219_d65d95a1-0e11-42): X-Boot
+    places its two energies one at a time, so a Psychic placed before the Metal was turned
+    away from an empty Metagross ex, which then ended one short."""
+    info = POKEMON.get(p["id"])
+    if info is None:
+        return 0
+    have = energies(p)
+    unmet = []
+    for t in [x for x in info[4] if x != C]:
+        if t in have:
+            have.remove(t)
+        else:
+            unmet.append(t)
+    if etype in unmet:
+        return 2
+    if info[4].count(C) > len(have):
+        return 1  # a Colorless slot is still open
+    if unmet:
+        return 0  # only typed slots left, and this energy can't fill them
+    return 1 if len(energies(p)) < EXTRA_ENERGY.get(p["id"], 0) else 0
+
+
 def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int = 0,
            attacker_energy: int = 0) -> int:
     info = POKEMON.get(attacker_id)
@@ -336,6 +371,15 @@ def spread_seen(board: Board) -> bool:
     seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
     seen += [c["id"] for c in (board.opp.get("discard") or [])]
     return any(c in SPREAD for c in seen)
+
+
+LOW_DECK = 8  # v5 Fix 3: at this many cards or fewer, stop thinning the deck
+
+
+def deck_low(board: Board) -> bool:
+    """sub-v4 lost ep130599991_g1 by decking out: Lillie's Determination and two Ultra Balls
+    with 9-10 cards left, in a game where neither side had taken a prize."""
+    return "low_deck" not in OFF and board.my.get("deckCount", 60) <= LOW_DECK
 
 
 def item_locked(board: Board) -> bool:
@@ -601,6 +645,14 @@ def keep_value(card_id: int, board: Board) -> int:
         return 60 if not board.has(KANGASKHAN) else 20
     if card_id == EXCADRILL:
         return 85 if hand.count(EXCADRILL) <= 1 and not board.has(EXCADRILL) else 20
+    if "crustle_keep" not in OFF and crustle_wall(board):
+        # v5 Fix 4: Crustle takes no damage from our ex, so Ultra Ball must not discard our
+        # non-ex attackers: Deoxys, else the last Metang.
+        if card_id == DEOXYS and not board.has(DEOXYS):
+            return 120
+        if card_id == METANG and not board.has(DEOXYS) and DEOXYS not in hand \
+                and board.count(METANG) == 0 and hand.count(METANG) <= 1:
+            return 115
     if "keep" in OFF:
         return need_value(card_id, board)
     if card_id == BOSS:
@@ -672,6 +724,8 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         ok = METAGROSS in hand and board.my_turn_no >= 2 and any(
             p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play)
         return (94, "Rare Candy -> Metagross ex") if ok else (0, "Rare Candy later")
+    if cid in (ULTRA_BALL, POKE_PAD) and deck_low(board):
+        return 0, "deck low: don't thin it"
     if cid == ULTRA_BALL:
         others = len(hand) - 1
         targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY, EXCADRILL, DRILBUR, DEOXYS)
@@ -731,6 +785,8 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
         if key_missing:
             return 79, "Petrel for a key Trainer"
         return (60 if len(others) >= 4 else 50), "Petrel"
+    if cid == LILLIE and deck_low(board):
+        return 0, "Lillie: deck low"
     if cid == LILLIE:
         holding = all(c in others for c in (RARE_CANDY, METAGROSS))
         if "lock" not in OFF and item_locked(board) and not (board.active and ready(board.active)):
@@ -818,7 +874,8 @@ def score_ability(o: dict, board: Board) -> tuple[int, str]:
     if cid == KANGASKHAN:
         return (89, "Run Errand") if board.my.get("deckCount", 0) >= 5 else (0, "Run Errand: deck low")
     if cid == FEZANDIPITI:
-        return (88, "Flip the Script") if board.my.get("deckCount", 0) >= 6 else (0, "Flip the Script: deck low")
+        low = deck_low(board) or board.my.get("deckCount", 0) < 6
+        return (0, "Flip the Script: deck low") if low else (88, "Flip the Script")
     return 25, "ability"
 
 
@@ -874,6 +931,12 @@ def score_retreat(board: Board) -> tuple[int, str]:
         return 63, "retreat Drilbur to evolve it on the bench"
     if target is None:
         return 0, "no ready attacker on bench"
+    # v5 Fix 2: our Active can't hurt theirs at all (Crustle vs our ex): pay the retreat into a
+    # bench attacker that can. sub-v4 hit Crustle for 0 on 8 turns with a powered Deoxys
+    # benched, because a "ready" Active never paid a retreat cost (ep130599991_g0).
+    if "paid_retreat" not in OFF and opp_a is not None and a["id"] in POKEMON and a["id"] != SKARMORY and cost > 0 \
+            and damage(a["id"], opp_a, board) == 0 and hits(target, opp_a, board) > 0:
+        return 66, "retreat (paid): our Active does no damage to theirs"
     my_dmg = hits(a, opp_a, board) if ready(a) else 0
     their_dmg = hits(target, opp_a, board)
     if "retreat_ko" not in OFF and opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
@@ -967,12 +1030,23 @@ def choose_other(board: Board) -> tuple[list[int], str]:
     if ctx == X_ATTACH_TARGET:
         prim = primary_attacker(board)
         pko = psychic_ko_attacker(board)
+        # The energy being placed: the engine names it in contextCard (probe run
+        # 20261214-204838_06159757-a342-4f). sub-v4 put Metal on Deoxys and Psychic on
+        # Mega Excadrill ex, so neither attacked in a lost leaderboard game.
+        ecard = sel.get("contextCard") or {}
+        etype = {E_METAL: M, E_PSYCHIC: P}.get(ecard.get("id")) if "xboot_type" not in OFF else None
         vals = []
         for c in cards:
             if c is None:
                 vals.append(0)
                 continue
             v = attacker_rank(c["id"], board)
+            # Never an energy it can't use. A +200 for filling a typed slot (the strategy
+            # doc's "typed slots first") pulled energy off the main attacker onto any Pokémon
+            # with an open typed slot: 30.3% vs v2 with it, 41.6% without (run
+            # 20261214-211156_00683042-c004-44), so only the penalty stays.
+            if etype is not None and wants_energy(c) and energy_fit(c, etype) == 0:
+                v -= 1500
             if not wants_energy(c):
                 v -= 300  # already ready: stacking more is waste
             else:

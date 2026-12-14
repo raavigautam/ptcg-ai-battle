@@ -313,6 +313,12 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: `scripts/rule_buildup.sh` takes `SET` (switch only these rules, keep every other
+  rule on: a new version's fixes on top of the last one) and lists v5's switches
+  (`xboot_type`, `paid_retreat`, `low_deck`, `crustle_keep`). New `tools/probe_select.py`
+  prints the raw selection of a decision context from replays (used to find X-Boot's
+  `contextCard`). `agents/v4` freezes sub-v4 as an A/B baseline.
+
 - 2026-12-14: `.claude/settings.json` allows, without a prompt (owner's request): the Railway
   tools for runs (`set-variables`, `redeploy`, `get-logs`, `list-deployments`,
   `get-service-config`, `get-bill`) and `git push -u origin claude/*`. Deleting or changing

@@ -5,9 +5,11 @@
 #   N=2000 ./scripts/rule_buildup.sh            (on Railway: --workers 0 uses all CPUs)
 #   RULES="judge stretcher" ./scripts/rule_buildup.sh
 #   AGENT=/tmp/v3deck ./scripts/rule_buildup.sh  (a folder with main.py + deck.csv, e.g. another deck)
+#   SET="xboot_type paid_retreat low_deck crustle_keep" ./scripts/rule_buildup.sh
+#     (only these rules are switched; every other rule stays on: v5's fixes on top of v4.1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ALL="kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix active_first drilling"
+ALL="${SET:-kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix active_first drilling xboot_type paid_retreat low_deck crustle_keep}"
 RULES="${RULES:-$ALL}"
 N="${N:-2000}"
 OPP="${OPP:-agents/v2}"

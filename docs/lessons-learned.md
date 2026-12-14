@@ -11,6 +11,23 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · A "prefer the right energy type" bonus lost 11 points; "never the wrong
+  type" gained 6.** v5's X-Boot fix had both. Measured apart, the penalty for energy a
+  Pokémon can't use helped (+5.8 vs v2), and the +200 for filling a typed slot pulled energy
+  off the main attacker onto any benched Pokémon with an open slot (−11). A first guess (the
+  order energies arrive in) explained only part of it. Now: a rule with two parts is A/B'd
+  part by part before it is called a fix. ([record](../evals/2026-12-14_v5-run.md))
+
+- **2026-12-14 · Two cards added for a matchup never did their job, because the rules didn't
+  know their energy.** sub-v4 added Deoxys (needs three Psychic) and Mega Excadrill ex (needs
+  three Metal). X-Boot places energy without looking at its type, so Deoxys got Metal and
+  Excadrill got Psychic. Neither attacked in any lost leaderboard game. Separately,
+  `score_retreat` never pays a retreat cost when the Active is "ready", even when it does 0
+  damage: Metagross ex hit Crustle for 0 on 8 turns with a powered Deoxys on the bench. Both
+  submissions are 0–8 against Crustle. Now: a new attacker gets a test that it can be
+  powered with the energies the deck brings, and that we switch into it in its matchup.
+  ([analysis](../evals/error_analysis/2026-12-14_sub-v3-sub-v4-leaderboard.md))
+
 - **2026-12-14 · The v2 A/B measures a near-mirror, not the leaderboard.** v3 tied v2 locally
   (47.7%) but scored below it on Kaggle; v2 plays our own Metal deck, while the ladder brings
   Crustle, Budew, Dragapult ex and swarms. The leaderboard gap was also within noise at the

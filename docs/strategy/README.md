@@ -22,7 +22,7 @@ Card names and paraphrased effects are fine; never paste the licensed card text.
 ## Which version a change belongs to
 
 - Frozen versions live in `agents/vN/`. Work in `agent/` builds the next one: highest
-  frozen N + 1 (with `agents/v3` frozen, `agent/` builds **v4**).
+  frozen N + 1 (with `agents/v4` frozen, `agent/` builds **v5**).
 - Freezing a version (adding `agents/vN/`) also needs `docs/strategy/vN.md`.
 
 ## Index
@@ -31,4 +31,5 @@ Card names and paraphrased effects are fine; never paste the licensed card text.
 |---|---|---|---|
 | v1–v3 | Before this rule: the plan is in [docs/deck.md](../deck.md) and the version records in [evals/README.md](../../evals/README.md) | Owner, Claude, Gemini reviews | Built; v2 = sub-v1, v3 = sub-v2, v3 + `mega_pivot` = sub-v3 |
 | v4 | [v4.md](v4.md) | Gemini, from the review doc of 2026-12-14 | First cut built 2026-12-14; **failed stage 2** (17.1% vs v2; its rules on the v3 deck 48.9%). Superseded by v4.1 |
-| v4.1 | [v4.1.md](v4.1.md) | Gemini, from v4's stage 2 results (owner, 2026-12-14) | Revision of v4: 18-Pokémon deck with Poké Pad and 4 Rare Candy back, setup gated on the Beldum engine, two priority fixes. Revision 2 (2026-12-14) adds nine loophole fixes and an X-Boot tier order. Built with `active_first` and `drilling` (Excadrill's attack fix); **fails stage 2**: 36.9% vs v2 |
+| v4.1 | [v4.1.md](v4.1.md) | Gemini, from v4's stage 2 results (owner, 2026-12-14) | Revision of v4: 18-Pokémon deck with Poké Pad and 4 Rare Candy back, setup gated on the Beldum engine, two priority fixes. Revision 2 (2026-12-14) adds nine loophole fixes and an X-Boot tier order. Built with `active_first` and `drilling` (Excadrill's attack fix); **fails stage 2**: 36.9% vs v2. Submitted as sub-v4 (owner's override); frozen in `agents/v4` |
+| v5 | [v5.md](v5.md) | Owner, from the [sub-v3 / sub-v4 leaderboard analysis](../../evals/error_analysis/2026-12-14_sub-v3-sub-v4-leaderboard.md) | Four bug fixes on the v4.1 deck, each switchable: `xboot_type`, `paid_retreat`, `low_deck`, `crustle_keep`. Built 2026-12-14: 54.5% vs sub-v4, 41.1% vs v2 ([record](../../evals/2026-12-14_v5-run.md)); Fix 1's "typed slots first" dropped (−11 points) |
