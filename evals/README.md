@@ -47,6 +47,7 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 | Submission | Record |
 |---|---|
 | sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
+| sub-v2 (agent v3, v3 deck; ref 59860137) | [submissions.md](submissions.md), [v3 record](2026-12-14_v3-run.md#decision-submit-v3-with-the-v3-deck-as-sub-v2-owner-2026-12-14) |
 
 ## Gemini answers
 
