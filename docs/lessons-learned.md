@@ -88,6 +88,17 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-14 · Read an API's signature before writing experiments against it.** The first
+  search probe guessed that `search_begin` takes the observation's input string; it needs
+  the observation dataclass plus our guesses for every hidden zone, so the whole Railway
+  run produced no measurements. Now: the call is written down in docs/game-rules.md
+  (Lookahead), and a probe prints signatures before trying calls.
+
+- **2026-12-14 · Kaggle's simulator has no strong opponents to offer.** It is the same
+  engine we already run, with only `random` and `first`; other teams' agents are never
+  shared. Opponent strength has to come from us: a search pilot that plays any deck
+  through the engine's forward model ([record](../evals/2026-12-14_search-pilot.md)).
+
 - **2026-12-14 · Kaggle episode replays name teams, not submissions.** The replay's
   `info.Agents` has only `Name`, and the team showed as "Gautam Reddy" in older episodes
   and "Bridgerunners" in newer ones; the first `kaggle_episodes.py` run found no seat.
@@ -118,6 +129,11 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · Railway logs can return lines out of order.** Lines with the same
+  timestamp came back shuffled, so a Gemini answer copied from the log was scrambled.
+  Now: each run prints a private link to every Gemini record, and the session downloads
+  the file from the link (`upload_results.py gemini-links <run id>` for older runs).
 
 - **2026-12-14 · Gemini's answers lived only in run logs and the bucket.** The two
   strategy reviews that shaped v3 weren't in git, so a new session couldn't read them.

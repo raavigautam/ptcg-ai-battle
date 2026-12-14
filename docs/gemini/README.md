@@ -28,3 +28,6 @@ what held up (e.g. the reviews below vs the hand-read analysis).
 
 | File | Kind | Model | Used in |
 |---|---|---|---|
+| [2026-12-14_074406_strategy-review_gemini-flash-latest.md](2026-12-14_074406_strategy-review_gemini-flash-latest.md) | Strategy review of sub-v1's leaderboard losses (backfilled from run `20261214-064354_afc400ca-0bbc-4e`) | gemini-flash-latest | [v3](../../evals/2026-12-14_v3-run.md) |
+| [2026-12-14_074406_strategy-review_gemini-4-hydrogen.md](2026-12-14_074406_strategy-review_gemini-4-hydrogen.md) | Strategy review of sub-v1's leaderboard losses (backfilled from run `20261214-064906_271816bb-f852-4e`) | gemini-4-hydrogen | [v3](../../evals/2026-12-14_v3-run.md) |
+| [2026-12-14_074707_opponent-builder_gemini-flash-latest.md](2026-12-14_074707_opponent-builder_gemini-flash-latest.md) | Opponent builder: 6 projected decks, all added to `decks/pool/` | gemini-flash-latest | [v3 ladder](../../evals/2026-12-14_v3-run.md) |

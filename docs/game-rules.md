@@ -147,7 +147,18 @@ The agent never applies rules itself: at each decision the engine sends the lega
 
 **Option order matters for the starter bots:** main-phase options come roughly as evolve, attach, play, then Ability, attack, retreat and end turn. That is why `first` plays everything and then attacks.
 
-**Lookahead:** the engine's `search_begin` / `search_step` functions let an agent simulate moves from the current position. Hidden cards (deck order, prizes, the opponent's hand) must be filled in with guesses.
+**Lookahead (forward model):** the submitted `cg` package's `cg.api` lets an agent simulate moves from the current position. Read from the package on Railway (`tools/search_probe.py`, 2026-12-14):
+
+- `search_begin(observation, your_deck, your_prize, opponent_deck, opponent_prize, opponent_hand, opponent_active, manual_coin=False)` starts a simulation and returns a state with a new `observation` and a `searchId`.
+  - `observation` must be the `Observation` dataclass of the exact observation the agent got (`cg.api.to_observation_class(obs)` turns the dict into one). Only an agent's observation carries `search_begin_input`, a compact string of the position; a search state's observation has none, so a search can't be started from inside another one.
+  - The other lists are **guesses for the hidden cards**, as card IDs: our deck (ignored when the observation already shows our deck) and face-down prizes, and the opponent's deck, prizes and hand. Each must have at least as many cards as that zone holds. `opponent_active` is only needed when the opponent's Active is face down (setup); otherwise pass `[]`.
+  - `manual_coin=True` lets the search choose coin flips instead of flipping them.
+- `search_step(search_id, select)` answers the state's `select` with option indices (same rules as a real answer: count between `minCount` and `maxCount`, no duplicates, in range) and returns the next state. A state can be stepped more than once with different answers, so one root can branch into every option.
+- `search_release(search_id)` frees one state; `search_end()` frees them all.
+- A search runs both players: after our turn ends, the state asks the opponent's decisions.
+- Errors raise `ValueError` (wrong counts, bad card IDs, a finished game).
+
+Speed, determinism and whether a search can change the live game are measured by the probe; results are in [the search pilot record](../evals/2026-12-14_search-pilot.md).
 
 ## Sources
 

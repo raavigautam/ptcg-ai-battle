@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (opponent pool and first ladder §6.8; rule build-up A/B; Gemini strategy reviewer).
+Last updated: 2026-12-14 (search pilot probe; Gemini records copied from private links; opponent pool and first ladder §6.8).
 
 ## 1. Why it's built this way
 
@@ -203,7 +203,10 @@ It narrates the lost games, adds the mistake tags, card text, `agent/main.py`,
 `gemini-flash-latest`, set as a Railway variable; Pro models need billing on the key) for loss causes with game and turn, and ranked rule changes, each with a
 saved-position test. The answer is printed as a `===== GEMINI RECORD docs/gemini/<name>.md` block in the log
 (card-text quotes removed, `tools/gemini_record.py`) and saved to `reports/gemini/` and
-`reports/strategy/<stamp>.md`; **the session commits each block to `docs/gemini/`**; the full prompt and raw response go to
+`reports/strategy/<stamp>.md`. After upload the run prints a private link to each record;
+**the session downloads each record from its link and commits it to `docs/gemini/`** (the
+log copy can be out of order; `python railway/upload_results.py gemini-links <run id>`
+prints links for an older run); the full prompt and raw response go to
 `logs/strategy_review/<stamp>/` (trace). `--dry-run` builds the prompt without calling
 Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
 and they pass the eval stages like any change. A 404 prints the models the key can use.
@@ -225,8 +228,11 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
   `--dry-run` prints the prompt size without calling Gemini. Its answer is recorded the
   same way as a strategy review (`GEMINI RECORD` block, committed to `docs/gemini/`).
 - **Pilot:** pool decks are played by `agents/pilot` (always the first options, like
-  `first`), so they're weaker than the real players; compare agents against the same pool
-  rather than reading the win rates as absolute.
+  `first`). The first ladder showed this is far too weak: v2 beat 22 of 30 decks 96–100%
+  but went 8–17 against them on Kaggle. Kaggle's own simulator can't help (same engine,
+  only `random` and `first`). A search pilot that plays any deck through the engine's
+  forward model is being built ([record](../evals/2026-12-14_search-pilot.md)); until it
+  is calibrated, don't judge agents on the ladder.
 - **Held out:** set `"held_out": true` in `pool.json` for one or two real decks; never look
   at their games while tuning. `ladder.sh` labels them.
 
@@ -272,7 +278,8 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
-| Opponent pool + ladder (first version) | Built: `opponent_pool.py`, `opponent_builder.py`, `agents/pilot`, `scripts/ladder.sh` (§6.8). Pool not filled yet; held-out decks not chosen; no TrueSkill rating |
+| Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
+| Search pilot (deck-agnostic opponent) | Probing the engine's forward model (`tools/search_probe.py`, API in docs/game-rules.md); then build and calibrate against sub-v1's 25 leaderboard games ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Done 2026-12-14 from Railway (sub-v1, ref 59849224). Tags can't be pushed from the cloud session |
@@ -286,6 +293,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `tools/search_probe.py` probes the engine's forward model on Railway for a
+  deck-agnostic search pilot (§6.8, §8). Gemini records are copied from private links,
+  not from the log (§6.6).
 
 - 2026-12-14: Pool committed (23 real + 6 Gemini decks, 2 held out). `upload_results.py`
   prints a private link to each Gemini record after upload, and `gemini-links <run id>`

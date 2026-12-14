@@ -48,12 +48,18 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 |---|---|
 | sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
 
-## Strategy reviews (Gemini)
+## Gemini answers
 
-Full answers live in the results bucket under each run (`reports/strategy/`); findings
-used are cited in the record that acted on them. Flash and Hydrogen reviews of sub-v1's
-ladder losses: runs `20261214-064354_afc400ca-0bbc-4e` and
-`20261214-064906_271816bb-f852-4e`, used in [v3](2026-12-14_v3-run.md).
+Every Gemini answer (strategy reviews, opponent builder) is committed to
+[docs/gemini/](../docs/gemini/README.md), with its index. The Flash and Hydrogen reviews of
+sub-v1's ladder losses were used in [v3](2026-12-14_v3-run.md); the opponent builder's 6
+decks are in the pool.
+
+## Search pilot
+
+| Date | What | Record |
+|---|---|---|
+| 2026-12-14 | Deck-agnostic search pilot for the ladder: forward-model probe, then calibration against sub-v1's 25 leaderboard games | [search pilot](2026-12-14_search-pilot.md) |
 
 ## Lessons
 

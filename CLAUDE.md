@@ -70,7 +70,10 @@ Assume the agent runs offline with no LLM or network calls during play; confirm 
 the rules before relying on anything else.
 
 The engine has a forward model for search (`cg.api.search_begin` / `search_step`), which
-needs guesses for hidden cards. It's in the submitted `cg/` package.
+needs guesses for hidden cards. It's in the submitted `cg/` package; how to call it is in
+`docs/game-rules.md` (Lookahead). It is also how the ladder's opponents should be played:
+Kaggle's simulator only offers `random` and `first`, and a hand-written pilot only knows
+one deck (`evals/2026-12-14_search-pilot.md`).
 
 ## Engine and local setup
 

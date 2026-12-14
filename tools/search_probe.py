@@ -1,23 +1,18 @@
-"""Probe the engine's forward model (search_begin / search_step) before building a search pilot.
+"""Probe the engine's forward model (cg.api.search_begin / search_step) for a search pilot.
 
-Prints to the run log only (Railway; needs data/):
-1. Every callable in the `cg` package with its signature and docstring, and the Python source
-   of the search functions (the log is private; never commit it).
-2. Lines of the engine's C++ export that mention search, for the input/output format.
-3. The shape of an observation's `search_begin_input`.
-4. Experiments in a real game: does a search call work with the observation's input, what
-   does it return, how long does a step take, is it deterministic (same input, same moves,
-   same result), and is the live game untouched afterwards (state isolation)?
+Plays a few games and, at some decisions, starts a search from the observation with the
+hidden cards (our deck and prizes, the opponent's deck, prizes and hand) filled in from the
+known deck lists. Prints to the run log: time per step and per whole-turn rollout, whether
+the same guesses give the same result (determinism), whether new guesses change it, whether
+every root option can be branched from one state, and whether the live game is untouched.
 
   python tools/search_probe.py [--games 3]
+
+Needs data/ (runs on Railway). How the API is called is in docs/game-rules.md (Lookahead).
 """
 
 import argparse
-import importlib
-import inspect
 import json
-import pkgutil
-import re
 import sys
 import time
 import traceback
@@ -27,94 +22,51 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_matches
 
-CPP = ROOT / "data" / "ptcg_engine_playground" / "ptcgProgram 22"
+
+def guesses(obs, decks, rng):
+    """Fill hidden zones from the known deck lists: cards not visible to us, shuffled."""
+    cur = obs["current"]
+    me = cur["yourIndex"]
+
+    def visible(p):
+        pl = cur["players"][p]
+        ids = [c["id"] for c in pl["discard"]]
+        for mon in [*pl["active"], *pl["bench"]]:
+            if mon:
+                ids += [mon["id"]] + [c["id"] for c in mon["energyCards"] + mon["tools"] + mon["preEvolution"]]
+        ids += [c["id"] for c in pl["prize"] if c]
+        if p == me:
+            ids += [c["id"] for c in pl["hand"] or []]
+        ids += [c["id"] for c in cur.get("stadium") or [] if c.get("playerIndex") == p]
+        return ids
+
+    def unseen(p):
+        left = list(decks[p])
+        for i in visible(p):
+            if i in left:
+                left.remove(i)
+        rng.shuffle(left)
+        return left
+
+    mine, opp = unseen(me), unseen(1 - me)
+    mp, op = cur["players"][me], cur["players"][1 - me]
+    n_mp = sum(1 for c in mp["prize"] if c is None)
+    n_op = sum(1 for c in op["prize"] if c is None)
+    your_prize, mine = mine[:n_mp], mine[n_mp:]
+    opp_hand, opp = opp[: op["handCount"]], opp[op["handCount"]:]
+    opp_prize, opp = opp[:n_op], opp[n_op:]
+    opp_deck = opp[: op["deckCount"]]
+    your_deck = mine[: mp["deckCount"]]
+    return your_deck, your_prize, opp_deck, opp_prize, opp_hand
 
 
-def short(v, n=1200) -> str:
-    try:
-        s = json.dumps(v, ensure_ascii=False, separators=(",", ":"), default=str)
-    except (TypeError, ValueError):
-        s = repr(v)
-    return s if len(s) <= n else s[:n] + f"...(+{len(s) - n})"
+def experiments(game, api, games):
+    import random
 
-
-def shape(v, depth=0):
-    if isinstance(v, dict):
-        return {k: shape(x, depth + 1) for k, x in v.items()} if depth < 3 else f"dict[{len(v)}]"
-    if isinstance(v, (list, tuple)):
-        return [f"len={len(v)}", shape(v[0], depth + 1)] if v else []
-    return type(v).__name__
-
-
-def introspect():
-    print("== 1. cg package")
-    import cg
-
-    mods = {"cg": cg}
-    for m in pkgutil.iter_modules(cg.__path__):
-        try:
-            mods[f"cg.{m.name}"] = importlib.import_module(f"cg.{m.name}")
-        except Exception as e:  # noqa: BLE001 - probe: report and go on
-            print(f"  import cg.{m.name} failed: {e}")
-    search_fns = {}
-    for name, mod in mods.items():
-        for attr, val in vars(mod).items():
-            if attr.startswith("_") or not callable(val) or getattr(val, "__module__", name) != name:
-                continue
-            try:
-                sig = str(inspect.signature(val))
-            except (TypeError, ValueError):
-                sig = "(?)"
-            doc = (inspect.getdoc(val) or "").replace("\n", " ")[:300]
-            print(f"  {name}.{attr}{sig}  {doc}")
-            if "search" in attr.lower():
-                search_fns[f"{name}.{attr}"] = val
-    for full, fn in search_fns.items():
-        print(f"-- source {full}")
-        try:
-            print("\n".join(inspect.getsource(fn).splitlines()[:80]))
-        except (OSError, TypeError) as e:
-            print(f"   no source: {e}")
-    return mods, search_fns
-
-
-def cpp_lines(limit=220):
-    print("== 2. C++ lines mentioning search")
-    n = 0
-    for f in sorted(CPP.glob("*.cpp")) + sorted(CPP.glob("*.h")):
-        lines = f.read_text(errors="replace").splitlines()
-        for i, ln in enumerate(lines):
-            if re.search(r"search", ln, re.IGNORECASE) and n < limit:
-                print(f"  {f.name}:{i + 1}: {ln.strip()[:200]}")
-                n += 1
-    print(f"  ({n} lines shown)")
-
-
-def try_calls(fn, inp):
-    """Try likely ways to call a search function; return (result, how) or (None, errors)."""
-    errors = []
-    attempts = [("f(inp)", lambda: fn(inp))]
-    if isinstance(inp, dict):
-        attempts.append(("f(**inp)", lambda: fn(**inp)))
-    attempts.append(("f(json)", lambda: fn(json.dumps(inp))))
-    for how, call in attempts:
-        try:
-            return call(), how
-        except Exception as e:  # noqa: BLE001 - probe: report and go on
-            errors.append(f"{how}: {type(e).__name__}: {str(e)[:200]}")
-    return None, errors
-
-
-def experiments(game, search_fns, games):
     print("== 3/4. experiments")
-    begin = next((f for k, f in search_fns.items() if k.endswith("search_begin")), None)
-    step = next((f for k, f in search_fns.items() if k.endswith("search_step")), None)
-    end = next((f for k, f in search_fns.items() if k.endswith("search_end")), None)
-    if begin is None or step is None:
-        print(f"  search functions not found: {list(search_fns)}")
-        return
+    rng = random.Random(1)
     deck = list(run_matches.STARTER_DECK)
-    shown = False
+    decks = [deck, deck]
     for g in range(games):
         obs, start = game.battle_start(deck, deck, False)
         if obs is None:
@@ -122,80 +74,81 @@ def experiments(game, search_fns, games):
             return
         tried = 0
         try:
-            while obs["current"]["result"] < 0 and tried < 4:
+            while obs["current"]["result"] < 0:
                 sel = obs["select"]
-                inp = obs.get("search_begin_input")
-                if not shown:
-                    print(f"  search_begin_input type={type(inp).__name__} shape={short(shape(inp), 1500)}")
-                    print(f"  search_begin_input sample={short(inp, 1500)}")
-                    shown = True
-                interesting = obs["current"]["turn"] >= 3 and len(sel["option"]) >= 3
-                if inp is not None and interesting:
+                if obs["current"]["turn"] >= 3 and len(sel["option"]) >= 3 and tried < 6:
                     tried += 1
-                    probe_one(begin, step, end, obs, inp, show=(g == 0 and tried <= 2))
+                    try:
+                        probe_one(api, obs, decks, rng, show=(g == 0 and tried == 1))
+                    except Exception:  # noqa: BLE001 - probe
+                        print(traceback.format_exc()[-1500:])
                 obs = game.battle_select(list(range(sel["maxCount"])))
+            print(f"  game {g}: live game finished normally after searches, result={obs['current']['result']}")
         except Exception:  # noqa: BLE001 - probe
-            print(traceback.format_exc())
+            print(traceback.format_exc()[-1500:])
         finally:
             game.battle_finish()
 
 
-def probe_one(begin, step, end, obs, inp, show):
-    live_before = short(obs["current"], 100000)
-    t0 = time.perf_counter()
-    res, how = try_calls(begin, inp)
-    t_begin = time.perf_counter() - t0
-    if res is None:
-        print(f"  search_begin failed every way: {how}")
-        return
-    if show:
-        print(f"  search_begin via {how}: {t_begin * 1000:.2f} ms, type={type(res).__name__}")
-        print(f"  result shape={short(shape(res), 1500)}")
-        print(f"  result sample={short(res, 2000)}")
-    # step with the first legal option(s) until the turn ends or 60 steps
-    times, path, cur = [], [], res
-    for _ in range(60):
-        sel = cur.get("select") if isinstance(cur, dict) else None
-        if not sel:
+def rollout(api, root_obs_cls, guess, policy, max_steps=200):
+    """Begin a search from the observation and play `policy` until our turn ends."""
+    st = api.search_begin(root_obs_cls, *guess, [])
+    me = root_obs_cls.current.yourIndex
+    turn = root_obs_cls.current.turn
+    path, times = [], []
+    for _ in range(max_steps):
+        o = st.observation
+        if o.current.result >= 0 or o.select is None or o.current.turn != turn:
             break
-        choice = list(range(sel.get("maxCount", 1)))
+        choice = policy(o)
         t0 = time.perf_counter()
-        nxt, how2 = try_calls(lambda c, _s=cur: step(c), choice)
-        if nxt is None:
-            # maybe step takes (state, choice)
-            try:
-                nxt = step(cur, choice)
-                how2 = "f(state, choice)"
-            except Exception as e:  # noqa: BLE001 - probe
-                print(f"  search_step failed: {how2}; f(state, choice): {e}")
-                return
+        st = api.search_step(st.searchId, choice)
         times.append(time.perf_counter() - t0)
         path.append(choice)
-        if show and len(times) == 1:
-            print(f"  search_step via {how2}: shape={short(shape(nxt), 1200)}")
-        cur = nxt
-        cr = cur.get("current") if isinstance(cur, dict) else None
-        if cr and cr.get("result", -1) >= 0:
-            break
-    if times:
-        print(f"  steps={len(times)} mean={sum(times) / len(times) * 1000:.3f} ms max={max(times) * 1000:.3f} ms")
-    # determinism: same input, same moves -> same end state?
-    res2, _ = try_calls(begin, inp)
-    cur2 = res2
-    for choice in path:
-        try:
-            cur2 = step(choice)
-        except Exception:  # noqa: BLE001 - probe
-            cur2 = step(cur2, choice)
-    same = short(cur2, 100000) == short(cur, 100000)
-    print(f"  deterministic replay of {len(path)} steps: {same}")
-    if end is not None:
-        try:
-            end()
-        except Exception as e:  # noqa: BLE001 - probe
-            print(f"  search_end: {e}")
-    live_after = short(obs["current"], 100000)
-    print(f"  live observation unchanged: {live_before == live_after}")
+    o = st.observation
+    return o, path, times, me
+
+
+def summary(o, me):
+    c = o.current
+    pl = c.players
+    return (c.turn, c.result, [len([x for x in p.prize]) for p in pl],
+            [(m.id, m.hp) for p in pl for m in [*p.active, *p.bench] if m])
+
+
+def probe_one(api, obs, decks, rng, show):
+    obs_cls = api.to_observation_class(obs)
+    live_before = json.dumps(obs, sort_keys=True, default=str)
+    guess = guesses(obs, decks, rng)
+    t0 = time.perf_counter()
+    o, path, times, me = rollout(api, obs_cls, guess, lambda o: list(range(o.select.maxCount)))
+    total = time.perf_counter() - t0
+    if show:
+        print(f"  guess sizes: {[len(x) for x in guess]}")
+        print(f"  end of rollout: turn {o.current.turn}, select={o.select and (o.select.type, o.select.context)}")
+    mean = sum(times) / len(times) * 1000 if times else 0
+    print(f"  rollout: {len(path)} steps, whole turn {total * 1000:.2f} ms, step mean {mean:.3f} ms"
+          f" max {max(times, default=0) * 1000:.3f} ms")
+    # determinism: same guesses, same moves -> same end state?
+    o2, path2, _, _ = rollout(api, obs_cls, guess, lambda o: list(range(o.select.maxCount)))
+    print(f"  same guesses twice -> same end: {summary(o, me) == summary(o2, me)} (steps {len(path)}/{len(path2)})")
+    # different guesses (another shuffle) -> does the result change?
+    o3, _, _, _ = rollout(api, obs_cls, guesses(obs, decks, rng), lambda o: list(range(o.select.maxCount)))
+    print(f"  new guesses -> same end: {summary(o, me) == summary(o3, me)}")
+    # branching: one search per root option, release each
+    t0 = time.perf_counter()
+    root = api.search_begin(obs_cls, *guess, [])
+    kids = []
+    for i in range(len(root.observation.select.option)):
+        if root.observation.select.minCount <= 1:
+            try:
+                kids.append(api.search_step(root.searchId, [i]))
+            except ValueError as e:
+                print(f"  option {i} refused: {e}")
+    print(f"  branch all {len(root.observation.select.option)} root options from one state:"
+          f" {len(kids)} ok in {(time.perf_counter() - t0) * 1000:.2f} ms")
+    api.search_end()
+    print(f"  live observation unchanged: {json.dumps(obs, sort_keys=True, default=str) == live_before}")
 
 
 def main():
@@ -203,10 +156,9 @@ def main():
     ap.add_argument("--games", type=int, default=3)
     args = ap.parse_args()
     game = run_matches.load_engine()
-    _, search_fns = introspect()
-    if CPP.exists():
-        cpp_lines()
-    experiments(game, search_fns, args.games)
+    from cg import api
+
+    experiments(game, api, args.games)
     print("== probe done")
 
 
