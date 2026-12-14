@@ -40,6 +40,11 @@ retreat 4) evolves from Drilbur on the bench only and is charged with X-Boot to 
 out, that attacker gets the energy. 2 Deoxys (CRI 32, not an ex) hit Crustle. Four v3
 rules that lost alone to v2 are gone (Ultra Ball with a full bench, Beldum only for a
 knockout, no duplicate Basics in play, X-Boot lock). Meowth ex has a rules entry.
+v4.1 (docs/strategy/v4.1.md): the Beldum engine comes first. Drilbur and Deoxys are benched,
+searched and fetched by Poffin only once two Beldum lines are in play (Deoxys earlier against
+Crustle or Mega Lucario ex), and Deoxys gets energy only in those matchups (`engine_first`).
+Mega Excadrill ex evolves before X-Boot fires, and Night Stretcher for a key Pokémon is
+played before the attack (`priority_fix`).
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -354,7 +359,7 @@ def primary_attacker(board: Board) -> dict | None:
         return pko
     best, best_key = None, None
     for p in board.in_play:
-        rank = ATTACKER_RANK.get(p["id"], 0)
+        rank = attacker_rank(p["id"], board)
         if p["id"] == BELDUM and (RARE_CANDY in board.hand and METAGROSS in board.hand):
             rank = 95  # about to become Metagross ex; energy carries over
         if p["id"] == EXCADRILL and not wants_energy(p):
@@ -379,6 +384,26 @@ def wants_energy(p: dict) -> bool:
     if p["id"] == EXCADRILL and "excadrill" not in OFF:
         return len(energies(p)) < EXCADRILL_FULL
     return missing_cost(p) > 0
+
+
+def engine_ready(board: Board) -> bool:
+    """Two Beldum lines in play: the toolbox Pokémon may now take bench room and searches."""
+    return "engine_first" in OFF or board.beldum_lines() >= 2
+
+
+def deoxys_matchup(board: Board) -> bool:
+    """Deoxys is an attacker here: Crustle (no damage from ex) or Mega Lucario ex (weak to {P})."""
+    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen += [c["id"] for c in (board.opp.get("discard") or [])]
+    return crustle_wall(board) or MEGA_LUCARIO in seen
+
+
+def attacker_rank(cid: int, board: Board) -> int:
+    if cid == DEOXYS and "engine_first" not in OFF and not deoxys_matchup(board):
+        return 3  # a 1-prize shield in neutral matchups: Metagross ex gets the energy
+    if cid == DEOXYS and "engine_first" not in OFF and crustle_wall(board):
+        return 115  # Crustle takes no damage from our ex attackers: Deoxys is the attacker
+    return ATTACKER_RANK.get(cid, 0)
 
 
 def psychic_ko_attacker(board: Board) -> dict | None:
@@ -416,10 +441,14 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
         return 70 if have == 0 and not keep_open else 0
     if card_id == DRILBUR:
         line = bench_ids.count(DRILBUR) + bench_ids.count(EXCADRILL)
+        if "engine_first" not in OFF and lines < 2:
+            return 0  # the Beldum engine first
         return 78 if line == 0 and not keep_open else 0
     if card_id == DEOXYS:
-        if crustle_wall(board) and have == 0:
+        if deoxys_matchup(board) and have == 0:
             return 86
+        if "engine_first" not in OFF and lines < 2:
+            return 0
         return 50 if have == 0 and not keep_open else 0
     if card_id == FEZANDIPITI:
         if "spread_bench" not in OFF and spread_seen(board) and len(board.hand) > 2:
@@ -434,8 +463,8 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
 
 def active_value(card_id: int) -> int:
     """Preference for our first Active: a tank or a free pivot, never Beldum if avoidable."""
-    return {KANGASKHAN: 100, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60, DEOXYS: 55,
-            CLEFAIRY: 50, DRILBUR: 45, LATIAS: 40, MEOWTH: 5, BELDUM: 10}.get(card_id, 30)
+    return {KANGASKHAN: 100, GENESECT: 80, SKARMORY: 70, DEOXYS: 70, FEZANDIPITI: 60,
+            CLEFAIRY: 50, LATIAS: 40, DRILBUR: 20, MEOWTH: 5, BELDUM: 10}.get(card_id, 30)
 
 
 def need_value(card_id: int, board: Board) -> int:
@@ -477,17 +506,22 @@ def need_value(card_id: int, board: Board) -> int:
     if card_id == EXCADRILL:
         if board.has(EXCADRILL) or EXCADRILL in hand:
             return 10
-        return 84 if board.has(DRILBUR) else 50
+        return 84 if board.has(DRILBUR) else (50 if engine_ready(board) else 30)
     if card_id == DRILBUR:
-        return 74 if not (board.has(DRILBUR) or board.has(EXCADRILL) or DRILBUR in hand) else 15
+        if board.has(DRILBUR) or board.has(EXCADRILL) or DRILBUR in hand:
+            return 15
+        return 74 if engine_ready(board) else 30
     if card_id == DEOXYS:
         if board.has(DEOXYS) or DEOXYS in hand:
             return 10
-        return 90 if crustle_wall(board) else 45
+        if deoxys_matchup(board):
+            return 90
+        return 45 if engine_ready(board) else 25
     if card_id in ITEMS and item_locked(board):
         return 5  # can't play it this turn
     if card_id == POFFIN:
-        return 60 if board.beldum_lines() < 2 or not (board.has(DRILBUR) or board.has(EXCADRILL)) else 15
+        drill = not (board.has(DRILBUR) or board.has(EXCADRILL)) and engine_ready(board)
+        return 60 if board.beldum_lines() < 2 or drill else 15
     if card_id == ULTRA_BALL:
         return 55
     if card_id == BOSS:
@@ -595,7 +629,7 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
             if "excadrill" not in OFF and o.get("inPlayArea") == A_ACTIVE and target is not None \
                     and missing_cost({"id": EXCADRILL, "energies": energies(target)}) > 0:
                 return 0, "evolve Mega Excadrill ex on the bench, not in the Active spot"
-            return 90, "evolve Mega Excadrill ex"
+            return (93 if "priority_fix" not in OFF else 90), "evolve Mega Excadrill ex"
         if cid == METANG and target is not None:
             combo = RARE_CANDY in hand and METAGROSS in hand
             return (20 if combo else 86), "evolve Metang"
@@ -616,7 +650,7 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY, DRILBUR, DEOXYS))
         return (96, "Trolley: fill bench") if room >= 2 and basics >= 2 else (0, "Trolley later")
     if cid == POFFIN:
-        drill = board.in_deck(DRILBUR) > 0 and not (board.has(DRILBUR) or board.has(EXCADRILL))
+        drill = board.in_deck(DRILBUR) > 0 and not (board.has(DRILBUR) or board.has(EXCADRILL)) and engine_ready(board)
         ok = room >= 1 and ((board.in_deck(BELDUM) > 0 and board.beldum_lines() < 3) or drill)
         return (91, "Poffin: Beldum / Drilbur") if ok else (0, "Poffin later")
     if cid == RARE_CANDY:
@@ -646,6 +680,11 @@ def score_play(cid, board: Board) -> tuple[int, str]:
     if cid == NIGHT_STRETCHER:
         useful = any(recover_value(c, board) >= 50 for c in board.discard) if "stretcher" not in OFF \
             else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY, EXCADRILL) for c in board.discard)
+        key = "priority_fix" not in OFF and any(
+            c in (METAGROSS, EXCADRILL) or (c == DEOXYS and deoxys_matchup(board))
+            or (c == CLEFAIRY and dragon_seen(board)) for c in board.discard if recover_value(c, board) >= 75)
+        if key:
+            return 95, "Night Stretcher: a key Pokémon, before the attack"
         return (45, "Night Stretcher") if useful else (0, "Stretcher later")
     return 10, "play"
 
@@ -914,7 +953,7 @@ def choose_other(board: Board) -> tuple[list[int], str]:
             if c is None:
                 vals.append(0)
                 continue
-            v = ATTACKER_RANK.get(c["id"], 0)
+            v = attacker_rank(c["id"], board)
             if not wants_energy(c):
                 v -= 300  # already ready: stacking more is waste
             else:

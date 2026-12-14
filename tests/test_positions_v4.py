@@ -134,3 +134,43 @@ def test_deoxys_damages_crustle():
     board = v1.Board(obs(player(active=mon(v1.DEOXYS)), opp(mon(v1.CRUSTLE, hp=150, player=1)), [END]))
     assert v1.damage(v1.DEOXYS, board.opp_active, board) == 120
     assert v1.damage(v1.EXCADRILL, board.opp_active, board) == 0
+
+
+# ---- v4.1 (docs/strategy/v4.1.md)
+
+def ability(area, idx=0):
+    return {"type": v1.T_ABILITY, "area": area, "index": idx}
+
+
+def test_evolve_excadrill_before_x_boot():
+    me = player(hand=[v1.EXCADRILL], active=mon(v1.METAGROSS, energies=[M_EN, M_EN, P_EN]),
+                bench=[mon(v1.DRILBUR), mon(v1.BELDUM), mon(v1.BELDUM)])
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [ability(v1.A_ACTIVE), evolve(0, v1.A_BENCH), END]))
+    assert choice == [1], reason
+
+
+def test_night_stretcher_for_metagross_before_attacking():
+    me = player(hand=[v1.NIGHT_STRETCHER], active=mon(v1.METAGROSS, energies=[M_EN, M_EN, P_EN]), bench=[mon(v1.BELDUM)])
+    me["discard"] = [{"id": v1.METAGROSS, "serial": 990, "playerIndex": 0}]
+    attack = {"type": v1.T_ATTACK, "attackId": 1}
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [attack, {"type": v1.T_PLAY, "index": 0}, END]))
+    assert choice == [1], reason
+
+
+def test_no_x_boot_to_deoxys_in_a_neutral_matchup():
+    me = player(active=mon(v1.GENESECT), bench=[mon(v1.METAGROSS, energies=[M_EN]), mon(v1.DEOXYS)])
+    o = obs(me, opp(mon(9003, player=1)), bench_opts(2), context=v1.X_ATTACH_TARGET)
+    assert chosen(o)[0] == [0]
+
+
+def test_x_boot_to_deoxys_against_crustle():
+    me = player(active=mon(v1.GENESECT), bench=[mon(v1.METAGROSS, energies=[M_EN]), mon(v1.DEOXYS)])
+    o = obs(me, opp(mon(v1.CRUSTLE, hp=150, player=1)), bench_opts(2), context=v1.X_ATTACH_TARGET)
+    assert chosen(o)[0] == [1]
+
+
+def test_beldum_before_drilbur_on_the_bench():
+    me = player(hand=[v1.DRILBUR, v1.BELDUM], active=mon(v1.GENESECT), bench=[mon(v1.BELDUM)])
+    play = [{"type": v1.T_PLAY, "index": i} for i in range(2)]
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [*play, END]))
+    assert choice == [1], reason

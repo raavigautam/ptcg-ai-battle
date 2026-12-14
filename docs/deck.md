@@ -10,9 +10,10 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The v4 Metal toolbox** (`decks/metal_toolbox_v4.csv`, list in
-[`decks/metal_toolbox_v4.txt`](../decks/metal_toolbox_v4.txt)), since 2026-12-14, for agent
-v4 (strategy: [docs/strategy/v4.md](strategy/v4.md)). Under test: see "v4 deck" below.
+**The v4.1 Metal toolbox** (`decks/metal_toolbox_v4_1.csv`, list in
+[`decks/metal_toolbox_v4_1.txt`](../decks/metal_toolbox_v4_1.txt)), since 2026-12-14, for agent
+v4.1 (strategy: [docs/strategy/v4.1.md](strategy/v4.1.md)). Under test. The v4 deck
+(`decks/metal_toolbox_v4.txt`) failed stage 2: 37.9% vs v2 even with the old rules.
 `agents/sub_v3` keeps the previous agent and deck (sub-v3) as a baseline.
 
 ## Previous deck: the v3 Metal toolbox (v3, sub-v2 and sub-v3, kept in `agents/v3` and `agents/sub_v3`)
@@ -282,6 +283,14 @@ How it plays (rules in `agent/main.py`, v4):
 - **Deoxys CRI 32** (1 prize, 120 HP, not an ex): 120 for 3 Psychic, and 120 to a benched
   Pokémon with 2 extra Energy. It damages Crustle; benched first against Crustle.
 
+## v4.1 deck (owner, 2026-12-14)
+
+**Status: current deck since 2026-12-14 (agent v4.1, under test).** The v4 deck with Drilbur,
+Deoxys and Clefairy ex cut to 1 each, 3 Poké Pad back, Rare Candy back to 4 and Judge down to
+1 (18 Pokémon, 30 Trainers, 12 Energy). Plays like the v4 deck, but the Beldum engine comes
+first: Drilbur and Deoxys wait for two Beldum lines (Deoxys earlier against Crustle or Mega
+Lucario ex), and Deoxys is the main attacker only against Crustle.
+
 ## Opponent pool (`decks/pool/`)
 
 Decks our agent is tested against in the ladder (stage 4), listed in `decks/pool/pool.json`
@@ -294,6 +303,8 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- 2026-12-14: v4.1 deck is now `agent/deck.csv` (docs/strategy/v4.1.md), replacing the v4 deck,
+  which lost stage 2.
 - 2026-12-14: v4 deck is now `agent/deck.csv` (docs/strategy/v4.md; Deoxys CRI 32 by the owner's
   choice). The previous agent and deck are frozen in `agents/sub_v3`.
 - 2026-12-14: v3 deck is now `agent/deck.csv` (IDs resolved on Railway, deployment

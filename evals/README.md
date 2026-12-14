@@ -13,6 +13,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | v3 | `agent/`, frozen in `agents/v3` | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`); v3 deck | **Submitted as sub-v2** (owner's decision): 47.7% vs v2 with the v3 deck, 97.0% vs `first` in Kaggle's env, 0 errors |
 | v3 + `mega_pivot` | `agent/` (sub-v3, ref 59878555) | An unready 3-prize Active retreats for free (`mega_promote` tried and dropped) ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Owner kept pivot, dropped promote |
 | v4 | `agent/` ([record](2026-12-14_v4-run.md)) | [Strategy doc](../docs/strategy/v4.md): Mega Excadrill ex + 2 Deoxys (CRI 32) deck, bench-evolve Excadrill to 330, Psychic-weakness knockouts, 4 v3 rules removed | **Fails stage 2**: 17.1% vs v2 (v4 rules on the v3 deck 48.9%; old rules on the v4 deck 37.9%). Diagnosis in progress |
+| v4.1 | `agent/` ([record](2026-12-14_v4-run.md#v41-docsstrategyv41md)) | [Strategy doc](../docs/strategy/v4.1.md): 18-Pokémon deck, Beldum engine first (`engine_first`), Excadrill evolve and Night Stretcher priority fixes (`priority_fix`) | Stage 2 pending |
 
 ## Decks
 
@@ -21,7 +22,8 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | Sample deck | `agents/v0/deck.csv` | v0 only |
 | Metal pivot-and-accelerate toolbox | `decks/metal_toolbox.csv`, `agents/v2/deck.csv` | v1–v2 (sub-v1) |
 | v3 deck (no Mega Kangaskhan ex) | `agents/sub_v3/deck.csv`, `decks/metal_toolbox_v3.csv` / `.txt` | sub-v2, sub-v3 |
-| v4 deck (Mega Excadrill ex, 2 Deoxys CRI 32) | `agent/deck.csv`, `decks/metal_toolbox_v4.csv` / `.txt` | **Current** since v4 (under test) |
+| v4 deck (Mega Excadrill ex, 2 Deoxys CRI 32) | `decks/metal_toolbox_v4.csv` / `.txt` | Failed: 37.9% vs v2 with sub-v3's rules |
+| v4.1 deck (18 Pokémon, Poké Pad back) | `agent/deck.csv`, `decks/metal_toolbox_v4_1.csv` / `.txt` | **Current** since v4.1 (under test) |
 
 Details and how each deck plays: [docs/deck.md](../docs/deck.md).
 
