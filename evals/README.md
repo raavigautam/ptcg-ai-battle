@@ -49,6 +49,7 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 | sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
 | sub-v2 (agent v3, v3 deck; ref 59860137) | [submissions.md](submissions.md), [v3 record](2026-12-14_v3-run.md#decision-submit-v3-with-the-v3-deck-as-sub-v2-owner-2026-12-14) |
 | Both, 12:40 UTC check | [ladder check](error_analysis/2026-12-14_sub-v1-v2-ladder-check.md): sub-v1 449.1, 33–42; sub-v2 394.6, 18–28; 0 errors; by archetype |
+| Both, 50 losses read by hand | [hand-read analysis](error_analysis/2026-12-14_ladder-losses-hand-read.md): top cause is an unready Mega ex we put Active and lose for 3 prizes (Kangaskhan in sub-v1, Skarmory in sub-v2: 15 losses vs 0 wins); 4 saved-position tests (xfail until fixed) |
 
 ## Gemini answers
 
