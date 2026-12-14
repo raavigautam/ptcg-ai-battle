@@ -51,6 +51,10 @@ GO_FIRST = True
 
 _deck_cache = None
 
+# Rules switched off, for A/B tests only (e.g. AGENT_OFF=kanga_pivot,fez_ko on Railway).
+# Kaggle never sets it, so a submission always runs every rule.
+OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
+
 # ---------------------------------------------------------------- card knowledge
 # Our deck (decks/metal_toolbox.txt). Numbers are from the competition card list.
 BELDUM, METANG, METAGROSS = 639, 640, 641
@@ -302,6 +306,8 @@ def dragon_seen(board: Board) -> bool:
 
 def item_locked(board: Board) -> bool:
     """Budew's Itchy Pollen: we can't play Items this turn."""
+    if "lock" in OFF:
+        return False
     if _memory.get("item_lock_turn") == board.turn:
         return True
     return board.opp_active is not None and board.opp_active["id"] == BUDEW
@@ -347,6 +353,8 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
     if card_id == SKARMORY:
         return 70 if have == 0 and not keep_open else 0
     if card_id == FEZANDIPITI:
+        if "fez_ko" in OFF:
+            return 40 if have == 0 and room >= 1 and board.my_turn_no >= 2 else 0
         return 87 if have == 0 and room >= 1 and _memory.get("ko_last_turn") else 0
     if card_id == CLEFAIRY:
         return 88 if have == 0 and room >= 1 and dragon_seen(board) else 0
@@ -440,6 +448,8 @@ def keep_value(card_id: int, board: Board) -> int:
         return 90 if board.beldum_lines() < 2 else 40
     if card_id == KANGASKHAN:
         return 60 if not board.has(KANGASKHAN) else 20
+    if "keep" in OFF:
+        return need_value(card_id, board)
     if card_id == BOSS:
         return 60 if hand.count(BOSS) <= 1 else 30
     if card_id == PETREL:
@@ -489,7 +499,7 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
 def score_play(cid, board: Board) -> tuple[int, str]:
     hand, room = board.hand, board.bench_room
     if cid in POKEMON and POKEMON[cid][2] == 0:
-        v = bench_value(cid, board, [p["id"] for p in board.in_play], room)
+        v = bench_value(cid, board, [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)], room)
         return (v, "bench basic") if room > 0 else (0, "bench full")
     if cid == TROLLEY:
         basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY))
@@ -503,7 +513,8 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         return (94, "Rare Candy -> Metagross ex") if ok else (0, "Rare Candy later")
     if cid == ULTRA_BALL:
         others = len(hand) - 1
-        targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY) if room > 0 else (METAGROSS, METANG)
+        targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY) if room > 0 or "ultra" in OFF \
+            else (METAGROSS, METANG)
         want = max((need_value(c, board) for c in targets if board.in_deck(c)), default=0)
         junk = sorted(keep_value(c, board) for i, c in enumerate(hand) if c != ULTRA_BALL)[:2]
         ok = others >= 2 and want >= 70 and sum(junk) <= 2 * 45
@@ -547,7 +558,7 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
         return (60 if len(others) >= 4 else 50), "Petrel"
     if cid == LILLIE:
         holding = all(c in others for c in (RARE_CANDY, METAGROSS))
-        if item_locked(board) and not (board.active and ready(board.active)):
+        if "lock" not in OFF and item_locked(board) and not (board.active and ready(board.active)):
             return 78, "Lillie: Item-locked, dig for energy and Metang"
         if holding and board.combo_live() and not item_locked(board):
             return 0, "Lillie later: would shuffle away Rare Candy / Metagross ex"
@@ -633,7 +644,7 @@ def best_bench_attacker(board: Board) -> dict | None:
     best = None
     opp_a = board.opp_active
     for p in board.bench:
-        if p["id"] == BELDUM and not (opp_a is not None and damage(BELDUM, opp_a, board) >= opp_a["hp"]):
+        if "beldum" not in OFF and p["id"] == BELDUM and not (opp_a is not None and damage(BELDUM, opp_a, board) >= opp_a["hp"]):
             continue  # a 70-HP Beldum only comes in for a knockout
         if ready(p) and p["id"] in ATTACKER_RANK:
             key = damage(p["id"], board.opp_active, board) + ATTACKER_RANK[p["id"]]
@@ -661,7 +672,10 @@ def score_retreat(board: Board) -> tuple[int, str]:
         return 0, "can't pay retreat"
     target = best_bench_attacker(board)
     opp_a = board.opp_active
-    if a["id"] == KANGASKHAN and cost == 0 and (not ready(a) or a["hp"] <= 200):
+    if "kanga_pivot" in OFF:
+        if target is not None and a["id"] == KANGASKHAN and a["hp"] <= 200 and cost == 0:
+            return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
+    elif a["id"] == KANGASKHAN and cost == 0 and (not ready(a) or a["hp"] <= 200):
         shield = max((p for p in board.bench if p["id"] not in (BELDUM, KANGASKHAN)),
                      key=lambda p: promote_value(p, board), default=None)
         if target is not None or shield is not None:
@@ -670,7 +684,7 @@ def score_retreat(board: Board) -> tuple[int, str]:
         return 0, "no ready attacker on bench"
     my_dmg = damage(a["id"], opp_a, board) if ready(a) else 0
     their_dmg = damage(target["id"], opp_a, board)
-    if opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
+    if "retreat_ko" not in OFF and opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
         return 65, "pivot for the knockout"
     if their_dmg > my_dmg and (cost == 0 or not ready(a)):
         return 64, "pivot to a stronger attacker"
@@ -722,7 +736,7 @@ def choose_other(board: Board) -> tuple[list[int], str]:
     if ctx == X_SETUP_ACTIVE:
         return pick([active_value(c) for c in ids], sel), "setup Active"
     if ctx in (X_SETUP_BENCH, X_TO_BENCH):
-        chosen, bench_ids = [], [p["id"] for p in board.in_play]
+        chosen, bench_ids = [], [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)]
         room = board.bench_room
         for _ in range(sel["maxCount"]):
             vals = [bench_value(c, board, bench_ids, room) if i not in chosen and c is not None else -1
@@ -794,7 +808,7 @@ def promote_value(card: dict | None, board: Board) -> float:
     cid = card["id"]
     v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
     latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
-    kanga = 60 if ready(card) else (12 if board.opp_prizes > 3 else 4)  # 3 prizes if knocked out
+    kanga = 60 if ready(card) or "kanga_promote" in OFF else (12 if board.opp_prizes > 3 else 4)  # 3 prizes if knocked out
     v += {KANGASKHAN: kanga, METAGROSS: 55, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
           CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
     return v + card.get("hp", 0) / 100
