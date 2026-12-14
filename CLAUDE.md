@@ -20,11 +20,14 @@ last-updated line and open items.
 |---|---|---|
 | This file | Working rules, spec, eval stages, submissions | Always |
 | `docs/architecture.md` (imported below) | What runs where: cloud session, GitHub, Railway eval runs, data and secrets, the agent playbook for runs | Always; update with any change to runs, Railway, data, secrets, eval stages or costs |
+| `docs/lessons-learned.md` (imported below) | Surprises and mistakes, so no session repeats them | Always; add an entry in the same commit whenever something surprising costs time |
 | `docs/game-rules.md` | Game and match rules, checked against the engine source | Agent logic, deck, match runner |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
 
 @docs/architecture.md
+
+@docs/lessons-learned.md
 
 ## Spec
 

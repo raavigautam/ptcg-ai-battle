@@ -198,6 +198,7 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: Added docs/lessons-learned.md alongside this file; both load in every session.
 - 2026-12-14: Imported into CLAUDE.md and listed by the session-start hook, so every
   session loads it.
 - 2026-12-14: Competition data kept on the `kaggle-data` volume and downloaded once;

@@ -17,10 +17,12 @@ lines = [
     "Project docs every session follows: CLAUDE.md (working rules, eval stages), "
     "docs/architecture.md (how code is built, run and evaluated: cloud session, GitHub, "
     "Railway eval runs, data and secrets, the agent playbook; imported into CLAUDE.md), "
+    "docs/lessons-learned.md (surprises and mistakes so far; imported into CLAUDE.md), "
     "docs/game-rules.md (game and match rules), railway/README.md (Railway setup), "
     "evals/error_analysis/ (past analyses).",
     "Keep them current: update docs/architecture.md in the same commit as any change to "
-    "what runs where, Railway settings, data, secrets, eval stages or costs.",
+    "what runs where, Railway settings, data, secrets, eval stages or costs; add to "
+    "docs/lessons-learned.md whenever something surprising costs time.",
 ]
 try:
     arch = (ROOT / "docs" / "architecture.md").read_text()

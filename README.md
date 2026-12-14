@@ -24,6 +24,7 @@ budget per game, with no separate per-move limit.
 
 Full game and match rules: [docs/game-rules.md](docs/game-rules.md).
 How runs and evals work (cloud session, Railway, storage): [docs/architecture.md](docs/architecture.md).
+What we've learned the hard way: [docs/lessons-learned.md](docs/lessons-learned.md).
 
 ## Repo layout
 

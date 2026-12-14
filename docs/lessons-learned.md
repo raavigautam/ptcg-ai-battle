@@ -1,0 +1,69 @@
+# Lessons learned
+
+Things that surprised us or cost time, so no session has to learn them twice. Every
+session reads this file (CLAUDE.md lists it) and **adds an entry in the same commit**
+whenever something surprising happens: a wrong assumption, a bug that took a while, a
+tool or platform behaving differently than expected, a result that changed a plan.
+
+Format: one entry per lesson, newest first within each section. Say what happened, the
+evidence, and what we do now. Keep entries short; link to the analysis or commit for detail.
+Don't paste licensed card data here.
+
+## Game and agent
+
+- **2026-12-11 · Always taking the first option beats random play about 93% of the time.**
+  The engine lists main-phase options as evolve / attach / play first, then ability,
+  attack, retreat, end, so "option 0" is a decent greedy turn order. Evidence: v0 (random)
+  went 7–93 vs `first` over 100 matches.
+  Now: hand-written turn-order rules come before any search.
+  ([analysis](../evals/error_analysis/2026-12-11_v0-random-vs-first.md))
+- **2026-12-11 · We lose by running out of Pokémon, not on prizes.** 94% of v0's lost
+  games ended with no Pokémon in play; average bench at the start of our turns was 0.55.
+  Now: benching Basics is the first rule, and deck Pokémon count is on the list for
+  deck building.
+- **2026-12-11 · Automatic tags need checking by reading games.** "Energy on the bench
+  while the Active can't attack" only showed up when reading narrated games.
+  Now: every error analysis reads games with `tools/narrate.py`, not just counts tags.
+
+## Engine and Kaggle
+
+- **Kaggle loads `main.py` with `exec()` in an empty namespace.** No `__file__` or
+  `__name__`, the agent is the *last* callable defined, and the agent's folder is on
+  `sys.path` only while the file loads. Now: imports go at the top, never inside
+  `agent()`; `tests/test_agent.py` checks this; `run_matches.py` loads agents the same way.
+- **The engine can't reproduce games.** It seeds from `std::random_device` and shuffles
+  with it directly, so `--seed` only fixes the starter bots' and agents' Python `random`.
+  Now: paired evals need a patched local build with a seed argument (not built yet).
+- **The sample's `libcg.dylib` is Apple Silicon only.** Intel Macs must compile the
+  engine (`scripts/build_engine.sh`); Linux uses the official `libcg.so` as is.
+- **The local runner matches Kaggle's own environment.** Over 400 matches vs `first`,
+  7.8% (local) vs 7.0% (Kaggle `cabt` in Docker). Now: the fast local runner is trusted
+  for evals; the Docker check stays as a final gate.
+
+## Infrastructure
+
+- **2026-12-14 · Work left on the laptop is invisible to cloud sessions.** Cloud sessions
+  start from GitHub only; anything not pushed doesn't exist for them.
+  Now: push (with the owner's OK) before switching devices; docs live in the repo.
+- **2026-12-14 · Forked worker processes share one random state.** With
+  `ProcessPoolExecutor` on Linux (fork), every worker starts with the parent's `random`
+  state, so "random" bots make the same choices in every worker.
+  Now: each worker reseeds in its initializer (fresh entropy, or `seed*1_000_003 + m`
+  per match with `--seed`).
+- **2026-12-14 · `os.cpu_count()` reports the host's cores inside containers.**
+  Now: `run_matches.available_cpus()` uses the affinity mask capped by the cgroup quota.
+- **2026-12-14 · Railway's `railway.toml` / `railway.json` is deprecated.** New services
+  can't use it, and it stops working on 2027-01-01. Now: service settings are set through
+  the Railway connector and recorded in `docs/architecture.md`.
+- **2026-12-14 · Environment variable names are case-sensitive.** The Kaggle token was
+  first saved as `Kaggle_API_token`; the Kaggle CLI only reads `KAGGLE_API_TOKEN`.
+  Now: check variable names with `get-service-config` (names only) after the owner sets one.
+- **2026-12-14 · Kaggle now issues a single API token.** Kaggle CLI 2.x reads
+  `KAGGLE_API_TOKEN`; the legacy `KAGGLE_USERNAME` + `KAGGLE_KEY` pair still works.
+- **2026-12-14 · The Claude cloud session can't reach Kaggle or the results bucket.**
+  Its network allows neither host, and S3 needs keys inside the sandbox. Anything that
+  needs competition data (card names in `narrate.py`, `analyze_losses.py`) runs on
+  Railway, and results are read from the run's logs.
+- **2026-12-14 · Downloading the data on every run is unnecessary.** Now: it lives on the
+  `kaggle-data` volume, with a download timestamp and `REFRESH_DATA=1` to pick up Kaggle
+  updates.
