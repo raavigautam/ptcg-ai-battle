@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · 98% against `first` didn't predict the leaderboard.** sub-v1 (v2) beat
+  `first` 98% and v1 84%, then went 3–6 on the ladder against decks we had never played
+  (Crustle, Budew, Dragapult ex, single-prize swarms). Its rules were then patched from
+  about 12 lost games, too few to count causes, and v3 regressed. Now: a pool of
+  leaderboard decks (some held out) joins the evals, and error analyses count causes over
+  50+ lost games before rules are written. ([audit](../evals/2026-12-14_v3-run.md))
+
 - **2026-12-14 · Nine fixes from leaderboard losses made v3 lose to v2, and no single one
   was to blame.** v3 (Crustle, Budew, Dragapult, Kangaskhan, retreat and bench rules) went
   46.6% ± 2.2% vs v2; switching all nine rules off tied (51.3%), but switching any one
