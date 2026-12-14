@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · A "prefer the right energy type" bonus lost 11 points; "never the wrong
+  type" gained 6.** v5's X-Boot fix had both. Measured apart, the penalty for energy a
+  Pokémon can't use helped (+5.8 vs v2), and the +200 for filling a typed slot pulled energy
+  off the main attacker onto any benched Pokémon with an open slot (−11). A first guess (the
+  order energies arrive in) explained only part of it. Now: a rule with two parts is A/B'd
+  part by part before it is called a fix. ([record](../evals/2026-12-14_v5-run.md))
+
 - **2026-12-14 · Two cards added for a matchup never did their job, because the rules didn't
   know their energy.** sub-v4 added Deoxys (needs three Psychic) and Mega Excadrill ex (needs
   three Metal). X-Boot places energy without looking at its type, so Deoxys got Metal and
