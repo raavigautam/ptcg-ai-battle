@@ -11,6 +11,15 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · The first Mega ex attacking wins the game.** 178 of v0's 186 losses
+  to `first` ended with the opponent's Mega ex big attack knocking out our last Pokémon;
+  the opponent had a Mega ex out before us in 87% of losses, and in only 24% of wins.
+  Now: v1's rules aim at getting the Mega ex attacking first (bench Basics, search,
+  energy on the Basic that evolves, evolve, always attack).
+  ([analysis](../evals/error_analysis/2026-12-14_v0-vs-first-railway.md))
+- **2026-12-14 · `first` doesn't play our deck.** It has the same Pokémon but more
+  search, a switching Stadium and 33 energy (ours 35). I first assumed a mirror match.
+  Now: compare both deck lists (the replay viewer shows them) before reading a matchup.
 - **2026-12-11 · Always taking the first option beats random play about 93% of the time.**
   The engine lists main-phase options as evolve / attach / play first, then ability,
   attack, retreat, end, so "option 0" is a decent greedy turn order. Evidence: v0 (random)
