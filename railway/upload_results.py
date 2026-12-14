@@ -15,8 +15,12 @@ Bucket settings come from the environment (Railway reference variables to the bu
 S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION (default "auto").
 Only the endpoint host and bucket name are ever printed, never the keys.
 
+After uploading it also prints a private link to each Gemini record (reports/gemini/*.md),
+so a Claude session can download it exactly and commit it to docs/gemini/.
+
 Usage: python railway/upload_results.py check
        python railway/upload_results.py upload <run_id>
+       python railway/upload_results.py gemini-links <run_id>   # links for an earlier run
 """
 
 import json
@@ -102,6 +106,14 @@ def upload(run_id: str, root: Path = ROOT) -> tuple[int, list[str]]:
     return len(files) + len(viewers), viewers
 
 
+def gemini_links(run_id: str, root: Path = ROOT) -> list[tuple[str, str]]:
+    """Private links to this run's Gemini records (reports/gemini/*.md), so a Claude session
+    can download them exactly and commit them to docs/gemini/ (the log reorders lines)."""
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    return [(p.name, private_link(s3, bucket, key_for(run_id, p, root)))
+            for p in sorted((root / "reports" / "gemini").glob("*.md"))]
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["check"] and len(sys.argv) == 2:
         try:
@@ -113,5 +125,15 @@ if __name__ == "__main__":
         print(f"Uploaded {n} files to runs/{sys.argv[2]}/", flush=True)
         for url in viewers:
             print(f"Replay viewer (private link, valid 7 days): {url}", flush=True)
+        for name, url in gemini_links(sys.argv[2]):
+            print(f"Gemini record {name} (private link, valid 7 days): {url}", flush=True)
+    elif sys.argv[1:2] == ["gemini-links"] and len(sys.argv) == 3:
+        # Links to an earlier run's Gemini records, straight from the bucket.
+        s3, bucket = client(), os.environ["S3_BUCKET"]
+        prefix = f"runs/{sys.argv[2]}/reports/gemini/"
+        for obj in s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents", []):
+            name = obj["Key"].rsplit("/", 1)[-1]
+            print(f"Gemini record {name} (private link, valid 7 days): {private_link(s3, bucket, obj['Key'])}",
+                  flush=True)
     else:
         sys.exit(__doc__)

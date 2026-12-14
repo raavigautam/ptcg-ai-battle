@@ -11,6 +11,12 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · A first-option pilot makes the ladder too easy.** v2 beat 22 of 30 pool
+  decks 96–100% when they were played by `agents/pilot`, but went 8–17 against the same
+  decks on Kaggle. Kaggle's simulator can't help: it only offers `random` and `first`, and
+  other teams' agents aren't shared. Now: build a stronger generic pilot and check the
+  ladder against real results before trusting it. ([record](../evals/2026-12-14_v3-run.md))
+
 - **2026-12-14 · 98% against `first` didn't predict the leaderboard.** sub-v1 (v2) beat
   `first` 98% and v1 84%, then went 3–6 on the ladder against decks we had never played
   (Crustle, Budew, Dragapult ex, single-prize swarms). Its rules were then patched from

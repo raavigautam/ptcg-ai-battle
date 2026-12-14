@@ -38,6 +38,10 @@ Details and how each deck plays: [docs/deck.md](../docs/deck.md).
 Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected ones, played by
 `agents/pilot` in `scripts/ladder.sh`. Ladder results go in the record of the version tested.
 
+| Date | Pool | Result | Record |
+|---|---|---|---|
+| 2026-12-14 | 23 real + 6 Gemini decks; held out: Trynewthing, wwww (Slowpoke) | v2 / v3 / v3 new deck average 52.0 / 50.8 / 52.6 on the 8 hard decks; 96–100% on the rest. Pilot too weak to match the leaderboard | [v3](2026-12-14_v3-run.md#stage-4-first-ladder-run-20261214-074356_6a725d54-27fc-46-commit-2c4f641) |
+
 ## Kaggle leaderboard
 
 | Submission | Record |

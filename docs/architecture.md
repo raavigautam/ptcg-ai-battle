@@ -287,6 +287,10 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: Pool committed (23 real + 6 Gemini decks, 2 held out). `upload_results.py`
+  prints a private link to each Gemini record after upload, and `gemini-links <run id>`
+  lists them for an older run (logs reorder lines, so records are copied from the links).
+
 - 2026-12-14: Every Gemini answer is recorded (`tools/gemini_record.py`: log block, card-text
   quotes removed) and committed to `docs/gemini/` by the session; `RUN_ID` is exported
   to `RUN_CMD` by the entrypoint.
