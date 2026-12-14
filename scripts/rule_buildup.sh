@@ -7,7 +7,7 @@
 #   AGENT=/tmp/v3deck ./scripts/rule_buildup.sh  (a folder with main.py + deck.csv, e.g. another deck)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ALL="kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix"
+ALL="kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix active_first"
 RULES="${RULES:-$ALL}"
 N="${N:-2000}"
 OPP="${OPP:-agents/v2}"

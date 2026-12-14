@@ -174,3 +174,16 @@ def test_beldum_before_drilbur_on_the_bench():
     play = [{"type": v1.T_PLAY, "index": i} for i in range(2)]
     choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [*play, END]))
     assert choice == [1], reason
+
+
+def test_x_boot_powers_the_active_before_excadrill():
+    # Run 20261214-183923 m0002_g0: Genesect ex Active one Metal short; X-Boot gave all four
+    # energies to the benched Mega Excadrill ex and Genesect ex never attacked.
+    me = player(active=mon(v1.GENESECT, energies=[M_EN, P_EN]),
+                bench=[mon(v1.METAGROSS), mon(v1.EXCADRILL)])
+    o = obs(me, opp(mon(9003, hp=260, player=1)),
+            [{"type": v1.T_CARD, "area": 4, "index": 0, "inPlayArea": 4, "inPlayIndex": 0, "playerIndex": 0},
+             *bench_opts(2)], context=v1.X_ATTACH_TARGET)
+    choice, reason = chosen(o)
+    assert choice == [0], reason
+

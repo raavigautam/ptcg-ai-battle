@@ -357,6 +357,8 @@ def primary_attacker(board: Board) -> dict | None:
     pko = psychic_ko_attacker(board)
     if pko is not None and missing_cost(pko) > 0:
         return pko
+    if active_can_attack_soon(board):
+        return board.active
     best, best_key = None, None
     for p in board.in_play:
         rank = attacker_rank(p["id"], board)
@@ -404,6 +406,18 @@ def attacker_rank(cid: int, board: Board) -> int:
     if cid == DEOXYS and "engine_first" not in OFF and crustle_wall(board):
         return 115  # Crustle takes no damage from our ex attackers: Deoxys is the attacker
     return ATTACKER_RANK.get(cid, 0)
+
+
+def active_can_attack_soon(board: Board) -> bool:
+    """X-Boot (2 energies) plus the manual attachment can power our Active this turn, and its
+    attack does damage: it gets the energy before any benched Pokémon (v4.1 doc §3.3.1)."""
+    a = board.active
+    if "active_first" in OFF or a is None or POKEMON.get(a["id"]) is None or missing_cost(a) == 0:
+        return False
+    if POKEMON[a["id"]][1] not in (M, P):
+        return False  # X-Boot only powers Metal and Psychic Pokémon
+    return not (missing_cost(a) > 3
+                or (board.opp_active is not None and damage(a["id"], board.opp_active, board) == 0))
 
 
 def psychic_ko_attacker(board: Board) -> dict | None:
@@ -959,8 +973,11 @@ def choose_other(board: Board) -> tuple[list[int], str]:
             else:
                 if pko is not None and c.get("serial") == pko.get("serial"):
                     v += 500  # a knockout on a Psychic Weakness
-                if c["id"] == EXCADRILL and "excadrill" not in OFF:
-                    v += 150  # charge it to 330 on the bench
+                if c["id"] == EXCADRILL and "excadrill" not in OFF and not active_can_attack_soon(board):
+                    v += 150  # charge it to 330 on the bench, once the Active is taken care of
+                if active_can_attack_soon(board) and board.active is not None \
+                        and c.get("serial") == board.active.get("serial"):
+                    v += 700  # the Active attacks this turn
                 if prim is not None and c.get("serial") == prim.get("serial"):
                     v += 100
                 if board.active is not None and c.get("serial") == board.active.get("serial"):
