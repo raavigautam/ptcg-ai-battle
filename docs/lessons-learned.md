@@ -11,6 +11,12 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · The v2 A/B measures a near-mirror, not the leaderboard.** v3 tied v2 locally
+  (47.7%) but scored below it on Kaggle; v2 plays our own Metal deck, while the ladder brings
+  Crustle, Budew, Dragapult ex and swarms. The leaderboard gap was also within noise at the
+  time (sub-v1 33–42, sub-v2 18–28: 44% ± 11% vs 39% ± 14%; sub-v2 later rose to 417.9). Now:
+  read leaderboard results with their margins, and the next eval work is a pilot strong enough
+  to make the real-deck ladder trustworthy.
 - **2026-12-14 · Four A/B runs chased the wrong cause; reading the games found it.** v4.1 lost
   15 points to its Drilbur line. Switching off routing, ranks and card entries changed
   nothing, and a bench-timing guess was nearly shipped. Counting choices in 499 lost games
