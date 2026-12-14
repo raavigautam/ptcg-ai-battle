@@ -1,0 +1,51 @@
+# Evals index
+
+Every agent, deck, A/B and submission in one place. Each row links to its full record
+(run ids, tables, conclusions). Add a row in the same commit as a new record.
+
+## Agent versions
+
+| Version | Where | What changed | Status |
+|---|---|---|---|
+| v0 | `agents/v0` | Random legal moves, sample deck | Baseline: 7–11% vs `first` |
+| v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
+| v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |
+| v3 | `agent/` (branch `claude/keen-clarke-ibwprv`) | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`) | Under test: 46.6% vs v2 with all rules on |
+
+## Decks
+
+| Deck | File | Status |
+|---|---|---|
+| Sample deck | `agents/v0/deck.csv` | v0 only |
+| Metal pivot-and-accelerate toolbox | `agent/deck.csv`, `decks/metal_toolbox.txt` | Current (v1–v3) |
+| v3 candidate (no Mega Kangaskhan ex) | `decks/metal_toolbox_v3.txt` | Tied the current deck, 51.2% ± 2.2%; not adopted |
+
+Details and how each deck plays: [docs/deck.md](../docs/deck.md).
+
+## Agent-vs-agent and starter-bot results
+
+| Date | Record | Headline |
+|---|---|---|
+| 2026-12-11 | [v0 vs first](error_analysis/2026-12-11_v0-random-vs-first.md) | 7–93: always-first-option beats random |
+| 2026-12-14 | [v0 vs first on Railway](error_analysis/2026-12-14_v0-vs-first-railway.md) | Losses: opponent's Mega ex attacks first |
+| 2026-12-14 | [v1 runs](2026-12-14_v1-first-run.md) | v1 95.8% vs `first`; stage 3 passed |
+| 2026-12-14 | [v1 losses](error_analysis/2026-12-14_v1-vs-first.md) | v1 loses on its first turn |
+| 2026-12-14 | [v2 runs](2026-12-14_v2-first-run.md) | v2 84.4% vs v1; going first 57.2% vs second; stage 3 passed |
+| 2026-12-14 | [v3 runs](2026-12-14_v3-run.md) | v3 46.6% vs v2 (regression); ablation; rule build-up |
+
+## Kaggle leaderboard
+
+| Submission | Record |
+|---|---|
+| sub-v1 (agent v2) | [submissions.md](submissions.md), [ladder loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
+
+## Strategy reviews (Gemini)
+
+Full answers live in the results bucket under each run (`reports/strategy/`); findings
+used are cited in the record that acted on them. Flash and Hydrogen reviews of sub-v1's
+ladder losses: runs `20261214-064354_afc400ca-0bbc-4e` and
+`20261214-064906_271816bb-f852-4e`, used in [v3](2026-12-14_v3-run.md).
+
+## Lessons
+
+Surprises and mistakes across all of the above: [docs/lessons-learned.md](../docs/lessons-learned.md).

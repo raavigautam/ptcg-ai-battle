@@ -8,8 +8,20 @@ so the commit is recorded here and the owner can add the tag from a laptop:
 
 | Name | Date (UTC) | Kaggle ref | Commit on `main` | Agent | Local results at submission | Leaderboard |
 |---|---|---|---|---|---|---|
-| sub-v1 | 2026-12-14 06:04 | 59849224 | `571991b` | v2: rules, Metal toolbox, goes first | 98.3% ± 0.8% vs `first`, 84.4% ± 2.2% vs v1 (local); 99.0% ± 1.1% vs `first` in Kaggle's env; 0 errors. No ladder rating (stage 4 not built) | pending |
+| sub-v1 | 2026-12-14 06:04 | 59849224 | `571991b` | v2: rules, Metal toolbox, goes first | 98.3% ± 0.8% vs `first`, 84.4% ± 2.2% vs v1 (local); 99.0% ± 1.1% vs `first` in Kaggle's env; 0 errors. No ladder rating (stage 4 not built) | Score 600 at start, 485 after its first ladder games; 3–6 in the first 9 matches, 0 errors. [Loss analysis](error_analysis/2026-12-14_sub-v1-ladder-losses.md) |
 
 Submitted from Railway (run `20261214-060448_728c5bdc-e554-43`): `RUN_CMD` =
 `./scripts/submit.sh '<message>' && kaggle competitions submissions -c <competition>`.
 Kaggle reported 4 submissions left that day.
+
+## What sub-v1 taught us
+
+- Beating `first` 98% said little about real opponents: the ladder brought decks we had
+  never played (single-prize swarms, Crustle walls, Budew Item lock, Teal Mask Ogerpon ex,
+  Dragapult ex) and v2 went 3–6.
+- Losses came from prize trades (3-prize Mega Kangaskhan ex left unpowered in the Active,
+  2-prize exes against 0–1 prize attackers), hits 10 HP short (200 vs 210 HP), and walls
+  our exes can't damage.
+- Fixing those as rules (v3) cost play quality against v2 (46.6%): see
+  [the v3 record](2026-12-14_v3-run.md). Next submission needs both: no regression vs v2,
+  and evidence against leaderboard-style decks (stage 4 ladder).

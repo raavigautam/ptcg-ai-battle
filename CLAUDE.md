@@ -25,6 +25,7 @@ last-updated line and open items.
 | `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
+| `evals/README.md` | Index of every agent version, deck, A/B result, submission and review | Before changing the agent; add a row with every new record |
 
 **Enforced:** `tools/check_docs.py` fails CI on a pull request, and warns a Claude session
 before it stops, when a change skips its doc: the deck (`agent/deck.csv`, `decks/`) needs
@@ -110,7 +111,10 @@ Tools: `python tools/narrate.py <replay>` prints one game turn by turn with card
 `python tools/analyze_losses.py replays/<run>` tags missed actions at the end of each of
 A's turns and counts how games ended; `python tools/replay_pages.py replays/<run>` builds a
 phone-friendly viewer of every game (decks, step-through, mistake tags). Railway runs build
-it automatically and print a private link (see `docs/architecture.md`). Write each analysis up in `evals/error_analysis/`.
+it automatically and print a private link (see `docs/architecture.md`);
+`python tools/strategy_review.py replays/<run>` asks Gemini for loss causes and rule
+proposals (a second opinion on Railway, §6.6 there). Its proposals are leads: check each
+against the games before acting on it. Write each analysis up in `evals/error_analysis/`.
 
 Repeat this after each major change.
 

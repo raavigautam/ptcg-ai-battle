@@ -11,6 +11,16 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Nine fixes from leaderboard losses made v3 lose to v2, and no single one
+  was to blame.** v3 (Crustle, Budew, Dragapult, Kangaskhan, retreat and bench rules) went
+  46.6% ± 2.2% vs v2; switching all nine rules off tied (51.3%), but switching any one
+  off left it at 43–48%. Each rule fixed one leaderboard game and cost a little in
+  ordinary play. Now: every rule gets a test-only switch (`AGENT_OFF`) and goes in alone
+  through `scripts/rule_buildup.sh`; only rules that don't lose to v2 on their own stay.
+  The v2 A/B can't reward matchup rules (v2 plays our deck), so those are judged by their
+  saved positions and the leaderboard.
+  ([record](../evals/2026-12-14_v3-run.md))
+
 - **2026-12-14 · v1 loses on its first turn, not in the late game.** By the end of our
   second turn Metagross ex was in play in 67% of wins but 24% of losses, and at the start
   of that turn wins held Beldum + Rare Candy + Metagross ex 53% of the time vs 13% in
@@ -65,6 +75,11 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-14 · Kaggle episode replays name teams, not submissions.** The replay's
+  `info.Agents` has only `Name`, and the team showed as "Gautam Reddy" in older episodes
+  and "Bridgerunners" in newer ones; the first `kaggle_episodes.py` run found no seat.
+  Now: it matches any of our team names (`--team`), and self-play counts as seat 0.
+
 - **2026-12-14 · Kaggle's step log is offset and its game log uses names.** In
   `env.steps`, the observation a player answered is in step i and their answer in step
   i+1; after a game ends, the waiting player keeps a stale observation from the last
@@ -90,6 +105,12 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · Pinned Gemini model names get retired for new keys.** The first strategy
+  review asked for `gemini-2.5-pro` and got 404 "no longer available to new users".
+  Then `gemini-pro-latest` got 429: the free tier allows 0 Pro requests. Now:
+  `GEMINI_MODEL=gemini-flash-latest` (an alias, free tier) on Railway; a 404 prints the
+  models the key can use. Pro needs billing on the AI Studio project.
 
 - **2026-12-14 · The cloud session can push branches but not tags.** `git push origin
   sub-v1` was cut off by the git proxy and the GitHub API refused to create the ref.

@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v2: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v3: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -25,6 +25,14 @@ second-turn Metagross ex (search Rare Candy and Metagross ex as soon as a Beldum
 play or in hand, keep them), energy is attached last and to the next attacker, X-Boot
 spreads instead of stacking, Latias ex stays on the bench, and the ready attacker gets
 into the Active spot.
+v3 (evals/error_analysis/2026-12-14_sub-v1-ladder-losses.md and the Gemini reviews of the
+leaderboard losses, claims checked against the card text): Crustle and benched Tera
+Pokémon take no damage from us, so we gust around them and keep a Metang; an unpowered
+Mega Kangaskhan ex (3 prizes) is never promoted and is pivoted out; we retreat into a
+bench attacker that knocks out what the Active can't; Lillie's Determination is played
+under Budew's Item lock; Clefairy ex is benched against Dragapult; no duplicate Basics;
+Fezandipiti ex only after a knockout; Ultra Ball isn't played for Basics with a full
+bench; Boss's Orders, Petrel and Energy Recycler are kept from discards.
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -42,6 +50,10 @@ LAST_REASON = ""
 GO_FIRST = True
 
 _deck_cache = None
+
+# Rules switched off, for A/B tests only (e.g. AGENT_OFF=kanga_pivot,fez_ko on Railway).
+# Kaggle never sets it, so a submission always runs every rule.
+OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
 
 # ---------------------------------------------------------------- card knowledge
 # Our deck (decks/metal_toolbox.txt). Numbers are from the competition card list.
@@ -74,6 +86,20 @@ ATTACKER_RANK = {METAGROSS: 100, SKARMORY: 90, GENESECT: 80, KANGASKHAN: 70, LAT
 # Known opponent cards (the starter deck): weakness type and prizes.
 WEAKNESS = {722: M, 723: M, 721: 4}
 OPP_PRIZES = {723: 3}
+# Leaderboard opponents' cards (text checked on Railway, run 20261214-070137_5317b047-0f87-47).
+CRUSTLE, DWEBBLE = 345, 344  # Mysterious Rock Inn: no damage from our Pokémon ex
+BUDEW = 235  # Itchy Pollen: we can't play Items next turn
+TERA_BENCH = {96, 121}  # Teal Mask Ogerpon ex, Dragapult ex: no damage while on the bench
+DRAGONS = {121}  # Dragapult ex ({N}); Clefairy ex's Fairy Zone makes it weak to {P}
+# Spread and bench-snipe attackers: extra 2-prize support Pokémon on our bench are free
+# prizes for them. Only Dragapult ex so far; Dusknoir and Alakazam ids still to be checked.
+SPREAD = set(DRAGONS)
+NON_EX = {BELDUM, METANG}  # our only Pokémon that can damage Crustle
+ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY}
+
+# Per-game memory (reset when the deck is requested at the start of each game).
+_memory = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
+           "xboot": None}
 
 # Main-phase option types.
 T_NUMBER, T_YES, T_NO, T_CARD = 0, 1, 2, 3
@@ -256,12 +282,45 @@ def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int
     info = POKEMON.get(attacker_id)
     if info is None or target is None:
         return 0
+    if target["id"] == CRUSTLE and attacker_id not in NON_EX:
+        return 0  # Mysterious Rock Inn
     dmg = info[5]
     if attacker_id == CLEFAIRY:
         dmg += 20 * bench_count
-    if WEAKNESS.get(target["id"]) == info[1]:
+    weak = WEAKNESS.get(target["id"])
+    if target["id"] in DRAGONS and board is not None and board.has(CLEFAIRY):
+        weak = P  # Fairy Zone
+    if weak == info[1]:
         dmg *= 2
     return dmg
+
+
+def crustle_wall(board: Board) -> bool:
+    """The opponent has Crustle (or Dwebble, which evolves into it) in play or discard."""
+    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen += [c["id"] for c in (board.opp.get("discard") or [])]
+    return CRUSTLE in seen or DWEBBLE in seen
+
+
+def dragon_seen(board: Board) -> bool:
+    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen += [c["id"] for c in (board.opp.get("discard") or [])]
+    return any(c in DRAGONS for c in seen)
+
+
+def spread_seen(board: Board) -> bool:
+    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen += [c["id"] for c in (board.opp.get("discard") or [])]
+    return any(c in SPREAD for c in seen)
+
+
+def item_locked(board: Board) -> bool:
+    """Budew's Itchy Pollen: we can't play Items this turn."""
+    if "lock" in OFF:
+        return False
+    if _memory.get("item_lock_turn") == board.turn:
+        return True
+    return board.opp_active is not None and board.opp_active["id"] == BUDEW
 
 
 def opp_prize_value(p: dict) -> int:
@@ -304,9 +363,13 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
     if card_id == SKARMORY:
         return 70 if have == 0 and not keep_open else 0
     if card_id == FEZANDIPITI:
-        return 40 if have == 0 and room >= 1 and board.my_turn_no >= 2 else 0
+        if "spread_bench" not in OFF and spread_seen(board) and len(board.hand) > 2:
+            return 0  # a 2-prize liability against spread; only for draw when the hand is nearly empty
+        if "fez_ko" in OFF:
+            return 40 if have == 0 and room >= 1 and board.my_turn_no >= 2 else 0
+        return 87 if have == 0 and room >= 1 and _memory.get("ko_last_turn") else 0
     if card_id == CLEFAIRY:
-        return 0
+        return 88 if have == 0 and room >= 1 and dragon_seen(board) else 0
     return 0
 
 
@@ -352,6 +415,8 @@ def need_value(card_id: int, board: Board) -> int:
         return 70 if not board.has(GENESECT) and GENESECT not in hand else 10
     if card_id == SKARMORY:
         return 65 if not board.has(SKARMORY) and SKARMORY not in hand else 10
+    if card_id in ITEMS and item_locked(board):
+        return 5  # can't play it this turn
     if card_id == POFFIN:
         return 60 if board.beldum_lines() < 2 else 15
     if card_id == ULTRA_BALL:
@@ -375,10 +440,27 @@ def need_value(card_id: int, board: Board) -> int:
     if card_id == ENERGY_RECYCLER:
         return 15
     if card_id == CLEFAIRY:
-        return 12
+        return 80 if dragon_seen(board) and not board.has(CLEFAIRY) else 12
     if card_id == JUDGE:
         return 10
     return 20
+
+
+def recover_value(card_id: int | None, board: Board) -> int:
+    """What to take back from the discard pile (Night Stretcher): matchup counters first,
+    then the Metagross ex line; Basic Energy last."""
+    if card_id is None:
+        return 1
+    if card_id == CLEFAIRY and dragon_seen(board) and not board.has(CLEFAIRY):
+        return 100
+    if card_id == METANG and crustle_wall(board) and not board.has(METANG):
+        return 98
+    v = {METAGROSS: 90, BELDUM: 85 if board.beldum_lines() < 2 else 55, METANG: 60,
+         LATIAS: 80 if not board.has(LATIAS) else 20, SKARMORY: 70, GENESECT: 65,
+         KANGASKHAN: 60, FEZANDIPITI: 30, CLEFAIRY: 20}.get(card_id)
+    if v is not None:
+        return v
+    return 5 if card_id in (E_METAL, E_PSYCHIC) else 10
 
 
 def keep_value(card_id: int, board: Board) -> int:
@@ -395,6 +477,19 @@ def keep_value(card_id: int, board: Board) -> int:
         return 90 if board.beldum_lines() < 2 else 40
     if card_id == KANGASKHAN:
         return 60 if not board.has(KANGASKHAN) else 20
+    if "keep" in OFF:
+        return need_value(card_id, board)
+    if card_id == BOSS:
+        return 60 if hand.count(BOSS) <= 1 else 30
+    if card_id == PETREL:
+        return 55 if hand.count(PETREL) <= 1 else 30
+    if card_id == ENERGY_RECYCLER:
+        low = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC) <= 4
+        return 55 if low and hand.count(ENERGY_RECYCLER) <= 1 else 15
+    if card_id == FEZANDIPITI:
+        return 55 if not board.has(FEZANDIPITI) else 10
+    if card_id == CLEFAIRY and dragon_seen(board):
+        return 90
     return need_value(card_id, board)
 
 
@@ -415,6 +510,9 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
         cid = hand[o["index"]] if o.get("index") is not None and o["index"] < len(hand) else None
         target = board.card_at(o.get("inPlayArea"), o.get("inPlayIndex", 0))
         if cid == METAGROSS:
+            if crustle_wall(board) and target is not None and target["id"] == METANG and board.count(METANG) <= 1 \
+                    and board.has(METAGROSS):
+                return 0, "keep Metang: Crustle blocks Pokémon ex"
             return 93, "evolve Metagross ex"
         if cid == METANG and target is not None:
             combo = RARE_CANDY in hand and METAGROSS in hand
@@ -430,7 +528,7 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
 def score_play(cid, board: Board) -> tuple[int, str]:
     hand, room = board.hand, board.bench_room
     if cid in POKEMON and POKEMON[cid][2] == 0:
-        v = bench_value(cid, board, [p["id"] for p in board.bench], room)
+        v = bench_value(cid, board, [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)], room)
         return (v, "bench basic") if room > 0 else (0, "bench full")
     if cid == TROLLEY:
         basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY))
@@ -444,8 +542,9 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         return (94, "Rare Candy -> Metagross ex") if ok else (0, "Rare Candy later")
     if cid == ULTRA_BALL:
         others = len(hand) - 1
-        want = max((need_value(c, board) for c in (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY)
-                    if board.in_deck(c)), default=0)
+        targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY) if room > 0 or "ultra" in OFF \
+            else (METAGROSS, METANG)
+        want = max((need_value(c, board) for c in targets if board.in_deck(c)), default=0)
         junk = sorted(keep_value(c, board) for i, c in enumerate(hand) if c != ULTRA_BALL)[:2]
         ok = others >= 2 and want >= 70 and sum(junk) <= 2 * 45
         return (80, "Ultra Ball") if ok else (0, "Ultra Ball later")
@@ -463,7 +562,8 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         in_deck = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC)
         return (55, "Energy Recycler") if in_discard >= 3 and in_deck <= 3 else (0, "Recycler later")
     if cid == NIGHT_STRETCHER:
-        useful = any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
+        useful = any(recover_value(c, board) >= 50 for c in board.discard) if "stretcher" not in OFF \
+            else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
         return (45, "Night Stretcher") if useful else (0, "Stretcher later")
     return 10, "play"
 
@@ -472,9 +572,23 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
     hand = board.hand
     if cid == BOSS:
         ko = boss_target(board)
-        return (85, "Boss's Orders for a knockout") if ko is not None else (0, "Boss later")
+        if ko is not None:
+            win = opp_prize_value(ko) >= board.my_prizes
+            return (95 if win else 85), "Boss's Orders for a knockout" + (" (wins)" if win else "")
+        if wall_target(board) is not None:
+            return 84, "Boss's Orders around a wall"
+        return 0, "Boss later"
     if cid == JUDGE:
-        return (35, "Judge") if board.opp.get("handCount", 0) >= 7 and len(hand) <= 3 else (0, "Judge later")
+        opp_hand = board.opp.get("handCount", 0)
+        if "judge" in OFF:
+            return (35, "Judge") if opp_hand >= 7 and len(hand) <= 3 else (0, "Judge later")
+        if RARE_CANDY in hand and METAGROSS in hand and board.combo_live():
+            return 0, "Judge later: would shuffle away Rare Candy / Metagross ex"
+        if board.opp_prizes <= 2:
+            return 72, "Judge: opponent is 2 prizes from winning"
+        if opp_hand >= 7:
+            return 72, "Judge: opponent's hand is big"
+        return 0, "Judge later"
     others = [c for c in hand if c != cid]
     if cid == PETREL:
         key_missing = (need_value(RARE_CANDY, board) >= 90 or need_value(TROLLEY, board) >= 90)
@@ -483,12 +597,27 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
         return (60 if len(others) >= 4 else 50), "Petrel"
     if cid == LILLIE:
         holding = all(c in others for c in (RARE_CANDY, METAGROSS))
-        if holding and board.combo_live():
+        if "lock" not in OFF and item_locked(board) and not (board.active and ready(board.active)):
+            return 78, "Lillie: Item-locked, dig for energy and Metang"
+        if holding and board.combo_live() and not item_locked(board):
             return 0, "Lillie later: would shuffle away Rare Candy / Metagross ex"
         if len(others) <= 3:
             return 78, "Lillie: small hand"
         return (58 if board.my_prizes == 6 else 45), "Lillie"
     return 10, "supporter"
+
+
+def wall_target(board: Board) -> dict | None:
+    """Our ready Active can't hurt their Active (Crustle): a benched Pokémon it can hurt."""
+    a, opp_a = board.active, board.opp_active
+    if a is None or opp_a is None or not ready(a) or a["id"] == SKARMORY:
+        return None
+    if damage(a["id"], opp_a, board) > 0:
+        return None
+    hurt = [p for p in board.opp_bench if damage(a["id"], p, board) > 0]
+    if not hurt:
+        return None
+    return max(hurt, key=lambda p: (p["hp"] <= damage(a["id"], p, board), opp_prize_value(p), -p["hp"]))
 
 
 def boss_target(board: Board) -> dict | None:
@@ -552,7 +681,10 @@ def score_ability(o: dict, board: Board) -> tuple[int, str]:
 
 def best_bench_attacker(board: Board) -> dict | None:
     best = None
+    opp_a = board.opp_active
     for p in board.bench:
+        if "beldum" not in OFF and p["id"] == BELDUM and not (opp_a is not None and damage(BELDUM, opp_a, board) >= opp_a["hp"]):
+            continue  # a 70-HP Beldum only comes in for a knockout
         if ready(p) and p["id"] in ATTACKER_RANK:
             key = damage(p["id"], board.opp_active, board) + ATTACKER_RANK[p["id"]]
             if best is None or key > best[0]:
@@ -579,12 +711,20 @@ def score_retreat(board: Board) -> tuple[int, str]:
         return 0, "can't pay retreat"
     target = best_bench_attacker(board)
     opp_a = board.opp_active
+    if "kanga_pivot" in OFF:
+        if target is not None and a["id"] == KANGASKHAN and a["hp"] <= 200 and cost == 0:
+            return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
+    elif a["id"] == KANGASKHAN and cost == 0 and (not ready(a) or a["hp"] <= 200):
+        shield = max((p for p in board.bench if p["id"] not in (BELDUM, KANGASKHAN)),
+                     key=lambda p: promote_value(p, board), default=None)
+        if target is not None or shield is not None:
+            return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
     if target is None:
         return 0, "no ready attacker on bench"
     my_dmg = damage(a["id"], opp_a, board) if ready(a) else 0
     their_dmg = damage(target["id"], opp_a, board)
-    if a["id"] == KANGASKHAN and a["hp"] <= 200 and cost == 0:
-        return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
+    if "retreat_ko" not in OFF and opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
+        return 65, "pivot for the knockout"
     if their_dmg > my_dmg and (cost == 0 or not ready(a)):
         return 64, "pivot to a stronger attacker"
     return 0, "stay"
@@ -635,7 +775,7 @@ def choose_other(board: Board) -> tuple[list[int], str]:
     if ctx == X_SETUP_ACTIVE:
         return pick([active_value(c) for c in ids], sel), "setup Active"
     if ctx in (X_SETUP_BENCH, X_TO_BENCH):
-        chosen, bench_ids = [], [p["id"] for p in board.bench]
+        chosen, bench_ids = [], [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)]
         room = board.bench_room
         for _ in range(sel["maxCount"]):
             vals = [bench_value(c, board, bench_ids, room) if i not in chosen and c is not None else -1
@@ -660,11 +800,14 @@ def choose_other(board: Board) -> tuple[list[int], str]:
         vals = [-keep_value(c, board) if c is not None else 0 for c in ids]
         return pick(vals, sel, take_all_positive=False), "discard least useful"
     if ctx == X_FROM_DISCARD:
-        return pick([1] * len(opts), sel), "recover"
+        if "stretcher" in OFF:
+            return pick([1] * len(opts), sel), "recover"
+        return pick([recover_value(c, board) for c in ids], sel), "recover"
     if ctx == X_TARGET:
         return pick([target_value(c, board, o) for c, o in zip(cards, opts, strict=False)], sel), "target"
     if ctx == X_ATTACH_TARGET:
         prim = primary_attacker(board)
+        lock = _memory.get("xboot") if "xboot_lock" not in OFF else None
         vals = []
         for c in cards:
             if c is None:
@@ -674,12 +817,18 @@ def choose_other(board: Board) -> tuple[list[int], str]:
             if missing_cost(c) == 0:
                 v -= 300  # already ready: stacking more is waste
             else:
+                if lock is not None and lock == (board.turn, c.get("serial")):
+                    v += 400  # X-Boot's second energy goes where the first went
+
                 if prim is not None and c.get("serial") == prim.get("serial"):
                     v += 100
                 if board.active is not None and c.get("serial") == board.active.get("serial"):
                     v += 120  # the Active can use it now
             vals.append(v)
-        return pick(vals, sel), "X-Boot target"
+        choice = pick(vals, sel)
+        if choice and cards[choice[0]] is not None:
+            _memory["xboot"] = (board.turn, cards[choice[0]].get("serial"))
+        return choice, "X-Boot target"
     if ctx == X_PICK_FROM_DECK:
         prim = primary_attacker(board)
         want_p = prim is not None and needs_type(prim, P) and not needs_type(prim, M)
@@ -707,7 +856,9 @@ def promote_value(card: dict | None, board: Board) -> float:
     cid = card["id"]
     v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
     latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
-    v += {KANGASKHAN: 60, METAGROSS: 55, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
+    kanga = 60 if ready(card) or "kanga_promote" in OFF else (12 if board.opp_prizes > 3 else 4)  # 3 prizes if knocked out
+    gross = 55 if ready(card) or "gross_promote" in OFF else 8  # 3 retreat: stuck if it can't attack
+    v += {KANGASKHAN: kanga, METAGROSS: gross, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
           CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
     return v + card.get("hp", 0) / 100
 
@@ -728,6 +879,10 @@ def target_value(card: dict | None, board: Board, o: dict) -> float:
         return -card.get("hp", 0)  # an effect hurting our own: pick the least harmful... unknown
     a = board.active
     dmg = POKEMON[a["id"]][5] if a and a["id"] in POKEMON else 100
+    if card["id"] in TERA_BENCH and o.get("area") == A_BENCH:
+        return -1  # Tera: no damage while benched
+    if a is not None and damage(a["id"], card, board) == 0 and a["id"] in POKEMON:
+        return -1  # Crustle
     return (100 * opp_prize_value(card) if card["hp"] <= dmg else 0) + (400 - card["hp"]) / 10
 
 
@@ -736,6 +891,7 @@ def choose(obs: dict) -> tuple[list[int], str]:
     """Pick options for the current selection. Returns (choice, reason)."""
     select = obs["select"]
     board = Board(obs)
+    remember(board)
     if select.get("context") == X_MAIN:
         scored = [score_main(o, board) for o in select["option"]]
         best = max(range(len(scored)), key=lambda i: scored[i][0])
@@ -747,6 +903,29 @@ def choose(obs: dict) -> tuple[list[int], str]:
     return choose_other(board)
 
 
+def remember(board: Board) -> None:
+    """Track, per game: was one of our Pokémon knocked out last turn, are we Item-locked."""
+    if _memory["turn"] != board.turn:
+        prev = _memory["opp_prizes"]
+        _memory["ko_last_turn"] = prev is not None and board.opp_prizes < prev
+        _memory["opp_prizes"] = board.opp_prizes
+        _memory["turn"] = board.turn
+    if board.sel.get("context") == X_MAIN and items_blocked(board):
+        _memory["item_lock_turn"] = board.turn
+
+
+def items_blocked(board: Board) -> bool:
+    """Rare Candy could be played now (Beldum ready, Metagross ex in hand) but isn't offered."""
+    hand = board.hand
+    if RARE_CANDY not in hand or METAGROSS not in hand or board.my_turn_no < 2:
+        return False
+    if not any(p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play):
+        return False
+    offered = {hand[o["index"]] for o in board.sel["option"]
+               if o.get("type") == T_PLAY and o.get("index") is not None and o["index"] < len(hand)}
+    return RARE_CANDY not in offered
+
+
 def random_choice(select: dict) -> list[int]:
     n = len(select["option"])
     k = random.randint(select["minCount"], min(select["maxCount"], n))
@@ -756,6 +935,7 @@ def random_choice(select: dict) -> list[int]:
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
+        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
 
