@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (doc check in CI and a Stop hook; work merged to `main`).
+Last updated: 2026-12-14 (leaderboard episodes downloaded on Railway: `tools/kaggle_episodes.py`).
 
 ## 1. Why it's built this way
 
@@ -177,7 +177,19 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
   `tools/narrate.py <replay>` (one game). For an older run, prefix
   `python tools/fetch_runs.py get <run id> &&` and use `runs/<run id>/replays/<run>`.
 
-### 6.5 Rules
+### 6.5 Reading leaderboard games
+
+Kaggle keeps every episode our submission plays on the leaderboard. Only Railway has the
+Kaggle token, so download them there:
+`RUN_CMD` = `python tools/kaggle_episodes.py <submission id>` (ids in `evals/submissions.md`;
+`--limit N` for the newest N). For each episode it saves Kaggle's replay JSON and our
+agent's logs under `logs/kaggle_episodes/<sub>/`, writes `episodes.jsonl` (opponent, seat,
+result, our final status, game score, opponent deck), and rebuilds every game into
+`replays/<stamp>_kaggle-ladder-<sub>/`, so the viewer link and `analyze_losses.py` work on
+real leaderboard games against real opponents' decks. All of it lands in the bucket with
+the run and stays there for later analysis.
+
+### 6.6 Rules
 
 - Never print, echo or read back secrets. `get-service-config` shows variable names only;
   prefer it over `list-variables`, which can return values.
@@ -228,6 +240,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `tools/kaggle_episodes.py` downloads a submission's leaderboard episodes
+  (Kaggle CLI `competitions episodes/replay/logs`) on Railway and rebuilds them as
+  replays for the viewer; see §6.5. First used on sub-v1 (ref 59849224) after its score
+  fell from 600 to 485.
 
 - 2026-12-14: First Kaggle submission, from Railway (run `20261214-060448_728c5bdc-e554-43`,
   ref 59849224, `main` commit `571991b`, agent v2). Logged in `evals/submissions.md`. The
