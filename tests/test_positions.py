@@ -111,10 +111,10 @@ def test_free_pivot_to_ready_attacker_with_latias():
     assert choice == [0], reason
 
 
-def test_goes_second():
+def test_goes_first():
     me = player()
     o = obs(me, opp_player(), [{"type": v1.T_YES}, {"type": v1.T_NO}], context=v1.X_GO_FIRST)
-    assert chosen(o)[0] == [1]
+    assert chosen(o)[0] == [0]
 
 
 def test_setup_active_prefers_kangaskhan_over_beldum():
@@ -167,3 +167,106 @@ def test_missing_cost():
     assert v1.missing_cost(mon(v1.METAGROSS, energies=[5, 5, 5])) == 1
     assert v1.missing_cost(mon(v1.LATIAS, energies=[8, 8, 8])) == 2
     assert v1.missing_cost(mon(v1.KANGASKHAN, energies=[8, 5, 0])) == 0
+
+
+# ---- v2: positions from the v1 error analysis (evals/error_analysis/2026-12-14_v1-vs-first.md)
+
+def deck_opts(n):
+    return [{"type": v1.T_CARD, "area": 1, "index": i, "playerIndex": 0} for i in range(n)]
+
+
+def test_second_turn_combo_rare_candy_before_attaching():
+    me = player(hand=[v1.E_METAL, v1.RARE_CANDY, v1.METAGROSS], active=mon(v1.KANGASKHAN),
+                bench=[mon(v1.LATIAS), mon(v1.BELDUM)])
+    options = [{"type": v1.T_ATTACH, "index": 0, "inPlayArea": 4, "inPlayIndex": 0},
+               {"type": v1.T_ATTACH, "index": 0, "inPlayArea": 5, "inPlayIndex": 1}, play(1), END]
+    choice, reason = chosen(obs(me, opp_player(), options))
+    assert choice == [2] and "Rare Candy" in reason
+
+
+def test_second_turn_combo_attach_completes_metagross_then_pivot():
+    gross = mon(v1.METAGROSS, energies=[8, 5])
+    me = player(hand=[v1.E_METAL], active=mon(v1.KANGASKHAN), bench=[mon(v1.LATIAS), gross])
+    options = [{"type": v1.T_ATTACH, "index": 0, "inPlayArea": 4, "inPlayIndex": 0},
+               {"type": v1.T_ATTACH, "index": 0, "inPlayArea": 5, "inPlayIndex": 1}, END]
+    assert chosen(obs(me, opp_player(), options))[0] == [1]
+    gross["energies"].append(8)
+    choice, reason = chosen(obs(me, opp_player(), [{"type": v1.T_RETREAT}, END]))
+    assert choice == [0], reason
+
+
+def test_first_turn_search_takes_metagross_once_beldum_is_down():
+    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True)])
+    deck = [card(v1.LATIAS), card(v1.METAGROSS), card(v1.KANGASKHAN)]
+    o = obs(me, opp_player(), deck_opts(3), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck)
+    assert chosen(o)[0] == [1]
+
+
+def test_trainer_search_takes_rare_candy_over_trolley_once_the_bench_has_pokemon():
+    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True), mon(v1.LATIAS), mon(v1.GENESECT)])
+    deck = [card(v1.TROLLEY), card(v1.RARE_CANDY), card(v1.POFFIN)]
+    o = obs(me, opp_player(), deck_opts(3), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck)
+    assert chosen(o)[0] == [1]
+
+
+def test_search_starts_the_line_without_any_beldum():
+    me = player(active=mon(v1.KANGASKHAN))
+    deck = [card(v1.METAGROSS), card(v1.BELDUM), card(v1.LATIAS)]
+    o = obs(me, opp_player(), deck_opts(3), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck)
+    assert chosen(o)[0] == [1]
+
+
+def test_x_boot_skips_a_ready_metagross():
+    me = player(active=mon(v1.KANGASKHAN),
+                bench=[mon(v1.METAGROSS, energies=[8, 5, 8]), mon(v1.METAGROSS)])
+    options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(2)]
+    o = obs(me, opp_player(), options, context=v1.X_ATTACH_TARGET)
+    assert chosen(o)[0] == [1]
+
+
+def test_promote_keeps_latias_on_the_bench():
+    me = player(bench=[mon(v1.LATIAS), mon(v1.METAGROSS, energies=[8])])
+    options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(2)]
+    assert chosen(obs(me, opp_player(), options, context=v1.X_TO_ACTIVE))[0] == [1]
+
+
+def test_ultra_ball_discard_keeps_candy_and_latias():
+    me = player(hand=[v1.RARE_CANDY, v1.LATIAS, v1.JUDGE, v1.ENERGY_RECYCLER], active=mon(v1.KANGASKHAN),
+                bench=[mon(v1.BELDUM)])
+    options = [{"type": v1.T_CARD, "area": 2, "index": i, "playerIndex": 0} for i in range(4)]
+    o = obs(me, opp_player(), options, context=v1.X_DISCARD, minc=2, maxc=2)
+    assert sorted(chosen(o)[0]) == [2, 3]
+
+
+def test_lillie_does_not_shuffle_away_the_combo():
+    me = player(hand=[v1.LILLIE, v1.RARE_CANDY, v1.METAGROSS], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
+    choice, reason = chosen(obs(me, opp_player(), [play(0), END]))
+    assert choice == [1], reason
+
+
+def test_search_before_attaching():
+    me = player(hand=[v1.E_METAL, v1.ULTRA_BALL, v1.JUDGE, v1.ENERGY_RECYCLER], active=mon(v1.KANGASKHAN),
+                bench=[mon(v1.BELDUM)])
+    options = [{"type": v1.T_ATTACH, "index": 0, "inPlayArea": 5, "inPlayIndex": 0}, play(1), END]
+    choice, reason = chosen(obs(me, opp_player(), options))
+    assert choice == [1], reason
+
+
+# ---- v2.1: positions from v2's losses (thin bench)
+
+def test_first_turn_trainer_search_fills_an_empty_bench_first():
+    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True)])
+    deck = [card(v1.RARE_CANDY), card(v1.TROLLEY)]
+    o = obs(me, opp_player(), deck_opts(2), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck, turn=2)
+    assert chosen(o)[0] == [1]
+
+
+def test_lillie_draws_with_only_one_combo_piece():
+    me = player(hand=[v1.LILLIE, v1.RARE_CANDY], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
+    assert chosen(obs(me, opp_player(), [play(0), END]))[0] == [0]
+
+
+def test_promote_latias_over_the_second_beldum():
+    me = player(bench=[mon(v1.LATIAS), mon(v1.BELDUM)])
+    options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(2)]
+    assert chosen(obs(me, opp_player(), options, context=v1.X_TO_ACTIVE))[0] == [0]

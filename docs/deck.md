@@ -10,8 +10,9 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5, branch
-`claude/admiring-hawking-q1hfck`). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
+**The Metal toolbox below** (`decks/metal_toolbox.csv`), since v1 (commit 13ee3f5). v2's rules
+(going first) win 98.3% ± 0.8% vs `first` and 84.4% ± 2.2% vs v1 with the same deck
+([results](../evals/2026-12-14_v2-first-run.md)). v1 with it: 95.8% ± 1.8% vs `first` (local runner),
 97.0% ± 1.5% in Kaggle's environment ([results](../evals/2026-12-14_v1-first-run.md)).
 Rules and deck changed together, so how much each one adds is not measured yet.
 
@@ -139,7 +140,7 @@ Two claims in the plan above don't match the card list; v1 follows the card list
 | 1 | Are the cards in the competition card list, and does the engine run them? | **Yes, all 60** (see the card-list check above). Was: check before anything else: `tools/deck_check.py` on Railway maps each card to its ID, lists missing ones with similar names, and plays the deck vs `first` through the engine. If DRI / MEG / POR are missing, the shell can't be ported 1:1; switch to an engine-supported Metal/Psychic acceleration line rather than playing cards without their effects | Done |
 | 2 | Lillie's Clefairy ex and Jellicent ex | **Cut Jellicent ex** (a second evolution line clogs the bench and the rules). **Add 1 Lillie's Clefairy ex for Mega Mawile ex** if the card list has it; otherwise keep Mawile or play a 2nd Genesect ex | Done: Clefairy is in the card list |
 | 3 | Rare Candy count | Keep 4 (already 4) | — |
-| 4 | Go first or second? | **Go second** when choosing: Petrel on our first turn, first attachment, and Metagross ex via Rare Candy on our second turn either way. Going first, turn 1 is Items only: Precious Trolley, Buddy-Buddy Poffin (Beldum), Ultra Ball (Latias ex if the Active has a retreat cost, else Beldum), Poké Pad (Beldum), then attach to Kangaskhan if Active, else a benched Beldum | Measure it: v1 choosing first vs second, head to head. With the sample deck and random play, going first won more (26% vs 19%) |
+| 4 | Go first or second? | **Go first** since v2 (measured: v2 going first beat v2 going second 57.2% ± 3.1% over 1000 matches, run `20261214-054307_744ca2d0-2c73-4c`). Was **go second** when choosing: Petrel on our first turn, first attachment, and Metagross ex via Rare Candy on our second turn either way. Going first, turn 1 is Items only: Precious Trolley, Buddy-Buddy Poffin (Beldum), Ultra Ball (Latias ex if the Active has a retreat cost, else Beldum), Poké Pad (Beldum), then attach to Kangaskhan if Active, else a benched Beldum | Measure it: v1 choosing first vs second, head to head. With the sample deck and random play, going first won more (26% vs 19%) |
 | 5 | The agent has to play it | v1 play rules below, built together with the deck | Saved-position tests, Railway runs |
 
 ### Play rules (v1 spec, owner, 2026-12-14)
@@ -225,3 +226,4 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
   Pokémon; Skyliner is a passive free retreat for Basics.
 - 2026-12-14: `agent/deck.csv` is now the Metal toolbox (v1); the sample deck moves to
   `agents/v0/`. Stage 3 (Kaggle's environment) passed: 485–15 vs `first`, 0 errors.
+- 2026-12-14: Decision 4 reversed: the agent goes first (v2 A/B, see `evals/2026-12-14_v2-first-run.md`).

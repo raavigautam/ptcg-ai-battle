@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v1: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v2: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -20,6 +20,11 @@ one is played, until only END (or an attack) is left. Setup and search choices r
 by what the board is missing. The game plan: bench Beldum, Latias ex and Mega Kangaskhan
 ex early; Rare Candy into Steven's Metagross ex; X-Boot energy onto the attacker; pivot
 for free with Latias ex (Basics have no retreat cost); attack every turn.
+v2 (evals/error_analysis/2026-12-14_v1-vs-first.md): the first turn sets up the
+second-turn Metagross ex (search Rare Candy and Metagross ex as soon as a Beldum is in
+play or in hand, keep them), energy is attached last and to the next attacker, X-Boot
+spreads instead of stacking, Latias ex stays on the bench, and the ready attacker gets
+into the Active spot.
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -31,6 +36,10 @@ KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 
 # Why the last move was chosen. The local match runner writes it into replays.
 LAST_REASON = ""
+
+# Answer to "go first?". v2 goes first: v2 going first beat v2 going second 57.2% ± 3.1%
+# over 1000 matches (run 20261214-054307_744ca2d0-2c73-4c).
+GO_FIRST = True
 
 _deck_cache = None
 
@@ -180,6 +189,10 @@ class Board:
     def beldum_lines(self) -> int:
         return self.count(BELDUM) + self.count(METANG) + self.count(METAGROSS)
 
+    def combo_live(self) -> bool:
+        """A Beldum or Metang is in play or in hand: Rare Candy + Metagross ex can follow."""
+        return self.has(BELDUM) or self.has(METANG) or BELDUM in self.hand
+
     def card_at(self, area: int, index: int, player: int | None = None) -> dict | None:
         """The card an option points at."""
         pl = self.cur["players"][self.me if player is None else player]
@@ -299,8 +312,8 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
 
 def active_value(card_id: int) -> int:
     """Preference for our first Active: a tank or a free pivot, never Beldum if avoidable."""
-    return {KANGASKHAN: 100, LATIAS: 90, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60,
-            CLEFAIRY: 50, BELDUM: 10}.get(card_id, 30)
+    return {KANGASKHAN: 100, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60,
+            CLEFAIRY: 50, LATIAS: 40, BELDUM: 10}.get(card_id, 30)
 
 
 def need_value(card_id: int, board: Board) -> int:
@@ -308,19 +321,28 @@ def need_value(card_id: int, board: Board) -> int:
     hand = board.hand
     beldum_in_play = any(p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play)
     metang_in_play = board.has(METANG)
+    combo = board.combo_live()
     if card_id == METAGROSS:
         if METAGROSS in hand:
-            return 30
-        return 100 if (beldum_in_play and RARE_CANDY in hand) or metang_in_play else 85
+            return 30 if hand.count(METAGROSS) >= 1 and board.beldum_lines() <= 1 else 45
+        if (beldum_in_play and RARE_CANDY in hand) or metang_in_play:
+            return 100
+        return 99 if combo else 85
     if card_id == RARE_CANDY:
         if RARE_CANDY in hand:
             return 20
-        return 98 if beldum_in_play and METAGROSS in hand else 70
+        if beldum_in_play and METAGROSS in hand:
+            return 98
+        return 97 if combo else 70
     if card_id == TROLLEY:
-        return 97 if board.bench_room >= 3 and board.my_turn_no <= 2 else 30
+        if board.bench_room >= 4 and board.my_turn_no <= 2:
+            return 98  # an empty bench first: Rare Candy can't be played before next turn anyway
+        return 92 if board.bench_room >= 3 and board.my_turn_no <= 2 else 30
     if card_id == METANG:
         return 75 if board.has(BELDUM) and not metang_in_play and RARE_CANDY not in hand else 25
     if card_id == BELDUM:
+        if board.beldum_lines() + hand.count(BELDUM) == 0:
+            return 101  # nothing to evolve yet: the line starts here
         return 88 if board.beldum_lines() + hand.count(BELDUM) < 2 else 35
     if card_id == LATIAS:
         return 86 if not board.has(LATIAS) and LATIAS not in hand else 10
@@ -361,9 +383,19 @@ def need_value(card_id: int, board: Board) -> int:
 
 def keep_value(card_id: int, board: Board) -> int:
     """How much we want to keep this card in hand (lowest gets discarded)."""
+    hand = board.hand
     if card_id in (E_METAL, E_PSYCHIC):
-        return 40 if board.hand.count(card_id) <= 1 else 15
-    return need_value(card_id, board) + (30 if card_id in (METAGROSS, RARE_CANDY) else 0)
+        return 40 if hand.count(card_id) <= 1 else 15
+    if card_id in (METAGROSS, RARE_CANDY):
+        first_copy = hand.count(card_id) <= 1
+        return (110 if board.combo_live() else 70) if first_copy else 50
+    if card_id == LATIAS:
+        return 95 if not board.has(LATIAS) and hand.count(LATIAS) <= 1 else 30
+    if card_id == BELDUM:
+        return 90 if board.beldum_lines() < 2 else 40
+    if card_id == KANGASKHAN:
+        return 60 if not board.has(KANGASKHAN) else 20
+    return need_value(card_id, board)
 
 
 # ---------------------------------------------------------------- main phase
@@ -450,6 +482,9 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
             return 79, "Petrel for a key Trainer"
         return (60 if len(others) >= 4 else 50), "Petrel"
     if cid == LILLIE:
+        holding = all(c in others for c in (RARE_CANDY, METAGROSS))
+        if holding and board.combo_live():
+            return 0, "Lillie later: would shuffle away Rare Candy / Metagross ex"
         if len(others) <= 3:
             return 78, "Lillie: small hand"
         return (58 if board.my_prizes == 6 else 45), "Lillie"
@@ -481,19 +516,23 @@ def score_attach(o: dict, board: Board) -> tuple[int, str]:
     target = board.card_at(o.get("inPlayArea"), o.get("inPlayIndex", 0))
     if target is None:
         return 30, "attach"
+    # Scores sit just above the attack (50) and below draws, searches and evolution, so
+    # the attachment is made last, once the board for this turn is known.
     prim = primary_attacker(board)
     tid = target["id"]
-    if tid == SKARMORY and len(energies(target)) >= 3:
-        return 20, "attach (Skarmory full)"
+    if ready(target):
+        return 3, "attach (already ready)"
+    if target is board.active and needs_type(target, etype) and missing_cost(target) == 1:
+        return 58, "attach to Active: attacks now"
     if prim is not None and target is prim and needs_type(target, etype):
-        return 75, "attach to main attacker"
-    if target is board.active and needs_type(target, etype):
-        return 72, "attach to Active"
+        return 57, "attach to main attacker"
+    if target is board.active and needs_type(target, etype) and tid != KANGASKHAN:
+        return 55, "attach to Active"
     if needs_type(target, etype):
-        return 65 + ATTACKER_RANK.get(tid, 0) // 20, "attach to attacker"
-    if tid == BELDUM and METAGROSS in hand:
-        return 62, "attach to Beldum (Metagross soon)"
-    return 40 + ATTACKER_RANK.get(tid, 0) // 10, "attach"
+        return 53 + ATTACKER_RANK.get(tid, 0) // 50, "attach to attacker"
+    if tid == BELDUM and board.combo_live():
+        return 52, "attach to Beldum (Metagross soon)"
+    return 20 + ATTACKER_RANK.get(tid, 0) // 10, "attach"
 
 
 def score_ability(o: dict, board: Board) -> tuple[int, str]:
@@ -584,8 +623,9 @@ def choose_other(board: Board) -> tuple[list[int], str]:
     sel = board.sel
     ctx, opts = sel.get("context"), sel["option"]
     if ctx == X_GO_FIRST:
-        no = [i for i, o in enumerate(opts) if o.get("type") == T_NO]
-        return (no[:1] or [0]), "go second"
+        want = T_YES if GO_FIRST else T_NO
+        pick_ = [i for i, o in enumerate(opts) if o.get("type") == want]
+        return (pick_[:1] or [0]), "go first" if GO_FIRST else "go second"
     if ctx == X_COUNT:
         best = max(range(len(opts)), key=lambda i: opts[i].get("number", 0))
         return [best], "take the most"
@@ -625,12 +665,25 @@ def choose_other(board: Board) -> tuple[list[int], str]:
         return pick([target_value(c, board, o) for c, o in zip(cards, opts, strict=False)], sel), "target"
     if ctx == X_ATTACH_TARGET:
         prim = primary_attacker(board)
-        vals = [(100 if prim is not None and c is not None and c.get("serial") == prim.get("serial") else 0)
-                + (ATTACKER_RANK.get(c["id"], 0) if c else 0) - (40 if c and missing_cost(c) == 0 else 0)
-                for c in cards]
+        vals = []
+        for c in cards:
+            if c is None:
+                vals.append(0)
+                continue
+            v = ATTACKER_RANK.get(c["id"], 0)
+            if missing_cost(c) == 0:
+                v -= 300  # already ready: stacking more is waste
+            else:
+                if prim is not None and c.get("serial") == prim.get("serial"):
+                    v += 100
+                if board.active is not None and c.get("serial") == board.active.get("serial"):
+                    v += 120  # the Active can use it now
+            vals.append(v)
         return pick(vals, sel), "X-Boot target"
     if ctx == X_PICK_FROM_DECK:
-        vals = [2 if c == E_METAL else 1 for c in ids]
+        prim = primary_attacker(board)
+        want_p = prim is not None and needs_type(prim, P) and not needs_type(prim, M)
+        vals = [(2 if c == E_PSYCHIC else 1) if want_p else (2 if c == E_METAL else 1) for c in ids]
         return pick(vals, sel), "energy from deck"
     if ctx == X_PAY_ENERGY:
         return pick([1] * len(opts), sel, take_all_positive=False), "pay energy"
@@ -653,8 +706,9 @@ def promote_value(card: dict | None, board: Board) -> float:
         return 0
     cid = card["id"]
     v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
-    v += {KANGASKHAN: 60, LATIAS: 50, METAGROSS: 45, SKARMORY: 40, GENESECT: 35, FEZANDIPITI: 20,
-          CLEFAIRY: 10, METANG: 5, BELDUM: 0}.get(cid, 10)
+    latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
+    v += {KANGASKHAN: 60, METAGROSS: 55, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
+          CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
     return v + card.get("hp", 0) / 100
 
 
