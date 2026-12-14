@@ -117,7 +117,7 @@ it runs on Railway or a machine that has them.
 | 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
 | 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
 | 4. Ladder before submitting | Railway | **Not built yet** |
-| 5. Kaggle leaderboard | Kaggle | `scripts/submit.sh`, needs the Kaggle token: **open** how to submit from the cloud |
+| 5. Kaggle leaderboard | Kaggle | From Railway: `RUN_CMD` = `./scripts/submit.sh '<message>' && kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground \| head -6`, on the merged `main` commit, only with the owner's go-ahead. Record it in `evals/submissions.md` |
 
 ## 6. Agent playbook
 
@@ -217,7 +217,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Open |
+| Submitting from the cloud | Done 2026-12-14 from Railway (sub-v1, ref 59849224). Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -228,6 +228,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: First Kaggle submission, from Railway (run `20261214-060448_728c5bdc-e554-43`,
+  ref 59849224, `main` commit `571991b`, agent v2). Logged in `evals/submissions.md`. The
+  cloud session can't push git tags (proxy and API refuse), so `sub-vN` tags are the
+  owner's to add.
 
 - 2026-12-14: `tools/check_docs.py` added: CI fails a PR whose change skips its doc
   (deck -> docs/deck.md, runs/infra -> this file, agent -> evals/), and a Claude Code
