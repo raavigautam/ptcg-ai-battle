@@ -11,11 +11,16 @@ tools/analyze_losses.py.
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import boto3
+from botocore.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
+# Short timeouts and parallel transfers: the bucket can be in another region than the caller.
+CONFIG = Config(connect_timeout=10, read_timeout=60, retries={"max_attempts": 3, "mode": "standard"},
+                max_pool_connections=16)
 
 
 def client():
@@ -25,6 +30,7 @@ def client():
         aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
         region_name=os.environ.get("S3_REGION") or "auto",
+        config=CONFIG,
     )
 
 
@@ -47,12 +53,16 @@ def list_runs(s3, bucket):
 
 def get_run(s3, bucket, run_id, dest_root=ROOT / "runs"):
     prefix = f"runs/{run_id}/"
-    n = 0
-    for key in keys(s3, bucket, prefix):
+    todo = list(keys(s3, bucket, prefix))
+
+    def get(key: str) -> None:
         dest = dest_root / run_id / key[len(prefix):]
         dest.parent.mkdir(parents=True, exist_ok=True)
         s3.download_file(bucket, key, str(dest))
-        n += 1
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(get, todo))  # re-raises the first failure
+    n = len(todo)
     print(f"Downloaded {n} files to {(dest_root / run_id).relative_to(ROOT)}/")
 
 
