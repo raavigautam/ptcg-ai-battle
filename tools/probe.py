@@ -44,6 +44,7 @@ def main():
     files = files[: args.max_files]
     print(f"== probe: {len(files)} replay files")
     by_ctx, by_opt, by_log, main_example = {}, {}, {}, None
+    attacks: dict[int, set] = {}
     first_obs = None
     for f in files:
         with gzip.open(f, "rt") as fh:
@@ -59,19 +60,28 @@ def main():
                     by_opt.setdefault(o.get("type"), o)
                 for lg in obs.get("logs") or []:
                     by_log.setdefault(lg.get("type"), lg)
+                    if lg.get("attackId") is not None:
+                        attacks.setdefault(lg["attackId"], set()).add(lg.get("cardId"))
                 if (sel.get("context") == 0 and main_example is None and obs["current"]["turn"] >= 5
                         and any(p["bench"] for p in obs["current"]["players"])):
                     main_example = obs
     if first_obs is None:
         print("no decisions found")
         return
-    print("== structure of obs")
-    print(json.dumps(keys(first_obs, limit=5), ensure_ascii=False, indent=1)[:6000])
+    print("== structure of obs (one line per field)")
+    for k, v in first_obs.items():
+        if k != "current":
+            print(f"obs.{k}: {short(keys(v, limit=1), 600)}")
+    for k, v in first_obs["current"].items():
+        if k != "players":
+            print(f"current.{k}: {short(v, 300)}")
     if main_example:
-        print("== a main-phase observation (current), turn", main_example["current"]["turn"])
-        print(short(main_example["current"], 6000))
-        print("== its select")
-        print(short(main_example["select"], 3000))
+        cur = main_example["current"]
+        print("== a main-phase observation, turn", cur["turn"], "yourIndex", cur["yourIndex"])
+        for i, pl in enumerate(cur["players"]):
+            for k, v in pl.items():
+                print(f"players[{i}].{k}: {short(v, 700)}")
+        print("== its select: " + short(main_example["select"], 900))
     print("== one select per (type, context)")
     for (t, c), ex in sorted(by_ctx.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
         sel = dict(ex["select"])
@@ -84,6 +94,9 @@ def main():
     print("== one log per log type")
     for t, lg in sorted(by_log.items(), key=lambda kv: str(kv[0])):
         print(f"{t}: {short(lg, 400)}")
+    print("== attack id -> card ids (from attack logs)")
+    for aid, cids in sorted(attacks.items()):
+        print(f"attack {aid}: cards {sorted(c for c in cids if c is not None)}")
     if args.deck:
         ids = sorted({int(x) for x in Path(args.deck).read_text().split()})
         path = ROOT / "data" / "EN_Card_Data_R2_full.csv"
