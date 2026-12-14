@@ -177,6 +177,14 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · A stale `origin/main` made the doc check blame merged work.** A cloud
+  session's clone held an old `origin/main`, so the Stop hook counted every commit merged
+  since (including `agents/v2`, `agents/v3`) as this session's change and asked for v2/v3
+  strategy docs, with no file changed. `git fetch origin main` cleared it. Now:
+  `tools/check_docs.py --hook` fetches the base branch first (15 s limit, skipped offline).
+  Also: the Railway connector's own per-tool setting on claude.ai prompts even when
+  `.claude/settings.json` allows the tool; set the tool to "Always allow" there.
+
 - **2026-12-14 · The free Gemini tier allows 250k input tokens per minute per model.** Two
   ~200k-token Flash reviews started seconds apart: the first got 503 (model overloaded),
   the second 429 (quota). Now: `ask_gemini` retries 429/500/503 after 65 s, then 130 s;
