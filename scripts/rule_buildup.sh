@@ -4,13 +4,15 @@
 # with all on. A rule is worth keeping only if switching it on alone doesn't lose to v2.
 #   N=2000 ./scripts/rule_buildup.sh            (on Railway: --workers 0 uses all CPUs)
 #   RULES="judge stretcher" ./scripts/rule_buildup.sh
+#   AGENT=/tmp/v3deck ./scripts/rule_buildup.sh  (a folder with main.py + deck.csv, e.g. another deck)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ALL="kanga_pivot kanga_promote retreat_ko beldum lock fez_ko unique ultra keep judge gross_promote spread_bench stretcher xboot_lock"
 RULES="${RULES:-$ALL}"
 N="${N:-2000}"
 OPP="${OPP:-agents/v2}"
-play() { python tools/run_matches.py agent "$OPP" -n "$N" --workers 0 --replays none; }
+AGENT="${AGENT:-agent}"
+play() { python tools/run_matches.py "$AGENT" "$OPP" -n "$N" --workers 0 --replays none; }
 
 all_off=$(echo $ALL | tr ' ' ,)
 echo "== ON: none (AGENT_OFF=$all_off)"

@@ -144,7 +144,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
    - stage 3 (Kaggle's environment):
      `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200 && python tools/kaggle_env_match.py random -n 200`
    - rule build-up A/B (every `AGENT_OFF` rule alone vs `agents/v2`, about 40 s per 2000
-     matches on 8 CPUs): `./scripts/rule_buildup.sh` (`N`, `RULES`, `OPP` override)
+     matches on 8 CPUs): `./scripts/rule_buildup.sh` (`N`, `RULES`, `OPP`, `AGENT` override; `AGENT` = a folder with `main.py` + `deck.csv`, to test another deck)
    - analysis in the same run:
      `python tools/run_matches.py agent first -n 2000 --workers 0 && python tools/analyze_losses.py replays/*`
 3. Start the run with the connector's `redeploy`, passing `commitSha` (the full 40-character
