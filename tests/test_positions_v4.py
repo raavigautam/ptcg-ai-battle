@@ -187,3 +187,16 @@ def test_x_boot_powers_the_active_before_excadrill():
     choice, reason = chosen(o)
     assert choice == [0], reason
 
+
+
+def test_no_drilbur_before_metagross_ex_is_in_play():
+    # drill_late: two Beldum lines but no Metagross ex yet; keep the bench slot (end the turn).
+    me = player(hand=[v1.DRILBUR], active=mon(v1.GENESECT), bench=[mon(v1.BELDUM), mon(v1.BELDUM)])
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [{"type": v1.T_PLAY, "index": 0}, END]))
+    assert choice == [1], reason
+
+
+def test_drilbur_once_metagross_ex_is_in_play():
+    me = player(hand=[v1.DRILBUR], active=mon(v1.METAGROSS), bench=[mon(v1.BELDUM), mon(v1.METANG)])
+    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [{"type": v1.T_PLAY, "index": 0}, END]))
+    assert choice == [0], reason
