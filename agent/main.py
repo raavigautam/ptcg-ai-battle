@@ -860,6 +860,11 @@ def promote_value(card: dict | None, board: Board) -> float:
     gross = 55 if ready(card) or "gross_promote" in OFF else 8  # 3 retreat: stuck if it can't attack
     v += {KANGASKHAN: kanga, METAGROSS: gross, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
           CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
+    # A 3-prize Pokémon that can't attack goes Active last: knocked out there, it hands the
+    # opponent half the game (sub-v1 Kangaskhan, sub-v2 Skarmory: 15 ladder losses vs 0 wins,
+    # evals/error_analysis/2026-12-14_ladder-losses-hand-read.md).
+    if "mega_promote" not in OFF and not ready(card) and POKEMON.get(cid, (0,) * 7)[6] >= 3:
+        v = -50
     return v + card.get("hp", 0) / 100
 
 

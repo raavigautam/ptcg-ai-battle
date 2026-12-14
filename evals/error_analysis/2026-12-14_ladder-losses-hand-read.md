@@ -106,10 +106,20 @@ The cost comes when we choose it later, at promotion.
    - an attack-or-pivot check for an Active that ends turns idle;
    - Ultra Ball discards (count them in wins first).
 
+## Fix 1 implemented: `mega_promote` (A/B pending)
+
+`promote_value` now gives any 3-prize Pokémon (the last field of `POKEMON`) that can't
+attack a value of -50, below every other bench Pokémon, so it goes Active only when it is
+alone. `AGENT_OFF=mega_promote` restores the old values for A/B; the switch is in
+`scripts/rule_buildup.sh`. The two Skarmory tests now pass. New tests cover the same class
+for Kangaskhan (`ep130544527_g1` T4), that a powered Skarmory is still promoted, and that the
+switch restores the old choice. Stage 2 (`RULES=mega_promote ./scripts/rule_buildup.sh` vs
+v2) and the stage 4 ladder still have to run.
+
 ## Saved-position tests
 
-`tests/test_positions_ladder.py`. Each test is `xfail(strict=True)` until its fix lands,
-so the fix commit must remove the marker. All four fail today for the reason named.
+`tests/test_positions_ladder.py`. Each test was `xfail(strict=True)` until its fix landed,
+so the fix commit removes the marker. The two Meowth ex tests are still xfail.
 
 | Test | Game | Correct move |
 |---|---|---|

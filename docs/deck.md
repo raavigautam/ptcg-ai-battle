@@ -245,6 +245,12 @@ with a full hand, Night Stretcher priorities, X-Boot energies on one target) are
 with their switches and results in [`evals/2026-12-14_v3-run.md`](../evals/2026-12-14_v3-run.md).
 They join the play rules above only once they pass the build-up A/B against v2.
 
+**Promotion rule `mega_promote` (under test).** A 3-prize Pokémon (Mega Skarmory ex, Mega
+Kangaskhan ex) that can't attack yet is promoted only when nothing else is on the bench; a
+powered one still goes in. From the hand-read ladder losses
+([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md)): sub-v2 lost an
+unready Skarmory ex for 3 prizes after promoting it in 15 losses and 0 wins.
+
 ## Opponent pool (`decks/pool/`)
 
 Decks our agent is tested against in the ladder (stage 4), listed in `decks/pool/pool.json`
