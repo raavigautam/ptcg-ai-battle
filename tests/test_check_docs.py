@@ -55,3 +55,27 @@ def test_freezing_a_version_needs_its_strategy_doc(tmp_path):
 
 def test_real_repo_has_a_strategy_doc_for_the_version_in_progress():
     assert not cd.missing_strategy(["agent/main.py"])
+
+
+def test_hook_refreshes_a_stale_base(tmp_path, monkeypatch):
+    """A stale origin/main made merged work look new; the hook fetches it first."""
+    import subprocess
+
+    def git(*args, cwd):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    remote, clone = tmp_path / "remote", tmp_path / "clone"
+    git("init", "-q", "-b", "main", str(remote), cwd=tmp_path)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a", cwd=remote)
+    git("clone", "-q", str(remote), str(clone), cwd=tmp_path)
+    (remote / "merged.txt").write_text("x")
+    git("add", "merged.txt", cwd=remote)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b", cwd=remote)
+    git("pull", "-q", "origin", "main", cwd=clone)  # HEAD has b; origin/main ref refreshed too
+    git("update-ref", "refs/remotes/origin/main", "HEAD~1", cwd=clone)  # make the copy stale
+
+    monkeypatch.chdir(clone)
+    assert cd.changes_since("origin/main", include_worktree=False)[0] == ["merged.txt"]
+    cd.refresh_base("origin/main")
+    assert cd.changes_since("origin/main", include_worktree=False)[0] == []
+    cd.refresh_base("main")  # no remote part: does nothing, no error

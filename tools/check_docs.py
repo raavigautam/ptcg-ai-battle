@@ -21,8 +21,8 @@ Usage:
   python tools/check_docs.py --base origin/main     # CI: the branch's commits vs main
   python tools/check_docs.py --hook                 # Claude Code Stop hook (reads JSON on stdin)
 
-The hook compares committed and uncommitted changes against origin/main and, once per
-stop, asks Claude to update the missing docs before finishing.
+The hook first fetches origin/main (a stale local copy would count merged work as
+new), compares committed and uncommitted changes against it and, once per stop, asks Claude to update the missing docs before finishing.
 """
 
 import argparse
@@ -81,6 +81,23 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
+def refresh_base(base: str, timeout: float = 15) -> None:
+    """Fetch the base branch so a stale local copy doesn't count merged work as new.
+
+    A cloud session's clone can hold an old origin/main; then every commit merged since
+    shows up as this session's change (lessons-learned, 2026-12-14). Offline or slow:
+    keep the copy we have.
+    """
+    remote, _, branch = base.partition("/")
+    if not branch:
+        return
+    try:
+        subprocess.run(["git", "fetch", "-q", remote, branch], capture_output=True,
+                       timeout=timeout, check=False)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        pass
+
+
 def changes_since(base: str, include_worktree: bool) -> tuple[list[str], list[str]]:
     merge_base = git("merge-base", base, "HEAD").strip()
     files = set(git("diff", "--name-only", f"{merge_base}...HEAD").split())
@@ -104,6 +121,7 @@ def main() -> int:
             event = {}
         if event.get("stop_hook_active"):
             return 0  # already asked once this stop; never loop
+        refresh_base(args.base)
         try:
             changed, messages = changes_since(args.base, include_worktree=True)
             problems = missing_strategy(changed) + missing_docs(changed, messages)
