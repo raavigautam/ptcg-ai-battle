@@ -4,9 +4,27 @@ Working rules for this repo: a Kaggle agent that builds a 60-card deck and plays
 Pokémon TCG on the competition's cabt engine. See README.md for setup and layout.
 
 **Method:** this project follows the `llm-product-builder` skill. Run
-`/llm-product-builder:llm-product-builder` before starting a new feature, agent version
-or deck change. The sections below are its rules adapted to this game: spec first, log
-every game, error analysis before new metrics, code-based evals, no regressions shipped.
+`/llm-product-builder:llm-product-builder` before starting a new feature, agent version,
+deck change or eval-infrastructure change. The sections below are its rules adapted to
+this game: spec first, log every game, error analysis before new metrics, code-based
+evals, no regressions shipped.
+
+## Docs every session follows
+
+These are the project's source of truth. Every session reads and follows them, and keeps
+them current in the same commit as the change they describe. The session-start hook
+(`.claude/hooks/session_start.py`) repeats this list and shows the architecture doc's
+last-updated line and open items.
+
+| Doc | Covers | When |
+|---|---|---|
+| This file | Working rules, spec, eval stages, submissions | Always |
+| `docs/architecture.md` (imported below) | What runs where: cloud session, GitHub, Railway eval runs, data and secrets, the agent playbook for runs | Always; update with any change to runs, Railway, data, secrets, eval stages or costs |
+| `docs/game-rules.md` | Game and match rules, checked against the engine source | Agent logic, deck, match runner |
+| `railway/README.md` | Railway setup and starting runs by hand | Railway work |
+| `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
+
+@docs/architecture.md
 
 ## Spec
 
@@ -21,19 +39,15 @@ every game, error analysis before new metrics, code-based evals, no regressions 
 - **Who decides what's good:** the repo owner, with the Kaggle leaderboard as the final
   judge. When intended behavior is unclear, ask; don't guess.
 
-Game and match rules, checked against the engine source: `docs/game-rules.md`.
-How code is built, run and evaluated (cloud session, GitHub, Railway eval runs, where data
-and secrets live, the agent playbook for starting runs): `docs/architecture.md`. Read it
-before starting or changing eval runs, and update it in the same commit as any change to
-those things.
 Error analyses go in `evals/error_analysis/`, one file per analysis.
 
 ## Licensing
 
 The engine, card data and sample code in `data/` are licensed for competition use only.
 Never commit them, copy them into `agent/` beyond what a submission needs, or paste them
-into issues or PRs. `data/`, `dist/`, `logs/`, `replays/` and `kaggle.json` stay
-git-ignored.
+into issues or PRs. `data/`, `dist/`, `logs/`, `replays/`, `runs/` and `kaggle.json` stay
+git-ignored. Outside a laptop, the data lives only on the private Railway volume
+(see `docs/architecture.md`).
 
 ## Start simple
 
