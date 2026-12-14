@@ -11,7 +11,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
 | v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |
 | v3 | `agent/`, frozen in `agents/v3` | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`); v3 deck | **Submitted as sub-v2** (owner's decision): 47.7% vs v2 with the v3 deck, 97.0% vs `first` in Kaggle's env, 0 errors |
-| v3 + `mega_promote` / `mega_pivot` | `agent/` | Unready 3-prize Pokémon promoted last / retreated for free ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Keep pivot, drop promote (owner's decision) |
+| v3 + `mega_pivot` | `agent/` | An unready 3-prize Active retreats for free (`mega_promote` tried and dropped) ([fix 1](error_analysis/2026-12-14_ladder-losses-hand-read.md#fix-1-implemented-mega_promote-ab-pending)) | Stage 2 (2 runs): `mega_promote` loses (−2.6 alone, −3.7 with all rules); `mega_pivot` (free retreat of an unready 3-prize Active) neutral: 47.1% alone vs 47.9% none, 47.6% with v3 vs v3 47.7%. Owner kept pivot, dropped promote |
 
 ## Decks
 

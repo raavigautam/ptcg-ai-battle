@@ -245,13 +245,11 @@ with a full hand, Night Stretcher priorities, X-Boot energies on one target) are
 with their switches and results in [`evals/2026-12-14_v3-run.md`](../evals/2026-12-14_v3-run.md).
 They join the play rules above only once they pass the build-up A/B against v2.
 
-**Promotion rule `mega_promote` (under test).** A 3-prize Pokémon (Mega Skarmory ex, Mega
-Kangaskhan ex) that can't attack yet is promoted only when nothing else is on the bench; a
-powered one still goes in. From the hand-read ladder losses
-([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md)): sub-v2 lost an
-unready Skarmory ex for 3 prizes after promoting it in 15 losses and 0 wins.
+**Promotion rule `mega_promote`: tried and dropped.** Promoting an unready 3-prize Pokémon
+last lost to v2 in every A/B (about −3 points); the owner kept `mega_pivot` instead
+([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md)).
 
-**Retreat rule `mega_pivot` (under test).** On our turn, a 3-prize Pokémon in the Active spot
+**Retreat rule `mega_pivot` (kept, owner 2026-12-14; passed stage 2).** On our turn, a 3-prize Pokémon in the Active spot
 that can't attack this turn (more than one energy short, or one short with no energy in
 hand) retreats when retreat is free (its own cost or Latias ex's Skyliner), into a ready
 attacker or a shield (any non-Beldum Pokémon worth fewer than 3 prizes). In sub-v2's ladder

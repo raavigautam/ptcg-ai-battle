@@ -24,23 +24,6 @@ def to_active(n):
     return [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(n)]
 
 
-def test_promote_metagross_not_an_unready_skarmory():
-    # ep130554964_g0 T6 (sub-v2): Skarmory ex (0 energy) was promoted over Metagross ex (M+P),
-    # then knocked out for 3 prizes. Neither can attack; Metagross ex is one attach from it.
-    me = player(bench=[mon(v1.METAGROSS, energies=[M_EN, P_EN]), mon(v1.SKARMORY)])
-    them = opp(mon(HYDRAPPLE, hp=300, player=1))
-    choice, reason = chosen(obs(me, them, to_active(2), context=v1.X_TO_ACTIVE))
-    assert choice == [0], reason
-
-
-def test_promote_beldum_not_an_unready_skarmory():
-    # ep130558359_g0 T3 (sub-v2): Skarmory ex (0 energy) promoted over two Beldum, KO'd for 3.
-    me = player(bench=[mon(v1.SKARMORY), mon(v1.BELDUM), mon(v1.BELDUM)])
-    them = opp(mon(OGERPON, player=1))
-    choice, reason = chosen(obs(me, them, to_active(3), context=v1.X_TO_ACTIVE))
-    assert choice != [0], reason
-
-
 @pytest.mark.xfail(strict=True, reason="Meowth ex has no POKEMON entry; any offered attack is taken")
 def test_no_attack_that_leaves_us_with_no_pokemon():
     # ep130560830_g0 T5 (sub-v2): Meowth ex, our only Pokémon, attacked and the game ended
@@ -59,26 +42,11 @@ def test_meowth_ex_has_a_rules_entry():
     assert MEOWTH in v1.POKEMON
 
 
-def test_promote_metang_not_an_unready_kangaskhan():
-    # ep130544527_g1 T4 (sub-v1, same class): Kangaskhan ex (1 energy) promoted over Metang
-    # and two Beldum, knocked out for 3. The rule covers every 3-prize Pokémon in POKEMON.
-    me = player(bench=[mon(v1.METANG), mon(v1.BELDUM), mon(v1.KANGASKHAN, energies=[P_EN])])
-    choice, reason = chosen(obs(me, opp(mon(OGERPON, player=1)), to_active(3), context=v1.X_TO_ACTIVE))
-    assert choice == [0], reason
-
-
 def test_ready_skarmory_still_promoted():
     # The rule only demotes a 3-prize Pokémon that can't attack: a powered Skarmory ex goes in.
     me = player(bench=[mon(v1.METANG), mon(v1.SKARMORY, energies=[M_EN, M_EN, M_EN])])
     choice, reason = chosen(obs(me, opp(mon(OGERPON, player=1)), to_active(2), context=v1.X_TO_ACTIVE))
     assert choice == [1], reason
-
-
-def test_mega_promote_switch_off_restores_old_choice(monkeypatch):
-    monkeypatch.setattr(v1, "OFF", {"mega_promote"})
-    me = player(bench=[mon(v1.SKARMORY), mon(v1.BELDUM)])
-    choice, reason = chosen(obs(me, opp(mon(OGERPON, player=1)), to_active(2), context=v1.X_TO_ACTIVE))
-    assert choice == [0], reason
 
 
 def retreat():

@@ -188,6 +188,12 @@ All ± 2.2% (95%).
   It fails stage 2. The pivot also covers its case: Skarmory can be promoted as a
   260-HP wall, then retreated for free on our turn.
 
+**Decision (owner, 2026-12-14): keep `mega_pivot`, drop `mega_promote`.** The
+promotion code and its switch were removed, along with its four tests: the two Skarmory
+promotion positions, the Kangaskhan one, and the switch test. Promoting Skarmory is now
+allowed again, and the pivot retreats it on our turn. Next: the stage 3 Kaggle environment
+check and the stage 4 ladder for v3 + `mega_pivot` before any submission.
+
 ## Saved-position tests
 
 `tests/test_positions_ladder.py`. Each test was `xfail(strict=True)` until its fix landed,

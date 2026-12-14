@@ -14,8 +14,10 @@ Don't paste licensed card data here.
 - **2026-12-14 · A rule that fixed one Mega ex moved the bug to another.** v3 stopped
   promoting an unready Kangaskhan and lowered unready Metagross ex to 8, but left Skarmory ex
   at 45. With Kangaskhan out of the deck, sub-v2 promoted an unready Skarmory and lost it for
-  3 prizes in 15 losses and 0 wins. Now: a rule about one card is written for the whole class
-  (every 3-prize Pokémon), and a promotion test covers each Mega in the deck.
+  3 prizes in 15 losses and 0 wins. Fixing the promotion lost to v2; the real gap was that we
+  never used Latias ex's free retreat to pull it out on our turn (0 of 21 times). Now: a rule
+  about one card is written for the whole class (every 3-prize Pokémon: `mega_pivot`), and a
+  fix is checked against the step that actually costs the game, not only the first one.
   ([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md))
 - **2026-12-14 · A deck change shipped a card the rules don't know.** The v3 deck added
   Meowth ex (1071), but `agent/main.py` has no entry for it: it can't tell when Meowth ex
