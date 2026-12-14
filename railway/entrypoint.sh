@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Railway run: download competition data, set up the engine, run $RUN_CMD, exit.
+# Railway run: get competition data, set up the engine, run $RUN_CMD, upload results, exit.
+# On Railway, data/ is a persistent volume: the data is downloaded once and reused.
 #   RUN_CMD     e.g. "python tools/run_matches.py agent first -n 2000 --workers 0"
 #   KAGGLE_USERNAME, KAGGLE_KEY   Kaggle API credentials (or KAGGLE_API_TOKEN)
+#   REFRESH_DATA=1   wipe data/ and download again (after Kaggle updates the data)
 #   S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY   the Railway bucket;
 #               when set, logs/ and replays/ are uploaded to runs/<run id>/ at the end
 # Credentials are only checked for presence, never printed. No `set -x` here: it would echo them.
@@ -11,15 +13,21 @@ cd "$(dirname "$0")/.."
 [[ -n "${RUN_CMD:-}" ]] || { echo "RUN_CMD is not set: nothing to run."; exit 2; }
 
 SAMPLE="data/sample_submission/sample_submission/sample_submission"
-if [[ -f "$SAMPLE/cg/libcg.so" ]]; then
-  echo "Competition data already present, skipping download."
+STAMP="data/.downloaded_at"
+if [[ "${REFRESH_DATA:-}" == "1" ]]; then
+  echo "REFRESH_DATA=1: removing the stored competition data."
+  find data -mindepth 1 -maxdepth 1 ! -name lost+found ! -name .gitkeep -exec rm -rf {} +
+fi
+if [[ -f "$SAMPLE/cg/libcg.so" && -f "$STAMP" ]]; then
+  echo "Using stored competition data, downloaded $(cat "$STAMP")."
 else
   if [[ -z "${KAGGLE_API_TOKEN:-}" && ( -z "${KAGGLE_USERNAME:-}" || -z "${KAGGLE_KEY:-}" ) ]]; then
-    echo "Set KAGGLE_USERNAME and KAGGLE_KEY (or KAGGLE_API_TOKEN) to download competition data."
+    echo "Set KAGGLE_API_TOKEN (or KAGGLE_USERNAME and KAGGLE_KEY) to download competition data."
     exit 2
   fi
   ./scripts/download_data.sh >/dev/null
-  echo "Competition data downloaded."
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$STAMP"
+  echo "Competition data downloaded $(cat "$STAMP")."
 fi
 ./scripts/build_engine.sh
 

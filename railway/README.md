@@ -10,6 +10,7 @@ Railway project `ptcg-ai-battle`, environment `production`:
 |----------------|-----------------------------------------------------------------------|
 | `eval-runs`    | Service built from `railway/Dockerfile` (repo root as build context)  |
 | `eval-results` | Storage bucket (S3-compatible) holding each run's logs and replays    |
+| `kaggle-data`  | 1 GB volume mounted at `/app/data` on `eval-runs`: competition data, downloaded once |
 
 `eval-runs` settings:
 - Restart policy **Never**: when the run ends the container stops and billing stops.
@@ -22,14 +23,16 @@ Railway project `ptcg-ai-battle`, environment `production`:
 | Variable          | Value                                                         |
 |-------------------|---------------------------------------------------------------|
 | `RUN_CMD`         | The command to run, e.g. `python tools/run_matches.py agent first -n 2000 --workers 0` |
-| `KAGGLE_USERNAME`, `KAGGLE_KEY` | Kaggle API credentials. Set them in the Railway dashboard, sealed. Never in git or chat. |
+| `KAGGLE_API_TOKEN` | Kaggle API token (or `KAGGLE_USERNAME` + `KAGGLE_KEY`). Set in the Railway dashboard, sealed. Never in git or chat. |
+| `REFRESH_DATA`    | Set to `1` for one run after Kaggle updates the data, then delete it |
 | `S3_*`            | References to the `eval-results` bucket's own variables       |
 
 ## What a run does (`railway/entrypoint.sh`)
 
-1. Downloads the competition data from Kaggle with `KAGGLE_USERNAME`/`KAGGLE_KEY`
-   (`scripts/download_data.sh`). Credentials are checked for presence only, never printed.
-   The data lives only in the running container, never in the image or the bucket.
+1. Uses the competition data on the `kaggle-data` volume. The first time, or with
+   `REFRESH_DATA=1`, it downloads it from Kaggle (`scripts/download_data.sh`) and notes
+   the time in `data/.downloaded_at`. Credentials are checked for presence only, never
+   printed. The data is never in the image or the bucket.
 2. Sets up the engine (`scripts/build_engine.sh` copies the official Linux `libcg.so`).
 3. Runs `RUN_CMD`, saving its output to `logs/console.log`.
 4. Uploads `logs/` and `replays/` to `runs/<UTC time>_<deployment id>/` in the bucket.

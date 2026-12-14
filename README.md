@@ -96,9 +96,9 @@ Needs Docker Desktop running. The image is built on first use from `docker/Docke
 ## Heavy runs on Railway
 
 `railway/Dockerfile` (build context: repo root) builds a run image. At start,
-`railway/entrypoint.sh` downloads the competition data with `KAGGLE_USERNAME` and
-`KAGGLE_KEY` from the environment (never printed, never in the image), sets up the engine,
-runs the command in `RUN_CMD`, uploads logs and replays to a storage bucket and exits.
+`railway/entrypoint.sh` uses the competition data kept on a private Railway volume
+(downloaded once with `KAGGLE_API_TOKEN`, never printed, never in the image), sets up the
+engine, runs the command in `RUN_CMD`, uploads logs and replays to a storage bucket and exits.
 Setup, starting runs and fetching results: [railway/README.md](railway/README.md).
 
 ## Build and submit
