@@ -182,7 +182,7 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names `BUCKET`, `REGION` | Guessed; `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` are from the docs. First run confirms |
-| Code on GitHub | **Not pushed** (waiting for owner approval) |
+| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
 | First real run | Not done |
 | SPRT stopping rule, seeded engine, ladder | Not built |
 | Kaggle env check (stage 3) on Railway | Open |
