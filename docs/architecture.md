@@ -115,7 +115,7 @@ it runs on Railway or a machine that has them.
 |---|---|---|
 | 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
 | 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
-| 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.8 s per match. Gate before submitting, not for A/B |
+| 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
 | 4. Ladder before submitting | Railway | **Not built yet** |
 | 5. Kaggle leaderboard | Kaggle | `scripts/submit.sh`, needs the Kaggle token: **open** how to submit from the cloud |
 
@@ -228,6 +228,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: Stage 3 passed on Railway for v1 (run `20261214-045537_c053b0b3-63b0-4e`):
+  195–5 vs `first` (97.5% ± 2.2%; local runner 95.8% ± 1.8%), 200–0 vs `random`, 0 errors.
+  `kaggle_env_match.py` now records replays rebuilt from Kaggle's step log.
 
 - 2026-12-14: Stage 3 moved to Railway: the run image installs Kaggle's `cabt` environment
   (`kaggle-environments` 1.33.3, no extra dependencies) and `rsync` for

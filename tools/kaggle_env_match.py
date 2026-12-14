@@ -10,11 +10,16 @@ Usage (from the repo root):
 
 Opponent: "random", "first", or a path to another agent's main.py.
 Seats alternate between matches. Summary goes to logs/runs.jsonl with "env": "kaggle".
+--replays all|losses|none writes each game to replays/<run>/ in the local runner's format,
+rebuilt from Kaggle's own step log, so tools/analyze_losses.py and tools/replay_pages.py
+read it. Kaggle runs the agent in its own namespace, so the agent's reason for each move
+isn't available; "ms" is the time Kaggle charged to the agent's 600 s budget.
 --html N saves the first N matches as Kaggle's visual replay in replays/kaggle_env/.
 """
 
 import argparse
 import datetime as dt
+import gzip
 import json
 import shutil
 import sys
@@ -38,10 +43,73 @@ def unpack_submission() -> str:
     return str(AGENT_DIR / "main.py")
 
 
+def drop_blob(obs: dict) -> dict:
+    return {k: v for k, v in dict(obs).items() if k != "search_begin_input"}
+
+
+def games_from_env(env) -> list[dict]:
+    """Rebuild each game of a finished match from Kaggle's step log.
+
+    steps[i] holds the observation the acting player saw; that player's action is in
+    steps[i + 1]. The visualize data holds each game's final state (result >= 0).
+    """
+    steps = env.steps
+    vis = steps[0][0].get("visualize") or []
+    finals = [v for v in vis if v["current"]["result"] >= 0]
+    decks = [list(steps[1][0].action or []), list(steps[1][1].action or [])]
+    games: dict[int, list[dict]] = {}
+    for i in range(1, len(steps) - 1):
+        idx = next((j for j in range(2) if steps[i][j].status == "ACTIVE"), None)
+        if idx is None:
+            continue
+        obs = steps[i][idx].observation
+        if not obs.get("select") or not obs.get("current"):
+            continue
+        cur = obs["current"]
+        if cur.get("yourIndex") != idx:
+            continue  # a stale observation left over from the previous game
+        left = obs.get("remainingOverageTime")
+        after = steps[i + 1][idx].observation.get("remainingOverageTime")
+        ms = round((left - after) * 1000, 2) if left is not None and after is not None else None
+        games.setdefault(cur.get("round", 1), []).append(
+            {"event": "decision", "player": idx, "turn": cur.get("turn"), "choice": steps[i + 1][idx].action,
+             "reason": "", "ms": ms, "obs": drop_blob(obs)})
+    out = []
+    for g, rnd in enumerate(sorted(games)):
+        lines = [{"event": "start", "decks": decks, "reverse": g % 2 != 0}, *games[rnd]]
+        winner = None
+        if g < len(finals):
+            fin = finals[g]
+            # The visualize log names types ("Result"); the replay format uses the engine's
+            # numbers, and the readers only need the game-end one (type 23).
+            logs = [{**lg, "type": 23} for lg in fin.get("logs", []) if lg.get("type") == "Result"]
+            lines.append({"event": "final", "obs": {"current": fin["current"], "logs": logs}})
+            winner = fin["current"]["result"]
+        out.append({"lines": lines, "winner": winner})
+    return out
+
+
+def write_replays(env, m: int, seat: int, players, mode: str, replay_dir: Path) -> int:
+    written = 0
+    for g, game in enumerate(games_from_env(env)):
+        lost = game["winner"] is not None and game["winner"] not in (seat, 2)
+        if mode == "all" or (mode == "losses" and lost):
+            path = replay_dir / f"m{m:04d}_g{g}_aseat{seat}.jsonl.gz"
+            with gzip.open(path, "wt") as f:
+                for line in game["lines"]:
+                    f.write(json.dumps(line) + "\n")
+                f.write(json.dumps({"event": "result", "winner": game["winner"], "a_seat": seat,
+                                    "agents": players}) + "\n")
+            written += 1
+    return written
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("opponent", help='"random", "first", or path to another main.py')
     ap.add_argument("-n", "--matches", type=int, default=20)
+    ap.add_argument("--replays", choices=["losses", "all", "none"], default="losses",
+                    help="games to save in the local runner's replay format (default: losses)")
     ap.add_argument("--html", type=int, default=0, help="save the first N matches as HTML replays")
     args = ap.parse_args()
 
@@ -51,7 +119,11 @@ def main():
     w = l = d = errors_ours = errors_opp = 0
     game_w = game_l = 0
     t0 = time.time()
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    run = f"{stamp}_kaggle-submission-vs-{Path(args.opponent).name}"
+    replay_dir = ROOT / "replays" / run
+    if args.replays != "none":
+        replay_dir.mkdir(parents=True, exist_ok=True)
     for m in range(args.matches):
         seat = m % 2
         players = [ours, args.opponent] if seat == 0 else [args.opponent, ours]
@@ -70,6 +142,12 @@ def main():
             l += 1
         else:
             d += 1
+        if args.replays != "none":
+            names = ["submission", args.opponent] if seat == 0 else [args.opponent, "submission"]
+            try:
+                write_replays(env, m, seat, names, args.replays, replay_dir)
+            except Exception as e:  # noqa: BLE001 - a replay bug must not stop the check
+                print(f"match {m}: replay not written: {type(e).__name__}: {e}")
         result = getattr(env, "result", None) or [0, 0, 0]
         game_w += result[seat]
         game_l += result[1 - seat]
@@ -81,17 +159,20 @@ def main():
     n = args.matches
     rate = (w + 0.5 * d) / n
     se = (rate * (1 - rate) / n) ** 0.5
-    summary = {"run": f"{stamp}_submission-vs-{Path(args.opponent).name}", "env": "kaggle", "time": stamp,
+    summary = {"run": run, "env": "kaggle", "time": stamp,
                "a": "dist/submission.tar.gz", "b": args.opponent, "matches": n, "bo": 3,
                "match_win_rate": round(rate, 4), "match_w": w, "match_l": l, "match_d": d,
                "game_w": game_w, "game_l": game_l, "errors_a": errors_ours, "errors_b": errors_opp,
-               "seconds": round(time.time() - t0, 1)}
+               "seconds": round(time.time() - t0, 1),
+               "replays": str(replay_dir.relative_to(ROOT)) if args.replays != "none" else None}
     (ROOT / "logs").mkdir(exist_ok=True)
     with open(ROOT / "logs" / "runs.jsonl", "a") as f:
         f.write(json.dumps(summary) + "\n")
     print(f"[kaggle env] submission vs {args.opponent}: {w}-{l}-{d} in {n} BO3 matches"
           f"  win rate {rate:.1%} ± {1.96 * se:.1%} (95%)")
     print(f"games {game_w}-{game_l}  errors ours/opp {errors_ours}/{errors_opp}  [{summary['seconds']}s]")
+    if summary["replays"]:
+        print(f"replays: {summary['replays']}")
 
 
 if __name__ == "__main__":
