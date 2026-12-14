@@ -79,3 +79,37 @@ def test_mega_promote_switch_off_restores_old_choice(monkeypatch):
     me = player(bench=[mon(v1.SKARMORY), mon(v1.BELDUM)])
     choice, reason = chosen(obs(me, opp(mon(OGERPON, player=1)), to_active(2), context=v1.X_TO_ACTIVE))
     assert choice == [0], reason
+
+
+def retreat():
+    return {"type": v1.T_RETREAT}
+
+
+def test_unready_skarmory_retreats_into_a_shield():
+    # ep130554964_g0 T7 (sub-v2): Skarmory ex (0 energy) Active, free retreat offered, we ended
+    # the turn; it was knocked out for 3 prizes. Latias ex in play: Skyliner makes it free.
+    me = player(active=mon(v1.SKARMORY), bench=[mon(v1.METAGROSS, energies=[M_EN, P_EN]), mon(v1.LATIAS)])
+    choice, reason = chosen(obs(me, opp(mon(HYDRAPPLE, hp=300, player=1)), [retreat(), END]))
+    assert choice == [0], reason
+
+
+def test_skarmory_one_energy_short_stays_to_attack():
+    # One attachment powers it this turn: attach rather than retreat.
+    me = player(hand=[v1.E_METAL], active=mon(v1.SKARMORY, energies=[M_EN, M_EN]), bench=[mon(v1.LATIAS)])
+    attach = {"type": v1.T_ATTACH, "index": 0, "inPlayArea": 4, "inPlayIndex": 0}
+    choice, reason = chosen(obs(me, opp(mon(HYDRAPPLE, hp=300, player=1)), [attach, retreat(), END]))
+    assert choice == [0], reason
+
+
+def test_no_mega_pivot_into_beldum_only():
+    # A lone Beldum is no shield (70 HP, and it is the Metagross line).
+    me = player(active=mon(v1.SKARMORY), bench=[mon(v1.BELDUM)])
+    choice, reason = chosen(obs(me, opp(mon(HYDRAPPLE, hp=300, player=1)), [retreat(), END]))
+    assert choice == [1], reason
+
+
+def test_mega_pivot_switch_off_stays(monkeypatch):
+    monkeypatch.setattr(v1, "OFF", {"mega_pivot"})
+    me = player(active=mon(v1.SKARMORY), bench=[mon(v1.METAGROSS, energies=[M_EN, P_EN]), mon(v1.LATIAS)])
+    choice, reason = chosen(obs(me, opp(mon(HYDRAPPLE, hp=300, player=1)), [retreat(), END]))
+    assert choice == [1], reason

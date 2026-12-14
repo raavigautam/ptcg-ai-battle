@@ -251,6 +251,13 @@ powered one still goes in. From the hand-read ladder losses
 ([analysis](../evals/error_analysis/2026-12-14_ladder-losses-hand-read.md)): sub-v2 lost an
 unready Skarmory ex for 3 prizes after promoting it in 15 losses and 0 wins.
 
+**Retreat rule `mega_pivot` (under test).** On our turn, a 3-prize Pokémon in the Active spot
+that can't attack this turn (more than one energy short, or one short with no energy in
+hand) retreats when retreat is free (its own cost or Latias ex's Skyliner), into a ready
+attacker or a shield (any non-Beldum Pokémon worth fewer than 3 prizes). In sub-v2's ladder
+losses an unready Skarmory ex was Active on our turn 21 times, retreat was offered every
+time, and we retreated 0 times. It generalises v3's Kangaskhan pivot (`kanga_pivot`).
+
 ## Opponent pool (`decks/pool/`)
 
 Decks our agent is tested against in the ladder (stage 4), listed in `decks/pool/pool.json`

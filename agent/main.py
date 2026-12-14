@@ -719,6 +719,15 @@ def score_retreat(board: Board) -> tuple[int, str]:
                      key=lambda p: promote_value(p, board), default=None)
         if target is not None or shield is not None:
             return 66, "pivot: protect Mega Kangaskhan ex (3 prizes)"
+    # Any 3-prize Pokémon that can't attack this turn retreats when retreat is free (Skyliner),
+    # into a ready attacker or a shield. In sub-v2's ladder losses an unready Skarmory ex was
+    # Active on our turn 21 times, retreat was offered every time, and we never took it.
+    if "mega_pivot" not in OFF and cost == 0 and not ready(a) and POKEMON.get(a["id"], (0,) * 7)[6] >= 3:
+        powered_now = missing_cost(a) <= 1 and any(c in (E_METAL, E_PSYCHIC) for c in board.hand)
+        shield = max((p for p in board.bench if p["id"] != BELDUM and POKEMON.get(p["id"], (0,) * 7)[6] < 3),
+                     key=lambda p: promote_value(p, board), default=None)
+        if not powered_now and (target is not None or shield is not None):
+            return 66, "pivot: protect an unready 3-prize Pokémon"
     if target is None:
         return 0, "no ready attacker on bench"
     my_dmg = damage(a["id"], opp_a, board) if ready(a) else 0

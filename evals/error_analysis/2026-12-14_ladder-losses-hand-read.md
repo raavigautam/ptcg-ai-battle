@@ -141,6 +141,26 @@ matches each vs `agents/v2`, 0 errors, 0 fallbacks, under 11 ms per move at wors
   3. Drop it.
 
 
+## Fix 1b: `mega_pivot` (owner's question: are we using Latias ex's free retreat?)
+
+The agent does model Skyliner (`retreat_cost` is 0 for our Basics with Latias ex in play),
+but `score_retreat` only retreated into a *ready* attacker, plus a Kangaskhan-only shield
+pivot. Every time we promoted the Mega and it was still Active on our next turn (all games):
+
+| | Times | Latias in play | Retreat offered | We retreated |
+|---|---|---|---|---|
+| sub-v1 Kangaskhan, wins | 23 | 20 | 23 | 20 |
+| sub-v1 Kangaskhan, losses | 53 | 42 | 49 | 21 |
+| sub-v2 Skarmory, wins | 3 | 1 | 3 | 1 |
+| sub-v2 Skarmory, losses | 21 | 11 | 21 | 0 |
+
+So the costly step was staying Active, not the promotion itself (a 260-HP Skarmory often
+survives one hit). `mega_pivot` extends the Kangaskhan pivot to every 3-prize Pokémon:
+if it can't attack this turn and retreat is free, retreat into a ready attacker or a
+non-Beldum shield worth fewer than 3 prizes. Tests: `test_unready_skarmory_retreats_into_a_shield`
+(`ep130554964_g0` T7), one energy short stays to attach, no pivot into a lone Beldum,
+switch off restores staying. A/B below.
+
 ## Saved-position tests
 
 `tests/test_positions_ladder.py`. Each test was `xfail(strict=True)` until its fix landed,
