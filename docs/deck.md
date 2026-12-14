@@ -10,12 +10,16 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The v3 Metal toolbox** (`decks/metal_toolbox_v3.csv`, list in
-[`decks/metal_toolbox_v3.txt`](../decks/metal_toolbox_v3.txt)), since 2026-12-14, the owner's
-decision for sub-v2 (see "v3 candidate deck" below and
-[the v3 record](../evals/2026-12-14_v3-run.md)). With v3's rules it went 97.7% vs `first`
-and 47.7% vs v2 (a small regression, ±2.2%); on the first ladder its average on the 8 hard
-decks was 52.6% vs v2's 52.0%. `agents/v3` keeps this agent and deck as a baseline.
+**The v4 Metal toolbox** (`decks/metal_toolbox_v4.csv`, list in
+[`decks/metal_toolbox_v4.txt`](../decks/metal_toolbox_v4.txt)), since 2026-12-14, for agent
+v4 (strategy: [docs/strategy/v4.md](strategy/v4.md)). Under test: see "v4 deck" below.
+`agents/sub_v3` keeps the previous agent and deck (sub-v3) as a baseline.
+
+## Previous deck: the v3 Metal toolbox (v3, sub-v2 and sub-v3, kept in `agents/v3` and `agents/sub_v3`)
+
+`decks/metal_toolbox_v3.csv`, list in [`decks/metal_toolbox_v3.txt`](../decks/metal_toolbox_v3.txt).
+With v3's rules it went 97.7% vs `first` and 47.7% vs v2 (a small regression, ±2.2%); on the
+first ladder its average on the 8 hard decks was 52.6% vs v2's 52.0%.
 
 ## Previous deck: the Metal toolbox (v1–v2, `decks/metal_toolbox.csv`, kept in `agents/v2/deck.csv`)
 
@@ -256,6 +260,28 @@ attacker or a shield (any non-Beldum Pokémon worth fewer than 3 prizes). In sub
 losses an unready Skarmory ex was Active on our turn 21 times, retreat was offered every
 time, and we retreated 0 times. It generalises v3's Kangaskhan pivot (`kanga_pivot`).
 
+## v4 deck (strategy doc, owner's choices, 2026-12-14)
+
+**Status: current deck since 2026-12-14 (agent v4, under test).** List in
+[`decks/metal_toolbox_v4.txt`](../decks/metal_toolbox_v4.txt); plan in
+[docs/strategy/v4.md](strategy/v4.md). Changes from the v3 deck: out Mega Skarmory ex,
+Meowth ex, 3 Poké Pad, 1 Rare Candy, 2 Full Metal Lab; in 2 Drilbur (PBL 46) + 1 Mega
+Excadrill ex, 2 Deoxys (CRI 32, the owner's pick of the four), a 2nd Latias ex, a 2nd
+Lillie's Clefairy ex, a 2nd Judge; energy 7 Metal / 5 Psychic. All 60 cards resolve and the
+engine plays it (run `20261214-180937_940be13c-1c34-4d`).
+
+How it plays (rules in `agent/main.py`, v4):
+- **Mega Excadrill ex** (3 prizes, 340 HP, retreat 4; Latias ex doesn't free a Stage 1):
+  Drilbur is benched, evolves on the bench only (an Active Drilbur retreats for free first),
+  and X-Boot charges Excadrill to 5 Energy: 200 damage at 3 Metal, 330 with 2 more. X-Boot
+  can't attach to Drilbur (Fighting). An unready Excadrill is never promoted.
+- **Psychic Weakness:** when the opponent's Active is weak to Psychic (Mega Lucario ex, or a
+  Dragon under Fairy Zone: Dragapult ex, Raging Bolt ex) and Latias ex (200, doubled),
+  Clefairy ex or Deoxys can knock it out, that Pokémon gets X-Boot and the manual energy,
+  then the Active pivots into it.
+- **Deoxys CRI 32** (1 prize, 120 HP, not an ex): 120 for 3 Psychic, and 120 to a benched
+  Pokémon with 2 extra Energy. It damages Crustle; benched first against Crustle.
+
 ## Opponent pool (`decks/pool/`)
 
 Decks our agent is tested against in the ladder (stage 4), listed in `decks/pool/pool.json`
@@ -268,6 +294,8 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- 2026-12-14: v4 deck is now `agent/deck.csv` (docs/strategy/v4.md; Deoxys CRI 32 by the owner's
+  choice). The previous agent and deck are frozen in `agents/sub_v3`.
 - 2026-12-14: v3 deck is now `agent/deck.csv` (IDs resolved on Railway, deployment
   `fcaff971`), by the owner's decision to submit v3 with it (sub-v2).
 - 2026-12-14: Pool committed: 23 real decks (self-play removed) and 6 Gemini decks;

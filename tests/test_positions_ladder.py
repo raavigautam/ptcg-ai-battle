@@ -7,11 +7,10 @@ The fix for each one goes in alone, behind an `AGENT_OFF` switch, and is A/B'd a
 whoever lands it removes the marker in the same commit.
 """
 
-import pytest
 from test_positions import END, chosen, mon, obs, player, v1
 
 OGERPON, HYDRAPPLE, FEZ_OPP = 96, 9002, 9003  # opponent cards: only their HP matters here
-MEOWTH = 1071  # Meowth ex: in agent/deck.csv, missing from POKEMON
+MEOWTH = 1071  # Meowth ex: in the v3 deck; v4 gave it a POKEMON entry
 MEOWTH_ATTACK = 1546
 M_EN, P_EN = 8, 5
 
@@ -24,7 +23,6 @@ def to_active(n):
     return [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(n)]
 
 
-@pytest.mark.xfail(strict=True, reason="Meowth ex has no POKEMON entry; any offered attack is taken")
 def test_no_attack_that_leaves_us_with_no_pokemon():
     # ep130560830_g0 T5 (sub-v2): Meowth ex, our only Pokémon, attacked and the game ended
     # at once ("no Pokémon left in play"): its attack takes it out of play.
@@ -35,7 +33,6 @@ def test_no_attack_that_leaves_us_with_no_pokemon():
     assert choice == [1], reason
 
 
-@pytest.mark.xfail(strict=True, reason="Meowth ex has no POKEMON entry (opens Active by active_value 30 > Beldum 10)")
 def test_meowth_ex_has_a_rules_entry():
     # ep130559280_g0 T0 (sub-v2): Meowth ex opened Active over Beldum and never attacked.
     # The v3 deck added it without a POKEMON entry (docs/lessons-learned.md).

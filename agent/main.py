@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v3: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v4: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -33,6 +33,13 @@ bench attacker that knocks out what the Active can't; Lillie's Determination is 
 under Budew's Item lock; Clefairy ex is benched against Dragapult; no duplicate Basics;
 Fezandipiti ex only after a knockout; Ultra Ball isn't played for Basics with a full
 bench; Boss's Orders, Petrel and Energy Recycler are kept from discards.
+v4 (docs/strategy/v4.md, card claims checked on Railway): Mega Excadrill ex (3 prizes,
+retreat 4) evolves from Drilbur on the bench only and is charged with X-Boot to 5 Energy
+(330 damage); it is never promoted unready. When the opponent's Active is weak to Psychic
+(Mega Lucario ex, or a Dragon under Fairy Zone) and a Psychic attacker of ours can knock it
+out, that attacker gets the energy. 2 Deoxys (CRI 32, not an ex) hit Crustle. Four v3
+rules that lost alone to v2 are gone (Ultra Ball with a full bench, Beldum only for a
+knockout, no duplicate Basics in play, X-Boot lock). Meowth ex has a rules entry.
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -63,6 +70,7 @@ LILLIE, PETREL, BOSS, JUDGE = 1227, 1219, 1182, 1213
 ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN = 1121, 1079, 1152, 1086
 ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY, FULL_METAL_LAB = 1139, 1097, 1126, 1244
 E_PSYCHIC, E_METAL = 5, 8
+DRILBUR, EXCADRILL, DEOXYS, MEOWTH = 1387, 1406, 1304, 1071  # v4 deck (Meowth ex: v3 deck)
 BASIC_ENERGY = {3: "W", 5: "P", 8: "M"}  # card id -> energy type
 
 # Energy type numbers in `energies`: index into this string (C=0 ... M=8).
@@ -80,21 +88,28 @@ POKEMON = {
     GENESECT: (220, M, 0, 2, (M, M, C), 150, 2),
     LATIAS: (210, P, 0, 2, (P, P, C), 200, 2),
     FEZANDIPITI: (210, 7, 0, 1, (C, C, C), 100, 2),
+    DRILBUR: (70, 6, 0, 2, (C, C, C), 50, 1),  # Fighting: X-Boot can't attach to it
+    EXCADRILL: (340, M, 1, 4, (M, M, M), 200, 3),  # Maximum Drilling: +130 with 2 extra Energy
+    DEOXYS: (120, P, 0, 2, (P, P, P), 120, 1),  # Psyspear: +120 to the bench with 2 extra Energy
+    MEOWTH: (170, C, 0, 1, (C, C, C), 60, 2),  # Tuck Tail returns it to our hand
 }
-ATTACKER_RANK = {METAGROSS: 100, SKARMORY: 90, GENESECT: 80, KANGASKHAN: 70, LATIAS: 60,
+EXCADRILL_FULL = 5  # energies for Maximum Drilling's 330
+ATTACKER_RANK = {EXCADRILL: 110, DEOXYS: 50, DRILBUR: 4, METAGROSS: 100, SKARMORY: 90, GENESECT: 80, KANGASKHAN: 70, LATIAS: 60,
                  FEZANDIPITI: 30, CLEFAIRY: 20, METANG: 10, BELDUM: 5}
 # Known opponent cards (the starter deck): weakness type and prizes.
 WEAKNESS = {722: M, 723: M, 721: 4}
+MEGA_LUCARIO = 678  # Mega Lucario ex: 340 HP, weak to {P} (card data, run 20261214-180937_940be13c-1c34-4d)
+WEAKNESS[MEGA_LUCARIO] = P
 OPP_PRIZES = {723: 3}
 # Leaderboard opponents' cards (text checked on Railway, run 20261214-070137_5317b047-0f87-47).
 CRUSTLE, DWEBBLE = 345, 344  # Mysterious Rock Inn: no damage from our Pokémon ex
 BUDEW = 235  # Itchy Pollen: we can't play Items next turn
 TERA_BENCH = {96, 121}  # Teal Mask Ogerpon ex, Dragapult ex: no damage while on the bench
-DRAGONS = {121}  # Dragapult ex ({N}); Clefairy ex's Fairy Zone makes it weak to {P}
+DRAGONS = {121, 63}  # Dragapult ex, Raging Bolt ex ({N}); Clefairy ex's Fairy Zone makes them weak to {P}
 # Spread and bench-snipe attackers: extra 2-prize support Pokémon on our bench are free
 # prizes for them. Only Dragapult ex so far; Dusknoir and Alakazam ids still to be checked.
-SPREAD = set(DRAGONS)
-NON_EX = {BELDUM, METANG}  # our only Pokémon that can damage Crustle
+SPREAD = {121}
+NON_EX = {BELDUM, METANG, DEOXYS, DRILBUR}  # our only Pokémon that can damage Crustle
 ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY}
 
 # Per-game memory (reset when the deck is requested at the start of each game).
@@ -278,7 +293,8 @@ def needs_type(p: dict, etype: int) -> bool:
     return need.count(C) > len(have)
 
 
-def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int = 0) -> int:
+def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int = 0,
+           attacker_energy: int = 0) -> int:
     info = POKEMON.get(attacker_id)
     if info is None or target is None:
         return 0
@@ -287,6 +303,8 @@ def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int
     dmg = info[5]
     if attacker_id == CLEFAIRY:
         dmg += 20 * bench_count
+    if attacker_id == EXCADRILL and attacker_energy >= EXCADRILL_FULL:
+        dmg += 130
     weak = WEAKNESS.get(target["id"])
     if target["id"] in DRAGONS and board is not None and board.has(CLEFAIRY):
         weak = P  # Fairy Zone
@@ -331,11 +349,16 @@ def opp_prize_value(p: dict) -> int:
 
 def primary_attacker(board: Board) -> dict | None:
     """The Pokémon our energy should go to: best attacker in play, nearest to ready."""
+    pko = psychic_ko_attacker(board)
+    if pko is not None and missing_cost(pko) > 0:
+        return pko
     best, best_key = None, None
     for p in board.in_play:
         rank = ATTACKER_RANK.get(p["id"], 0)
         if p["id"] == BELDUM and (RARE_CANDY in board.hand and METAGROSS in board.hand):
             rank = 95  # about to become Metagross ex; energy carries over
+        if p["id"] == EXCADRILL and not wants_energy(p):
+            rank = 0  # fully charged: the energy goes elsewhere
         key = (rank, -missing_cost(p))
         if best_key is None or key > best_key:
             best, best_key = p, key
@@ -344,6 +367,35 @@ def primary_attacker(board: Board) -> dict | None:
 
 def ready(p: dict) -> bool:
     return POKEMON.get(p["id"]) is not None and missing_cost(p) == 0
+
+
+def hits(p: dict, target: dict | None, board: Board) -> int:
+    """Damage our Pokémon `p` would do to `target` with the energy it has now."""
+    return damage(p["id"], target, board, len(board.bench) + len(board.opp_bench), len(energies(p)))
+
+
+def wants_energy(p: dict) -> bool:
+    """More energy helps: it can't attack yet, or it is Mega Excadrill ex short of 330."""
+    if p["id"] == EXCADRILL and "excadrill" not in OFF:
+        return len(energies(p)) < EXCADRILL_FULL
+    return missing_cost(p) > 0
+
+
+def psychic_ko_attacker(board: Board) -> dict | None:
+    """The opponent's Active is weak to {P} and one of our Psychic attackers would knock it out
+    once powered (Latias ex 400, Clefairy ex, Deoxys): the one nearest to ready."""
+    opp_a = board.opp_active
+    if "psychic_ko" in OFF or opp_a is None:
+        return None
+    weak = WEAKNESS.get(opp_a["id"]) == P or (opp_a["id"] in DRAGONS and board.has(CLEFAIRY))
+    if not weak:
+        return None
+    bench_count = len(board.bench) + len(board.opp_bench)
+    cands = [p for p in board.in_play if p["id"] in (LATIAS, CLEFAIRY, DEOXYS)
+             and damage(p["id"], opp_a, board, bench_count) >= opp_a["hp"]]
+    if not cands:
+        return None
+    return min(cands, key=lambda p: (missing_cost(p), -damage(p["id"], opp_a, board, bench_count)))
 
 
 # ---------------------------------------------------------------- card values
@@ -362,6 +414,13 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
         return 75 if have == 0 and not keep_open else 0
     if card_id == SKARMORY:
         return 70 if have == 0 and not keep_open else 0
+    if card_id == DRILBUR:
+        line = bench_ids.count(DRILBUR) + bench_ids.count(EXCADRILL)
+        return 78 if line == 0 and not keep_open else 0
+    if card_id == DEOXYS:
+        if crustle_wall(board) and have == 0:
+            return 86
+        return 50 if have == 0 and not keep_open else 0
     if card_id == FEZANDIPITI:
         if "spread_bench" not in OFF and spread_seen(board) and len(board.hand) > 2:
             return 0  # a 2-prize liability against spread; only for draw when the hand is nearly empty
@@ -375,8 +434,8 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
 
 def active_value(card_id: int) -> int:
     """Preference for our first Active: a tank or a free pivot, never Beldum if avoidable."""
-    return {KANGASKHAN: 100, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60,
-            CLEFAIRY: 50, LATIAS: 40, BELDUM: 10}.get(card_id, 30)
+    return {KANGASKHAN: 100, GENESECT: 80, SKARMORY: 70, FEZANDIPITI: 60, DEOXYS: 55,
+            CLEFAIRY: 50, DRILBUR: 45, LATIAS: 40, MEOWTH: 5, BELDUM: 10}.get(card_id, 30)
 
 
 def need_value(card_id: int, board: Board) -> int:
@@ -415,10 +474,20 @@ def need_value(card_id: int, board: Board) -> int:
         return 70 if not board.has(GENESECT) and GENESECT not in hand else 10
     if card_id == SKARMORY:
         return 65 if not board.has(SKARMORY) and SKARMORY not in hand else 10
+    if card_id == EXCADRILL:
+        if board.has(EXCADRILL) or EXCADRILL in hand:
+            return 10
+        return 84 if board.has(DRILBUR) else 50
+    if card_id == DRILBUR:
+        return 74 if not (board.has(DRILBUR) or board.has(EXCADRILL) or DRILBUR in hand) else 15
+    if card_id == DEOXYS:
+        if board.has(DEOXYS) or DEOXYS in hand:
+            return 10
+        return 90 if crustle_wall(board) else 45
     if card_id in ITEMS and item_locked(board):
         return 5  # can't play it this turn
     if card_id == POFFIN:
-        return 60 if board.beldum_lines() < 2 else 15
+        return 60 if board.beldum_lines() < 2 or not (board.has(DRILBUR) or board.has(EXCADRILL)) else 15
     if card_id == ULTRA_BALL:
         return 55
     if card_id == BOSS:
@@ -455,9 +524,13 @@ def recover_value(card_id: int | None, board: Board) -> int:
         return 100
     if card_id == METANG and crustle_wall(board) and not board.has(METANG):
         return 98
+    if card_id == DEOXYS and crustle_wall(board) and not board.has(DEOXYS):
+        return 99
     v = {METAGROSS: 90, BELDUM: 85 if board.beldum_lines() < 2 else 55, METANG: 60,
          LATIAS: 80 if not board.has(LATIAS) else 20, SKARMORY: 70, GENESECT: 65,
-         KANGASKHAN: 60, FEZANDIPITI: 30, CLEFAIRY: 20}.get(card_id)
+         KANGASKHAN: 60, FEZANDIPITI: 30, CLEFAIRY: 20,
+         EXCADRILL: 75 if not board.has(EXCADRILL) else 10, DEOXYS: 50,
+         DRILBUR: 45 if not (board.has(DRILBUR) or board.has(EXCADRILL)) else 10}.get(card_id)
     if v is not None:
         return v
     return 5 if card_id in (E_METAL, E_PSYCHIC) else 10
@@ -477,6 +550,8 @@ def keep_value(card_id: int, board: Board) -> int:
         return 90 if board.beldum_lines() < 2 else 40
     if card_id == KANGASKHAN:
         return 60 if not board.has(KANGASKHAN) else 20
+    if card_id == EXCADRILL:
+        return 85 if hand.count(EXCADRILL) <= 1 and not board.has(EXCADRILL) else 20
     if "keep" in OFF:
         return need_value(card_id, board)
     if card_id == BOSS:
@@ -514,6 +589,13 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
                     and board.has(METAGROSS):
                 return 0, "keep Metang: Crustle blocks Pokémon ex"
             return 93, "evolve Metagross ex"
+        if cid == EXCADRILL:
+            # Bench-evolve: an Active Mega Excadrill ex that can't attack is a 3-prize target
+            # stuck behind a 4-energy retreat (Skyliner only frees Basics).
+            if "excadrill" not in OFF and o.get("inPlayArea") == A_ACTIVE and target is not None \
+                    and missing_cost({"id": EXCADRILL, "energies": energies(target)}) > 0:
+                return 0, "evolve Mega Excadrill ex on the bench, not in the Active spot"
+            return 90, "evolve Mega Excadrill ex"
         if cid == METANG and target is not None:
             combo = RARE_CANDY in hand and METAGROSS in hand
             return (20 if combo else 86), "evolve Metang"
@@ -528,22 +610,22 @@ def score_main(o: dict, board: Board) -> tuple[int, str]:
 def score_play(cid, board: Board) -> tuple[int, str]:
     hand, room = board.hand, board.bench_room
     if cid in POKEMON and POKEMON[cid][2] == 0:
-        v = bench_value(cid, board, [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)], room)
+        v = bench_value(cid, board, [p["id"] for p in board.bench], room)
         return (v, "bench basic") if room > 0 else (0, "bench full")
     if cid == TROLLEY:
-        basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY))
+        basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY, DRILBUR, DEOXYS))
         return (96, "Trolley: fill bench") if room >= 2 and basics >= 2 else (0, "Trolley later")
     if cid == POFFIN:
-        ok = room >= 1 and board.in_deck(BELDUM) > 0 and board.beldum_lines() < 3
-        return (91, "Poffin: Beldum") if ok else (0, "Poffin later")
+        drill = board.in_deck(DRILBUR) > 0 and not (board.has(DRILBUR) or board.has(EXCADRILL))
+        ok = room >= 1 and ((board.in_deck(BELDUM) > 0 and board.beldum_lines() < 3) or drill)
+        return (91, "Poffin: Beldum / Drilbur") if ok else (0, "Poffin later")
     if cid == RARE_CANDY:
         ok = METAGROSS in hand and board.my_turn_no >= 2 and any(
             p["id"] == BELDUM and not p.get("appearThisTurn") for p in board.in_play)
         return (94, "Rare Candy -> Metagross ex") if ok else (0, "Rare Candy later")
     if cid == ULTRA_BALL:
         others = len(hand) - 1
-        targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY) if room > 0 or "ultra" in OFF \
-            else (METAGROSS, METANG)
+        targets = (METAGROSS, BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY, EXCADRILL, DRILBUR, DEOXYS)
         want = max((need_value(c, board) for c in targets if board.in_deck(c)), default=0)
         junk = sorted(keep_value(c, board) for i, c in enumerate(hand) if c != ULTRA_BALL)[:2]
         ok = others >= 2 and want >= 70 and sum(junk) <= 2 * 45
@@ -555,7 +637,7 @@ def score_play(cid, board: Board) -> tuple[int, str]:
     if cid == PETREL or cid == LILLIE or cid == JUDGE or cid == BOSS:
         return score_supporter(cid, board)
     if cid == FULL_METAL_LAB:
-        ours = any(p["id"] in (METAGROSS, SKARMORY, GENESECT, BELDUM, METANG) for p in board.in_play)
+        ours = any(p["id"] in (METAGROSS, SKARMORY, GENESECT, BELDUM, METANG, EXCADRILL) for p in board.in_play)
         return (60, "Full Metal Lab") if ours and not board.metal_lab_up() else (0, "Lab later")
     if cid == ENERGY_RECYCLER:
         in_discard = sum(1 for c in board.discard if c in (E_METAL, E_PSYCHIC))
@@ -563,7 +645,7 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         return (55, "Energy Recycler") if in_discard >= 3 and in_deck <= 3 else (0, "Recycler later")
     if cid == NIGHT_STRETCHER:
         useful = any(recover_value(c, board) >= 50 for c in board.discard) if "stretcher" not in OFF \
-            else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY) for c in board.discard)
+            else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY, EXCADRILL) for c in board.discard)
         return (45, "Night Stretcher") if useful else (0, "Stretcher later")
     return 10, "play"
 
@@ -649,8 +731,14 @@ def score_attach(o: dict, board: Board) -> tuple[int, str]:
     # the attachment is made last, once the board for this turn is known.
     prim = primary_attacker(board)
     tid = target["id"]
-    if ready(target):
+    pko = psychic_ko_attacker(board)
+    if pko is not None and target is pko and needs_type(target, etype):
+        return 59, "attach to the Psychic attacker: knockout on a Psychic Weakness"
+    if not wants_energy(target):
         return 3, "attach (already ready)"
+    if ready(target):  # Mega Excadrill ex can attack; 2 extra Energy make it 330
+        return (56 if target is not board.active or board.opp_active is None
+                or hits(target, board.opp_active, board) < board.opp_active["hp"] else 4), "charge Mega Excadrill ex to 330"
     if target is board.active and needs_type(target, etype) and missing_cost(target) == 1:
         return 58, "attach to Active: attacks now"
     if prim is not None and target is prim and needs_type(target, etype):
@@ -670,7 +758,8 @@ def score_ability(o: dict, board: Board) -> tuple[int, str]:
     if cid == METAGROSS:
         return (92, "X-Boot") if board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC) > 0 else (30, "X-Boot (no energy)")
     if cid == GENESECT:
-        want = board.in_deck(METAGROSS) + board.in_deck(METANG) > 0 and (board.has(BELDUM) or board.has(METANG))
+        want = (board.in_deck(METAGROSS) + board.in_deck(METANG) > 0 and (board.has(BELDUM) or board.has(METANG))) \
+            or (board.in_deck(EXCADRILL) > 0 and board.has(DRILBUR))
         return (91, "Metallic Signal") if want else (0, "Metallic Signal later")
     if cid == KANGASKHAN:
         return (89, "Run Errand") if board.my.get("deckCount", 0) >= 5 else (0, "Run Errand: deck low")
@@ -683,10 +772,8 @@ def best_bench_attacker(board: Board) -> dict | None:
     best = None
     opp_a = board.opp_active
     for p in board.bench:
-        if "beldum" not in OFF and p["id"] == BELDUM and not (opp_a is not None and damage(BELDUM, opp_a, board) >= opp_a["hp"]):
-            continue  # a 70-HP Beldum only comes in for a knockout
         if ready(p) and p["id"] in ATTACKER_RANK:
-            key = damage(p["id"], board.opp_active, board) + ATTACKER_RANK[p["id"]]
+            key = hits(p, opp_a, board) + ATTACKER_RANK[p["id"]]
             if best is None or key > best[0]:
                 best = (key, p)
     return best[1] if best else None
@@ -728,10 +815,13 @@ def score_retreat(board: Board) -> tuple[int, str]:
                      key=lambda p: promote_value(p, board), default=None)
         if not powered_now and (target is not None or shield is not None):
             return 66, "pivot: protect an unready 3-prize Pokémon"
+    if "excadrill" not in OFF and a["id"] == DRILBUR and cost == 0 and EXCADRILL in board.hand \
+            and any(p["id"] != BELDUM for p in board.bench):
+        return 63, "retreat Drilbur to evolve it on the bench"
     if target is None:
         return 0, "no ready attacker on bench"
-    my_dmg = damage(a["id"], opp_a, board) if ready(a) else 0
-    their_dmg = damage(target["id"], opp_a, board)
+    my_dmg = hits(a, opp_a, board) if ready(a) else 0
+    their_dmg = hits(target, opp_a, board)
     if "retreat_ko" not in OFF and opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
         return 65, "pivot for the knockout"
     if their_dmg > my_dmg and (cost == 0 or not ready(a)):
@@ -743,7 +833,9 @@ def score_attack(o: dict, board: Board) -> tuple[int, str]:
     a = board.active
     if a is None:
         return 50, "attack"
-    dmg = damage(a["id"], board.opp_active, board, len(board.bench) + len(board.opp_bench))
+    if a["id"] == MEOWTH and not board.bench:
+        return 0, "no Tuck Tail: Meowth ex is our only Pokémon"
+    dmg = hits(a, board.opp_active, board)
     opp_a = board.opp_active
     if opp_a is not None and dmg >= opp_a["hp"]:
         return 52, "attack: knockout"
@@ -784,7 +876,7 @@ def choose_other(board: Board) -> tuple[list[int], str]:
     if ctx == X_SETUP_ACTIVE:
         return pick([active_value(c) for c in ids], sel), "setup Active"
     if ctx in (X_SETUP_BENCH, X_TO_BENCH):
-        chosen, bench_ids = [], [p["id"] for p in (board.bench if "unique" in OFF else board.in_play)]
+        chosen, bench_ids = [], [p["id"] for p in board.bench]
         room = board.bench_room
         for _ in range(sel["maxCount"]):
             vals = [bench_value(c, board, bench_ids, room) if i not in chosen and c is not None else -1
@@ -816,28 +908,26 @@ def choose_other(board: Board) -> tuple[list[int], str]:
         return pick([target_value(c, board, o) for c, o in zip(cards, opts, strict=False)], sel), "target"
     if ctx == X_ATTACH_TARGET:
         prim = primary_attacker(board)
-        lock = _memory.get("xboot") if "xboot_lock" not in OFF else None
+        pko = psychic_ko_attacker(board)
         vals = []
         for c in cards:
             if c is None:
                 vals.append(0)
                 continue
             v = ATTACKER_RANK.get(c["id"], 0)
-            if missing_cost(c) == 0:
+            if not wants_energy(c):
                 v -= 300  # already ready: stacking more is waste
             else:
-                if lock is not None and lock == (board.turn, c.get("serial")):
-                    v += 400  # X-Boot's second energy goes where the first went
-
+                if pko is not None and c.get("serial") == pko.get("serial"):
+                    v += 500  # a knockout on a Psychic Weakness
+                if c["id"] == EXCADRILL and "excadrill" not in OFF:
+                    v += 150  # charge it to 330 on the bench
                 if prim is not None and c.get("serial") == prim.get("serial"):
                     v += 100
                 if board.active is not None and c.get("serial") == board.active.get("serial"):
                     v += 120  # the Active can use it now
             vals.append(v)
-        choice = pick(vals, sel)
-        if choice and cards[choice[0]] is not None:
-            _memory["xboot"] = (board.turn, cards[choice[0]].get("serial"))
-        return choice, "X-Boot target"
+        return pick(vals, sel), "X-Boot target"
     if ctx == X_PICK_FROM_DECK:
         prim = primary_attacker(board)
         want_p = prim is not None and needs_type(prim, P) and not needs_type(prim, M)
@@ -863,12 +953,13 @@ def promote_value(card: dict | None, board: Board) -> float:
     if card is None:
         return 0
     cid = card["id"]
-    v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
+    v = (200 + hits(card, board.opp_active, board)) if ready(card) else 0
     latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
     kanga = 60 if ready(card) or "kanga_promote" in OFF else (12 if board.opp_prizes > 3 else 4)  # 3 prizes if knocked out
     gross = 55 if ready(card) or "gross_promote" in OFF else 8  # 3 retreat: stuck if it can't attack
     v += {KANGASKHAN: kanga, METAGROSS: gross, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
-          CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
+          CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias, DEOXYS: 22, DRILBUR: 12, MEOWTH: 6,
+          EXCADRILL: 50 if ready(card) or "excadrill" in OFF else -10}.get(cid, 10)
     return v + card.get("hp", 0) / 100
 
 

@@ -64,11 +64,6 @@ def test_retreat_into_skarmory_for_the_knockout():
     assert choice == [0], reason
 
 
-def test_no_retreat_into_beldum_for_chip_damage():
-    # ep130537113_g0 T7: Latias ex retreated into a 70-HP Beldum to hit for 30.
-    me = player(active=mon(v1.LATIAS, energies=[8, 5]), bench=[mon(v1.BELDUM, energies=[8, 8])])
-    choice, reason = chosen(obs(me, opp(mon(9002, hp=140, player=1)), [retreat(), END]))
-    assert choice == [1], reason
 
 
 def test_lillie_under_budew_item_lock():
@@ -85,11 +80,6 @@ def test_item_lock_detected_when_rare_candy_is_not_offered():
     assert choice == [0], reason
 
 
-def test_no_second_latias_when_one_is_active():
-    # ep130538352_g0 T4: benched a 2nd Latias ex while one was Active.
-    me = player(hand=[v1.LATIAS], active=mon(v1.LATIAS), bench=[mon(v1.BELDUM)])
-    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [play(0), END]))
-    assert choice == [1], reason
 
 
 def test_fezandipiti_only_after_a_knockout():
@@ -108,12 +98,6 @@ def test_bench_clefairy_against_dragapult():
         player(active=mon(v1.LATIAS), bench=[mon(v1.CLEFAIRY)]), opp(mon(121, player=1)), [END]))) == 400
 
 
-def test_no_ultra_ball_for_basics_with_a_full_bench():
-    # Latias ex isn't in play, so v2 searched for it even with no room to bench it.
-    bench = [mon(v1.BELDUM), mon(v1.METANG), mon(v1.FEZANDIPITI), mon(v1.GENESECT), mon(v1.SKARMORY)]
-    me = player(hand=[v1.ULTRA_BALL, v1.JUDGE, v1.E_METAL, v1.METAGROSS], active=mon(v1.KANGASKHAN), bench=bench)
-    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [play(0), END]))
-    assert choice == [1], reason
 
 
 def test_skarmory_does_not_target_benched_tera():
@@ -180,15 +164,6 @@ def test_night_stretcher_takes_metang_against_crustle():
     assert choice == [1], reason
 
 
-def test_x_boot_second_energy_follows_the_first():
-    # The first X-Boot energy went to Genesect ex; the second follows it, even though
-    # Skarmory ex would score higher on its own. (Scoring alone rarely splits them; the
-    # lock is a safety net.)
-    gen, sk = mon(v1.GENESECT), mon(v1.SKARMORY)
-    me = player(active=mon(v1.METAGROSS, energies=[8, 8, 5]), bench=[gen, sk])
-    options = [{"type": v1.T_CARD, "inPlayArea": 5, "inPlayIndex": i, "area": 5, "index": i, "playerIndex": 0}
-               for i in range(2)]
-    o = obs(me, opp(mon(9003, player=1)), options, context=v1.X_ATTACH_TARGET)
-    assert chosen(o)[0] == [1]  # no lock yet: Skarmory ex
-    choice, reason = chosen(o, memory={"xboot": (4, gen["serial"])})
-    assert choice == [0], reason
+# Dropped in v4 (docs/strategy/v4.md §3.1, each lost to v2 on its own in the rule build-up):
+# Beldum only for a knockout, no duplicate Basics in play, no Ultra Ball for Basics with a
+# full bench, X-Boot lock. Their tests went with them.

@@ -313,6 +313,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: `scripts/rule_buildup.sh` lists v4's switches (`excadrill`, `psychic_ko`); the four
+  rules v4 dropped are gone from it. `agents/sub_v3` freezes sub-v3 as an A/B baseline.
+
 - 2026-12-14: sub-v3 (v3 + `mega_pivot`, commit `469f4cc`) submitted from Railway with the
   stage 3 gate (run `20261214-164751_e2a9e7ac-2cc4-42`), §8.
 

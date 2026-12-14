@@ -1,0 +1,33 @@
+# v4 deck (docs/strategy/v4.md, owner's choices 2026-12-14): Mega Excadrill ex line and
+# 2 Deoxys (CRI 32) replace Mega Skarmory ex and Meowth ex; 2 Latias ex, 2 Clefairy ex,
+# 2 Judge; 3 Rare Candy, 1 Full Metal Lab, no Poké Pad. IDs checked on Railway
+# (run 20261214-180937_940be13c-1c34-4d).
+
+# Pokémon (21)
+3 Steven's Beldum (DRI 143)
+3 Steven's Metang (DRI 144)
+3 Steven's Metagross ex (DRI 145)
+2 Drilbur (PBL 46)
+1 Mega Excadrill ex (PBL 65)
+2 Deoxys (CRI 32)
+2 Genesect ex (BLK 67)
+2 Latias ex (SSP 76)
+2 Lillie's Clefairy ex
+1 Fezandipiti ex (SFA 38)
+
+# Trainers (27)
+4 Lillie's Determination (MEG 119)
+4 Team Rocket's Petrel (DRI 176)
+2 Boss's Orders (MEG 114)
+2 Judge (POR 76)
+4 Ultra Ball (MEG 131)
+3 Rare Candy (MEG 125)
+2 Buddy-Buddy Poffin (TEF 144)
+2 Energy Recycler (DRI 164)
+2 Night Stretcher (SFA 61)
+1 Precious Trolley (SSP 185)
+1 Full Metal Lab (TEF 148)
+
+# Energy (12)
+7 Basic Metal Energy
+5 Basic Psychic Energy
