@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (search pilot probe; Gemini records copied from private links; opponent pool and first ladder §6.8).
+Last updated: 2026-12-14 (search pilot built and calibrated once; sub-v2 submitted with a stage 3 gate; opponent pool §6.8).
 
 ## 1. Why it's built this way
 
@@ -118,7 +118,7 @@ it runs on Railway or a machine that has them.
 | 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
 | 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
 | 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
-| 4. Ladder before submitting | Railway | First version: `./scripts/ladder.sh` plays the agent against every deck in `decks/pool/` (real leaderboard decks + Gemini-built ones, see §6.8), each piloted by `agents/pilot`. Run it for the candidate and for the previous best (`AGENT=agents/v2`). No TrueSkill rating yet |
+| 4. Ladder before submitting | Railway | First version: `./scripts/ladder.sh` plays the agent against every deck in `decks/pool/` (real leaderboard decks + Gemini-built ones, see §6.8), each piloted by `agents/pilot` (first options) or, with `PILOT=search`, `agents/search_pilot`; `SET=real` for the real decks only. It ends with `tools/ladder_calibration.py` (v2's ladder vs Kaggle results). Run it for the candidate and for the previous best (`AGENT=agents/v2`). Not trusted until a pilot passes calibration; no TrueSkill rating yet |
 | 5. Kaggle leaderboard | Kaggle | From Railway: `RUN_CMD` = `./scripts/submit.sh '<message>' && kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground \| head -6`, on the merged `main` commit, only with the owner's go-ahead. Record it in `evals/submissions.md` |
 
 ## 6. Agent playbook
@@ -277,14 +277,14 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
+| Code on GitHub | On `main`: PRs #1–#8 merged 2026-12-14 (latest: #7 search pilot, pool, v3 deck; #8 sub-v2 record) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
-| Search pilot (deck-agnostic opponent) | Probing the engine's forward model (`tools/search_probe.py`, API in docs/game-rules.md); then build and calibrate against sub-v1's 25 leaderboard games ([record](../evals/2026-12-14_search-pilot.md)) |
+| Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done 2026-12-14 from Railway (sub-v1, ref 59849224). Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137, gated by stage 3 `--fail-on-error` in the same `RUN_CMD`). Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -295,6 +295,9 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: sub-v2 submitted from Railway with stage 3 as a gate in the same command
+  (`build && check first && check random && submit`), §8. Status rows brought up to date.
 
 - 2026-12-14: `tools/kaggle_env_match.py --fail-on-error` exits 1 when our agent errs, so
   stage 3 can gate a submit in the same `RUN_CMD` (`check && check && submit`).
