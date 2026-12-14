@@ -19,6 +19,7 @@ lines = [
     "Railway eval runs, data and secrets, the agent playbook; imported into CLAUDE.md), "
     "docs/lessons-learned.md (surprises and mistakes so far; imported into CLAUDE.md), "
     "docs/game-rules.md (game and match rules), docs/deck.md (current and candidate decks, deck strategy), railway/README.md (Railway setup), "
+    "evals/README.md (index of versions, decks, A/B results, submissions), "
     "evals/error_analysis/ (past analyses).",
     "Keep them current: update docs/architecture.md in the same commit as any change to "
     "what runs where, Railway settings, data, secrets, eval stages or costs; add to "
