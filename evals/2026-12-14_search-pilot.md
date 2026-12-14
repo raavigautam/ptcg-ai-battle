@@ -94,3 +94,54 @@ signal). With the first-option pilot: about 82% (8 hard decks from the first lad
 | Run | Pilot | v2 mean on real decks | AUC | Verdict |
 |---|---|---|---|---|
 | `20261214-074356_6a725d54-27fc-46` | first option | 82% (computed from the first ladder) | — | fails |
+
+### Search pilot run, deck by deck (v2's match win rate, 40 BO3 matches each, ±7–15%)
+
+| Deck | Kaggle (v2) | First-option pilot | Search pilot |
+|---|---|---|---|
+| laa1991 (Crustle) | lost | 2.0 | 0.0 |
+| Bros 360x (Crustle) | lost | 23.0 | 12.5 |
+| Raosaheb (Crustle / Kangaskhan) | lost | 19.8 | 12.5 |
+| luckychu2026 (Ogerpon) | lost | 55.0 | 20.0 |
+| Team Rocket (Alakazam) | lost | 91.5 | 45.0 |
+| Gotem Penguin (Alakazam) | lost | 74.5 | 60.0 |
+| Trynewthing (Cinderace, held out) | won | 77.5 | 60.0 |
+| Cerenilla Lin (Fighting) | lost | 96–100 | 75.0 |
+| DavideSanta (Ogerpon) | won | 71.0 | 75.0 |
+| netaro (Ogerpon / Hydrapple) | lost | 96–100 | 77.5 |
+| アルモンド (Alakazam) | lost | 96–100 | 82.5 |
+| Igor Zharov (Mega Lucario) | won | 96–100 | 87.5 |
+| kentech (Fighting) | lost | 96–100 | 90.0 |
+| aaazhangnnnn (Dragapult) | lost | 96–100 | 95.0 |
+| Juhil Modi (Dragapult) | lost | 96–100 | 95.0 |
+| AldrichZ (Mega Lucario) | lost | 96–100 | 97.5 |
+| Duo Trio (Abomasnow) | won | 96–100 | 97.5 |
+| jjdddd (Abomasnow) | won | 96–100 | 97.5 |
+| wwww (Slowpoke, held out) | lost | 96–100 | 97.5 |
+| André Salgado (Metagross) | lost | 96–100 | 100 |
+| destbreso (single-prize swarm) | lost | 96–100 | 100 |
+| liyangchengdxd (Abomasnow) | won | 96–100 | 100 |
+| mambo (Metagross) | lost | 96–100 | 100 |
+
+The pool holds 6 of v2's 8 Kaggle wins (Artigent's and nshutiemmanuel12's decks aren't in
+it), so the Kaggle mark here is 6–17 (26%). 0 errors, 0 pilot fallbacks; the pilot took 37–99
+ms per move on average, at most 0.65 s. The run took about 20 minutes on 8 CPUs.
+
+**Reading:**
+- Harder than first-option play: the mean fell from about 82% to 73%, and 11 decks now take
+  10% or more of matches from v2 (3 before).
+- Still too easy: decks that beat v2 on Kaggle (both Dragapult decks, both Metagross decks,
+  destbreso, AldrichZ) still lose 95–100%. Their plans (bench damage, energy acceleration,
+  single-prize trades) take more than one turn of lookahead with first-option rollouts to see.
+- Ranking: AUC 0.61, some signal but below 0.65. Each Kaggle mark is **one match**, so even a
+  perfect ladder can't reach 1.0 here; the number is noisy and needs more leaderboard games.
+
+**Next, in order of expected gain:**
+1. Better rollouts: the simulated turns still take first options for both players. A cheap
+   greedy policy inside rollouts (attack when possible, attach energy to the Active, bench
+   Basics) should make both sides' simulated play, and so the evaluation, much better.
+2. Search multi-card picks too (bench choices, searches, discards), which now take the first
+   options.
+3. More rollouts per option on important turns, and `manual_coin=True` to average coin flips.
+4. More leaderboard games for a firmer calibration target (more sub-v1 episodes, or the
+   next submission's).
