@@ -22,7 +22,7 @@ Kaggle plays best-of-3 matches. Seat 0 chooses whether to go first in games 1 an
 Any invalid move or exception loses the whole match. Each agent has a 600-second time
 budget per game, with no separate per-move limit.
 
-Full game and match rules: [docs/game-rules.md](docs/game-rules.md).
+Full game and match rules: [docs/game-rules.md](docs/game-rules.md). The deck, candidate decks and their strategy: [docs/deck.md](docs/deck.md).
 How runs and evals work (cloud session, Railway, storage): [docs/architecture.md](docs/architecture.md).
 What we've learned the hard way: [docs/lessons-learned.md](docs/lessons-learned.md).
 

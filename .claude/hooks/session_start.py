@@ -18,7 +18,7 @@ lines = [
     "docs/architecture.md (how code is built, run and evaluated: cloud session, GitHub, "
     "Railway eval runs, data and secrets, the agent playbook; imported into CLAUDE.md), "
     "docs/lessons-learned.md (surprises and mistakes so far; imported into CLAUDE.md), "
-    "docs/game-rules.md (game and match rules), railway/README.md (Railway setup), "
+    "docs/game-rules.md (game and match rules), docs/deck.md (current and candidate decks, deck strategy), railway/README.md (Railway setup), "
     "evals/error_analysis/ (past analyses).",
     "Keep them current: update docs/architecture.md in the same commit as any change to "
     "what runs where, Railway settings, data, secrets, eval stages or costs; add to "

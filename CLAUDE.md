@@ -22,6 +22,7 @@ last-updated line and open items.
 | `docs/architecture.md` (imported below) | What runs where: cloud session, GitHub, Railway eval runs, data and secrets, the agent playbook for runs | Always; update with any change to runs, Railway, data, secrets, eval stages or costs |
 | `docs/lessons-learned.md` (imported below) | Surprises and mistakes, so no session repeats them | Always; add an entry in the same commit whenever something surprising costs time |
 | `docs/game-rules.md` | Game and match rules, checked against the engine source | Agent logic, deck, match runner |
+| `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
 
