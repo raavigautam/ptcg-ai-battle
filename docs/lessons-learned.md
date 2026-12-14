@@ -113,6 +113,11 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · Gemini's answers lived only in run logs and the bucket.** The two
+  strategy reviews that shaped v3 weren't in git, so a new session couldn't read them.
+  Now (owner's rule): every Gemini answer is printed as a `GEMINI RECORD` block and
+  committed to `docs/gemini/` in the same session, card-text quotes removed.
+
 - **2026-12-14 · Pinned Gemini model names get retired for new keys.** The first strategy
   review asked for `gemini-2.5-pro` and got 404 "no longer available to new users".
   Then `gemini-pro-latest` got 429: the free tier allows 0 Pro requests. Now:

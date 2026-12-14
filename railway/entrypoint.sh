@@ -39,6 +39,7 @@ fi
 echo "CPUs available: $(python -c 'import sys; sys.path.insert(0, "tools"); import run_matches as r; print(r.available_cpus())')"
 RUN_ID="$(date -u +%Y%m%d-%H%M%S)_${RAILWAY_DEPLOYMENT_ID:-local}"
 RUN_ID="${RUN_ID:0:32}"
+export RUN_ID  # tools label their outputs with it (e.g. tools/gemini_record.py)
 echo "Run id: $RUN_ID"
 echo "Running: $RUN_CMD"
 mkdir -p logs

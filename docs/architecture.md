@@ -201,8 +201,9 @@ Append to `RUN_CMD`, after the matches:
 It narrates the lost games, adds the mistake tags, card text, `agent/main.py`,
 `docs/deck.md` and `docs/game-rules.md`, and asks Gemini (`GEMINI_MODEL`, default
 `gemini-flash-latest`, set as a Railway variable; Pro models need billing on the key) for loss causes with game and turn, and ranked rule changes, each with a
-saved-position test. The answer is printed between `===== STRATEGY REVIEW` lines in the log
-and saved to `reports/strategy/<stamp>.md`; the full prompt and raw response go to
+saved-position test. The answer is printed as a `===== GEMINI RECORD docs/gemini/<name>.md` block in the log
+(card-text quotes removed, `tools/gemini_record.py`) and saved to `reports/gemini/` and
+`reports/strategy/<stamp>.md`; **the session commits each block to `docs/gemini/`**; the full prompt and raw response go to
 `logs/strategy_review/<stamp>/` (trace). `--dry-run` builds the prompt without calling
 Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
 and they pass the eval stages like any change. A 404 prints the models the key can use.
@@ -221,7 +222,8 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
   versions of the archetypes we've met and other strong archetypes. Code accepts a deck
   only if all 60 cards resolve with at most 4 copies (`deck_check.py` rules) and the engine
   plays it with 0 errors (`agents/pilot` vs `first`). Trace in `logs/opponent_builder/<stamp>/`;
-  `--dry-run` prints the prompt size without calling Gemini.
+  `--dry-run` prints the prompt size without calling Gemini. Its answer is recorded the
+  same way as a strategy review (`GEMINI RECORD` block, committed to `docs/gemini/`).
 - **Pilot:** pool decks are played by `agents/pilot` (always the first options, like
   `first`), so they're weaker than the real players; compare agents against the same pool
   rather than reading the win rates as absolute.
@@ -284,6 +286,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: Every Gemini answer is recorded (`tools/gemini_record.py`: log block, card-text
+  quotes removed) and committed to `docs/gemini/` by the session; `RUN_ID` is exported
+  to `RUN_CMD` by the entrypoint.
 
 - 2026-12-14: Opponent pool and first ladder (§5, §6.8): real leaderboard decks from
   replays, Gemini-projected decks checked by code and the engine, a first-option pilot,

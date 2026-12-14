@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deck_check
+import gemini_record
 import opponent_pool
 from strategy_review import (
     DEFAULT_MODEL,
@@ -173,26 +174,40 @@ def main():
     header, by_name = deck_check.load_cards()
     pool = opponent_pool.load_pool()
     added = 0
+    verdicts = []
     for d in decks:
         name = str(d.get("name") or d.get("archetype") or "gemini deck")
         print(f"\n== {name}: {d.get('archetype', '')} | {d.get('plan', '')}")
         ids = resolve(d, header, by_name)
         if ids is None:
             print("REJECTED: not a legal 60-card list from the card list")
+            verdicts.append((d, "rejected: not a legal 60-card list from the card list"))
             continue
         if not engine_ok(ids):
             print("REJECTED: the engine refused or errored with it")
+            verdicts.append((d, "rejected: the engine refused or errored with it"))
             continue
         note = f"{d.get('archetype', '')}: {d.get('plan', '')}"[:200]
         if opponent_pool.add_deck(pool, f"gemini {name}", ids, f"gemini ({model})", note):
             added += 1
             print(f"ADDED {pool['decks'][-1]['file']}")
+            verdicts.append((d, f"added as `decks/pool/{pool['decks'][-1]['file']}`"))
             if args.print:
                 print(f"DECK {pool['decks'][-1]['file']} {' '.join(map(str, ids))}")
         else:
             print("SKIPPED: already in the pool")
+            verdicts.append((d, "skipped: already in the pool"))
     opponent_pool.save_pool(pool)
     print(f"\n{added} of {len(decks)} Gemini decks added; pool now {len(pool['decks'])} decks")
+    parts = [f"{added} of {len(decks)} proposed decks added to the pool (checked by code and the engine)."]
+    for d, verdict in verdicts:
+        parts.append(f"\n## {d.get('name', '?')} ({d.get('archetype', '')})\n\n**Plan:** {d.get('plan', '')}\n\n"
+                     f"**Verdict:** {verdict}\n")
+        parts += [f"- {c.get('count')} {c.get('name')}" for c in d.get("cards", []) if isinstance(c, dict)]
+    if not decks:
+        parts.append("\nNo decks could be read from the answer. Raw answer:\n\n" + answer_text(resp))
+    gemini_record.record("opponent-builder", model, "\n".join(parts), load_cards(),
+                         source=f"{len(pool['decks'])} pool decks", usage=resp.get("usageMetadata"))
 
 
 if __name__ == "__main__":

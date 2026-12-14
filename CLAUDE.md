@@ -25,6 +25,7 @@ last-updated line and open items.
 | `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
 | `railway/README.md` | Railway setup and starting runs by hand | Railway work |
 | `evals/error_analysis/` | Past error analyses, one file each | Before changing the agent |
+| `docs/gemini/` | Every Gemini answer (strategy reviews, opponent decks), one file per call | Commit each new one from the run log in the same session |
 | `evals/README.md` | Index of every agent version, deck, A/B result, submission and review | Before changing the agent; add a row with every new record |
 
 **Enforced:** `tools/check_docs.py` fails CI on a pull request, and warns a Claude session
