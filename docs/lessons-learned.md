@@ -130,6 +130,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-14 · Hydrogen timed out on a full strategy review.** `gemini-4-hydrogen` gave no
+  answer within 600 s for a ~97k-token prompt (12 narrated games + card text), so the run
+  ended with exit 1 and no record. Now (owner's design): Flash, which is fast, does the
+  full-context analysis; Hydrogen manages, on a small prompt of Flash's records, our docs
+  and a few cited games (`tools/manager_review.py`, 900 s limit).
+
 - **2026-12-14 · Railway logs can return lines out of order.** Lines with the same
   timestamp came back shuffled, so a Gemini answer copied from the log was scrambled.
   Now: each run prints a private link to every Gemini record, and the session downloads

@@ -39,3 +39,13 @@ def test_prompt_has_rules_cards_and_games(tmp_path):
 def test_answer_text():
     assert sr.answer_text({"candidates": [{"content": {"parts": [{"text": "a"}, {"text": "b"}]}}]}) == "ab"
     assert "no answer" in sr.answer_text({"promptFeedback": {"blockReason": "X"}})
+
+
+def test_prompt_with_docs_asks_to_check_them(tmp_path):
+    write(tmp_path / "a_g0.jsonl.gz", winner=1)
+    doc = tmp_path / "findings.md"
+    doc.write_text("Lead: benching Basics")
+    prompt = sr.build_prompt(sr.lost_games([tmp_path], 0), [tmp_path], {}, [doc])
+    assert "## Documented findings checked" in prompt
+    assert "Lead: benching Basics" in prompt
+    assert "## Documented findings checked" not in sr.build_prompt(sr.lost_games([tmp_path], 0), [tmp_path], {})

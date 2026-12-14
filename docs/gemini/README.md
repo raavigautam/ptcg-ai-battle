@@ -7,6 +7,8 @@ loses its context. Newest last by file name (`<date>_<time>_<kind>_<model>.md`).
 |---|---|---|
 | `strategy-review` | `tools/strategy_review.py` | Loss causes from lost games and proposed rule changes |
 | `opponent-builder` | `tools/opponent_builder.py` | Proposed opponent decks, each with the code/engine verdict |
+| `strategy-review-<label>` | `tools/strategy_review.py --label` | Analyst (Flash) review that also checks our documented findings |
+| `manager-review` | `tools/manager_review.py` | Manager (Hydrogen): verdict on each analyst and doc finding, next steps, owner decisions |
 
 **How a record gets here.** The tools run on Railway (they need the card data and the
 Gemini key) and can't push to git. Each prints its record in the run log between

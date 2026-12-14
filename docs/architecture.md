@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (search pilot built and calibrated once; sub-v2 submitted with a stage 3 gate; opponent pool §6.8).
+Last updated: 2026-12-14 (Gemini analyst + manager reviews, §6.6; search pilot built and calibrated once; sub-v2 submitted with a stage 3 gate; opponent pool §6.8).
 
 ## 1. Why it's built this way
 
@@ -211,6 +211,21 @@ prints links for an older run); the full prompt and raw response go to
 Gemini. Advice only: a Claude session or the owner turns proposals into tests and code,
 and they pass the eval stages like any change. A 404 prints the models the key can use.
 
+**Analyst and manager (owner's design).** Two models, two jobs. The analyst,
+`strategy_review.py --model gemini-flash-latest`, gets everything (narrated lost games,
+card text, rules) plus our documented findings (`--docs evals/error_analysis/<file>.md`)
+and writes the detailed review, including a "Documented findings checked" table;
+`--label sub-v2` names its record. The manager, `tools/manager_review.py` (default
+`gemini-4-hydrogen`, `GEMINI_MODEL_MANAGER` to change), gets only the analysts' records,
+our docs (`evals/submissions.md`, `evals/README.md`, `docs/deck.md`, `--docs`), CLAUDE.md's
+spec and eval stages, lessons learned, and the narration of the `--spot-check N` (default
+4) games the records cite most. It gives a verdict on every finding (confirmed / plausible
+/ rejected / needs evidence), ranked next steps with who, eval stage and success check,
+and decisions for the owner. Its prompt has no card list and few games, so the slower
+model answers in time (Hydrogen timed out at 600 s on a 97k-token review). Example:
+`python tools/strategy_review.py replays/*ladder-59860137 --model gemini-flash-latest --label sub-v2 --max-games 20 --docs <doc> ; python tools/manager_review.py --records reports/gemini/*strategy-review* --replays replays/*kaggle-ladder-* --docs <doc>`.
+Both records are committed to `docs/gemini/` like any other.
+
 ### 6.8 Opponent pool (ladder decks)
 
 Spec: test the agent against the decks it will meet on the leaderboard, not only `first`.
@@ -295,6 +310,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: Gemini analyst + manager (§6.6): `strategy_review.py` takes `--docs`, `--label`,
+  `--timeout`; new `tools/manager_review.py` (Hydrogen) validates the Flash analysts' records
+  and our docs, spot-checks cited games, and ranks next steps.
 
 - 2026-12-14: sub-v2 submitted from Railway with stage 3 as a gate in the same command
   (`build && check first && check random && submit`), §8. Status rows brought up to date.
