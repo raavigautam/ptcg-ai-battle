@@ -100,7 +100,7 @@ and counter-attackers cycle through the Active spot.
 
 | Opponent's board | Attacker | Why |
 |---|---|---|
-| 300+ HP tanks and Mega ex | Mega Kangaskhan ex | X-Boot loads any energy onto it; 200 base plus 50 per heads clears big HP |
+| 300+ HP tanks and Mega ex | Mega Kangaskhan ex | 200 base plus 50 per heads clears big HP. Its energy comes from the manual attachment: X-Boot only attaches to Psychic and Metal Pokémon, and Kangaskhan is Colorless (card data) |
 | Standard 2-prize ex, Basic rush | Mega Skarmory ex or Metagross ex | Bulky Metal attackers with Full Metal Lab (-30 damage) force 2-hit trades |
 | Dragon decks | Any charged attacker with Lillie's Clefairy ex on the bench | Fairy Zone gives Dragons Psychic weakness, so 200-damage hits double |
 | Spread / effect-heavy decks | Mega Kangaskhan ex (300 HP) behind Full Metal Lab | Jellicent ex was cut (see decisions) |
@@ -115,6 +115,16 @@ and counter-attackers cycle through the Active spot.
 3. **Save Boss's Orders and Judge for the last 2 prizes.** Use Boss's Orders on a
    benched 2-prize support Pokémon (Latias ex, Fezandipiti ex, Genesect ex) for the
    winning knockout.
+
+### Card text checked against the card data (2026-12-14)
+
+Two claims in the plan above don't match the card list; v1 follows the card list:
+
+- **X-Boot** searches a Basic Psychic and/or a Basic Metal Energy and attaches them to
+  your **Psychic and Metal** Pokémon only. It can't power Mega Kangaskhan ex (Colorless).
+- **Skyliner** (Latias ex) is passive: while Latias ex is in play, **your Basic Pokémon
+  have no Retreat Cost**. Metang and Metagross ex (evolved) still pay theirs.
+- `first`'s Snover and Mega Abomasnow ex are **weak to Metal**: Metal attacks do double.
 
 ### Decisions (owner, 2026-12-14)
 
@@ -186,8 +196,11 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
 
 1. ~~Run `tools/deck_check.py decks/metal_toolbox.txt --games 50` on Railway~~ Done
    2026-12-14: all found, 0 errors.
-2. Saved-position tests for its key plays (X-Boot targets, free retreat out of a
-   knockout, Boss's Orders for the last prizes).
+2. ~~Saved-position tests~~ Done: `tests/test_positions.py` (15 positions: attack vs end,
+   bench before attacking, Rare Candy timing, X-Boot before attaching, Metal energy
+   target, free pivot, go second, setup, search, discard, promote, damage target).
+   v1 is in `agent/main.py` and the deck in `agent/deck.csv` on branch
+   `claude/admiring-hawking-q1hfck`; `agents/v0` keeps v0 with the sample deck.
 3. Eval stage 2 on Railway: the same agent with the current deck vs with the candidate,
    each against `first` and head to head, 2000+ matches, 95% margins.
 4. If it wins, replace `agent/deck.csv`, update "Current deck" above and the change log.
@@ -201,3 +214,6 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
   `tools/deck_check.py` added.
 - 2026-12-14: Card-list check passed on Railway (run `20261214-043651_1be24e35-925b-44`):
   all 60 cards found, engine accepts and plays the deck. IDs in `decks/metal_toolbox.csv`.
+- 2026-12-14: v1 built for this deck (`agent/main.py`, scoring rules) with 15
+  saved-position tests. Card-text corrections: X-Boot only powers Psychic/Metal
+  Pokémon; Skyliner is a passive free retreat for Basics.
