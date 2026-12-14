@@ -18,6 +18,7 @@ lines = [
     "docs/architecture.md (how code is built, run and evaluated: cloud session, GitHub, "
     "Railway eval runs, data and secrets, the agent playbook; imported into CLAUDE.md), "
     "docs/lessons-learned.md (surprises and mistakes so far; imported into CLAUDE.md), "
+    "docs/strategy/ (one strategy doc per agent version; no doc for the version, no new agent code), "
     "docs/game-rules.md (game and match rules), docs/deck.md (current and candidate decks, deck strategy), railway/README.md (Railway setup), "
     "evals/README.md (index of versions, decks, A/B results, submissions), "
     "evals/error_analysis/ (past analyses).",

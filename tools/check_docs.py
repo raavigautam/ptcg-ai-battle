@@ -9,6 +9,11 @@ paths on the left must also touch the doc on the right.
   .github/workflows/                                   -> docs/architecture.md
   agent/main.py                                        -> a file under evals/
 
+Strategy docs (owner's rule, docs/strategy/README.md): every agent version has one.
+  agent/ (builds the next version, highest agents/vN + 1)  -> docs/strategy/v<N+1>.md exists
+  agents/vN/ (freezes version N)                           -> docs/strategy/vN.md exists
+The waiver below does not cover strategy docs.
+
 A change that really needs no doc update says so in one of its commit messages with
 "docs: none needed".
 
@@ -22,8 +27,12 @@ stop, asks Claude to update the missing docs before finishing.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 WAIVER = "docs: none needed"
 
@@ -46,6 +55,26 @@ def missing_docs(changed: list[str], messages: list[str]) -> list[str]:
         if hits and not any(f.startswith(doc) for f in changed):
             problems.append(f"{why} ({', '.join(sorted(hits)[:3])}) but {doc} was not updated")
     return problems
+
+
+def next_version(root: Path = ROOT) -> int:
+    """The version `agent/` is building: the highest frozen agents/vN, plus one."""
+    frozen = [int(m.group(1)) for d in (root / "agents").glob("v*")
+              if d.is_dir() and (m := re.fullmatch(r"v(\d+)", d.name))]
+    return max(frozen, default=0) + 1
+
+
+def missing_strategy(changed: list[str], root: Path = ROOT) -> list[str]:
+    """Agent versions this change works on that have no docs/strategy/vN.md (no waiver)."""
+    versions = set()
+    if any(f.startswith("agent/") for f in changed):
+        versions.add(next_version(root))
+    for f in changed:
+        if m := re.match(r"agents/v(\d+)/", f):
+            versions.add(int(m.group(1)))
+    return [f"agent v{v} has no strategy doc: add docs/strategy/v{v}.md (owner's rule, "
+            f"docs/strategy/README.md) before building this version"
+            for v in sorted(versions) if not (root / "docs" / "strategy" / f"v{v}.md").exists()]
 
 
 def git(*args: str) -> str:
@@ -76,7 +105,8 @@ def main() -> int:
         if event.get("stop_hook_active"):
             return 0  # already asked once this stop; never loop
         try:
-            problems = missing_docs(*changes_since(args.base, include_worktree=True))
+            changed, messages = changes_since(args.base, include_worktree=True)
+            problems = missing_strategy(changed) + missing_docs(changed, messages)
         except (subprocess.CalledProcessError, FileNotFoundError):
             return 0  # no git or no base branch: nothing to check
         if problems:
@@ -86,7 +116,8 @@ def main() -> int:
             print(json.dumps({"decision": "block", "reason": reason}))
         return 0
 
-    problems = missing_docs(*changes_since(args.base, include_worktree=False))
+    changed, messages = changes_since(args.base, include_worktree=False)
+    problems = missing_strategy(changed) + missing_docs(changed, messages)
     for p in problems:
         print(f"Missing doc update: {p}")
     if problems:
