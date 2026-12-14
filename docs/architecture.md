@@ -198,7 +198,7 @@ Append to `RUN_CMD`, after the matches:
 `python tools/kaggle_episodes.py 59849224 && python tools/strategy_review.py replays/*kaggle-ladder*`.
 It narrates the lost games, adds the mistake tags, card text, `agent/main.py`,
 `docs/deck.md` and `docs/game-rules.md`, and asks Gemini (`GEMINI_MODEL`, default
-`gemini-pro-latest`, set as a Railway variable) for loss causes with game and turn, and ranked rule changes, each with a
+`gemini-flash-latest`, set as a Railway variable; Pro models need billing on the key) for loss causes with game and turn, and ranked rule changes, each with a
 saved-position test. The answer is printed between `===== STRATEGY REVIEW` lines in the log
 and saved to `reports/strategy/<stamp>.md`; the full prompt and raw response go to
 `logs/strategy_review/<stamp>/` (trace). `--dry-run` builds the prompt without calling
