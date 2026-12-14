@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (Gemini analyst + manager reviews, §6.6; search pilot built and calibrated once; sub-v2 submitted with a stage 3 gate; opponent pool §6.8).
+Last updated: 2026-12-14 (eval-system check: mirrors and Kaggle env agree; Gemini analyst + manager reviews, §6.6; search pilot calibrated once; sub-v3 submitted; opponent pool §6.8).
 
 ## 1. Why it's built this way
 
@@ -294,7 +294,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PRs #1–#8 merged 2026-12-14 (latest: #7 search pilot, pool, v3 deck; #8 sub-v2 record) |
+| Code on GitHub | On `main`: PRs merged through 2026-12-14 (latest: v4 / v4.1, strategy docs, sub-v3 record, eval-system check) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
@@ -312,6 +312,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: Eval-system check (owner's request, run `20261214-191902_297dc428-4fd0-42`): v4.1
+  vs itself 50.0%, vs a copy in another folder 50.8%, `first` vs `first` 50.3%, Kaggle's env
+  96.0% vs `first` (local 97.1%); 0 errors. `scripts/rule_buildup.sh` lists v4.1's switches
+  (`engine_first`, `priority_fix`, `active_first`, `drilling`).
 
 - 2026-12-14: `scripts/rule_buildup.sh` lists v4's switches (`excadrill`, `psychic_ko`); the four
   rules v4 dropped are gone from it. `agents/sub_v3` freezes sub-v3 as an A/B baseline.

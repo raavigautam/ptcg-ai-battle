@@ -12,7 +12,7 @@ loses the match.
 
 **The v4.1 Metal toolbox** (`decks/metal_toolbox_v4_1.csv`, list in
 [`decks/metal_toolbox_v4_1.txt`](../decks/metal_toolbox_v4_1.txt)), since 2026-12-14, for agent
-v4.1 (strategy: [docs/strategy/v4.1.md](strategy/v4.1.md)). Under test. The v4 deck
+v4.1 (strategy: [docs/strategy/v4.1.md](strategy/v4.1.md)). Under test: v4.1 is 36.9% vs v2 with this deck; the same deck with sub-v3's rules is 46.8%. The v4 deck
 (`decks/metal_toolbox_v4.txt`) failed stage 2: 37.9% vs v2 even with the old rules.
 `agents/sub_v3` keeps the previous agent and deck (sub-v3) as a baseline.
 

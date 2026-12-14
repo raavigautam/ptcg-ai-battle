@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v4: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v4.1: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
