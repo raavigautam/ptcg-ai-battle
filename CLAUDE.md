@@ -144,7 +144,9 @@ earlier ones pass.
    TrueSkill or Elo, as Kaggle does. A candidate must beat the previous best head-to-head
    and not fall noticeably against any part of the pool. First version: `scripts/ladder.sh`
    against `decks/pool/` (real leaderboard decks and Gemini-projected ones, played by
-   `agents/pilot`); see `docs/architecture.md` §6.8.
+   `agents/pilot` or, with `PILOT=search`, `agents/search_pilot`); see `docs/architecture.md`
+   §6.8. It ends with a calibration against v2's real Kaggle results; until a pilot passes
+   it, ladder results are leads, not a gate.
 5. **Kaggle leaderboard.** The final judge. Scores take time to settle, so compare
    versions only after enough games.
 

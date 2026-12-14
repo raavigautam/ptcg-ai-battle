@@ -10,15 +10,15 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | v0 | `agents/v0` | Random legal moves, sample deck | Baseline: 7–11% vs `first` |
 | v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
 | v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |
-| v3 | `agent/` (branch `claude/keen-clarke-ibwprv`) | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`) | Under test: 46.6% vs v2 with all rules on |
+| v3 | `agent/`, frozen in `agents/v3` | Rules from leaderboard losses + owner's guardrails, each switchable (`AGENT_OFF`); v3 deck | **Submitted as sub-v2** (owner's decision): 47.7% vs v2 with the v3 deck, 97.0% vs `first` in Kaggle's env, 0 errors |
 
 ## Decks
 
 | Deck | File | Status |
 |---|---|---|
 | Sample deck | `agents/v0/deck.csv` | v0 only |
-| Metal pivot-and-accelerate toolbox | `agent/deck.csv`, `decks/metal_toolbox.txt` | Current (v1–v3) |
-| v3 candidate (no Mega Kangaskhan ex) | `decks/metal_toolbox_v3.txt` | Tied the current deck, 51.2% ± 2.2%; not adopted |
+| Metal pivot-and-accelerate toolbox | `decks/metal_toolbox.csv`, `agents/v2/deck.csv` | v1–v2 (sub-v1) |
+| v3 deck (no Mega Kangaskhan ex) | `agent/deck.csv`, `decks/metal_toolbox_v3.csv` / `.txt` | **Current** since sub-v2 (owner's decision) |
 
 Details and how each deck plays: [docs/deck.md](../docs/deck.md).
 
@@ -60,7 +60,7 @@ decks are in the pool.
 
 | Date | What | Record |
 |---|---|---|
-| 2026-12-14 | Deck-agnostic search pilot for the ladder: forward-model probe, then calibration against sub-v1's 25 leaderboard games | [search pilot](2026-12-14_search-pilot.md) |
+| 2026-12-14 | Deck-agnostic search pilot for the ladder: forward-model probe, then calibration against sub-v1's leaderboard games. v2 72.9% on real decks (Kaggle 26%), ranking score 0.61: not passing yet | [search pilot](2026-12-14_search-pilot.md) |
 
 ## Lessons
 

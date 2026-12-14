@@ -167,7 +167,9 @@ Don't paste licensed card data here.
 
 - **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
   with a commit SHA in the same batch as the commit and push gave "No commit found for
-  SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy.
+  SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy. Typing a SHA
+  from memory failed the same way two more times (2026-12-14): always paste the output of
+  `git rev-parse HEAD`, never a remembered or shortened one.
 
 - **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,
   which can't live in the Claude sandbox, but a presigned link carries its own signature.
