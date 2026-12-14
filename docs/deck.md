@@ -229,6 +229,13 @@ damage on the bench (Tera); Fairy Zone makes {N} Pokémon weak to {P}; Steven's 
 an ex) hits 70 and can't attack next turn; **Latias ex's Eon Blade also can't attack the
 next turn**; Full Moon Rondo is 20 + 20 per benched Pokémon (both sides).
 
+**v3 play rules (under test, not shipped).** v3's rule changes for this deck, from the
+leaderboard losses, the Gemini reviews and the owner's guardrails (Judge at 2 prizes or a
+big opponent hand, never promote an unready Metagross ex, no Fezandipiti ex against spread
+with a full hand, Night Stretcher priorities, X-Boot energies on one target) are listed
+with their switches and results in [`evals/2026-12-14_v3-run.md`](../evals/2026-12-14_v3-run.md).
+They join the play rules above only once they pass the build-up A/B against v2.
+
 ## Change log
 
 - 2026-12-14: File created. Current deck = the sample. Owner's Metal toolbox deck and
@@ -245,3 +252,4 @@ next turn**; Full Moon Rondo is 20 + 20 per benched Pokémon (both sides).
   `agents/v0/`. Stage 3 (Kaggle's environment) passed: 485–15 vs `first`, 0 errors.
 - 2026-12-14: Decision 4 reversed: the agent goes first (v2 A/B, see `evals/2026-12-14_v2-first-run.md`).
 - 2026-12-14: v3 rules (same deck) and the v3 candidate deck list; see `evals/2026-12-14_v3-run.md`.
+- 2026-12-14: v3 play rules note (owner's guardrails, under test) added to the v3 section.

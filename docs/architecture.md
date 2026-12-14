@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (Gemini strategy reviewer `tools/strategy_review.py`; leaderboard episodes on Railway).
+Last updated: 2026-12-14 (rule build-up A/B `scripts/rule_buildup.sh`; Gemini strategy reviewer; leaderboard episodes on Railway).
 
 ## 1. Why it's built this way
 
@@ -248,6 +248,7 @@ and they pass the eval stages like any change. A 404 prints the models the key c
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
 | Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
+| Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Done 2026-12-14 from Railway (sub-v1, ref 59849224). Tags can't be pushed from the cloud session |

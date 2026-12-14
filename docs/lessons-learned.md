@@ -11,6 +11,16 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Nine fixes from leaderboard losses made v3 lose to v2, and no single one
+  was to blame.** v3 (Crustle, Budew, Dragapult, Kangaskhan, retreat and bench rules) went
+  46.6% ± 2.2% vs v2; switching all nine rules off tied (51.3%), but switching any one
+  off left it at 43–48%. Each rule fixed one leaderboard game and cost a little in
+  ordinary play. Now: every rule gets a test-only switch (`AGENT_OFF`) and goes in alone
+  through `scripts/rule_buildup.sh`; only rules that don't lose to v2 on their own stay.
+  The v2 A/B can't reward matchup rules (v2 plays our deck), so those are judged by their
+  saved positions and the leaderboard.
+  ([record](../evals/2026-12-14_v3-run.md))
+
 - **2026-12-14 · v1 loses on its first turn, not in the late game.** By the end of our
   second turn Metagross ex was in play in 67% of wins but 24% of losses, and at the start
   of that turn wins held Beldum + Rare Candy + Metagross ex 53% of the time vs 13% in
