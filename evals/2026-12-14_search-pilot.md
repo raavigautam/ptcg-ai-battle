@@ -66,3 +66,31 @@ Things to measure before building:
 - Rollouts here stop when our turn ends. Scoring knockout risk needs the opponent's reply
   simulated too (the search plays both sides).
 
+
+## Step 2: the pilot (`agents/search_pilot`)
+
+- One pick with 2+ options, from turn 1: each option gets `SEARCH_ROLLOUTS` (3) simulations
+  with fresh hidden-card guesses (the same guess for every option in a round, so options are
+  compared on the same draws). Each simulation takes the option, then both players take first
+  options to the start of our next turn, so the opponent's reply is counted.
+- Score (deck-independent): 300 per prize lead; each Pokémon in play 40 + half its HP + 25
+  per attached energy, ours minus theirs; −80 with no bench (+40 if the opponent has none);
+  +3 per card in hand up to 8; −30 per card under 6 left in the deck; ±10,000 for a win or
+  loss.
+- Hidden cards come from the pool deck (`deck.csv`) and our agent's deck (`opp_deck.csv`,
+  copied in by `ladder.sh`): the ladder knows both lists, a real opponent wouldn't.
+- Setup, multi-card picks and any error take the first options; a decision stops adding
+  rollouts after `SEARCH_BUDGET` (0.5 s) once every option has one.
+
+## Step 3: calibration against Kaggle
+
+`decks/pool/pool.json` now records `kaggle_v2`, sub-v1's real result against each real
+deck (8 won, 17 lost; from run `20261214-074356_6a725d54-27fc-46`).
+`tools/ladder_calibration.py` compares the ladder with it. **Pass:** for v2, the mean
+ladder win rate over the 23 real decks lands near its Kaggle 32% (between 20% and 50%),
+and decks it beat on Kaggle rank above decks it lost to (AUC 0.65 or more; 0.5 = no
+signal). With the first-option pilot: about 82% (8 hard decks from the first ladder, the other 15 at 96–100%).
+
+| Run | Pilot | v2 mean on real decks | AUC | Verdict |
+|---|---|---|---|---|
+| `20261214-074356_6a725d54-27fc-46` | first option | 82% (computed from the first ladder) | — | fails |

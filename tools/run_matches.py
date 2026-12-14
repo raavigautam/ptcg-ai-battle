@@ -261,7 +261,8 @@ def main():
 
     res = {"match_w": 0, "match_l": 0, "match_d": 0, "game_w": 0, "game_l": 0, "game_d": 0,
            "errors_a": 0, "errors_b": 0, "fallbacks_a": 0, "decisions_a": 0, "time_a": 0.0,
-           "max_ms_a": 0.0, "turns": 0, "games": 0}
+           "max_ms_a": 0.0, "turns": 0, "games": 0,
+           "fallbacks_b": 0, "decisions_b": 0, "time_b": 0.0, "max_ms_b": 0.0}
     t_start = time.time()
     n = args.matches
     step = max(1, math.ceil(n / 20))  # progress about every 5%
@@ -286,6 +287,11 @@ def main():
                 res["time_a"] += g["time"][a_seat]
                 res["max_ms_a"] = max(res["max_ms_a"], g["max_time"][a_seat] * 1000)
                 res["fallbacks_a"] += g["fallbacks"][a_seat]
+                b_seat = 1 - a_seat
+                res["decisions_b"] += g["decisions"][b_seat]
+                res["time_b"] += g["time"][b_seat]
+                res["max_ms_b"] = max(res["max_ms_b"], g["max_time"][b_seat] * 1000)
+                res["fallbacks_b"] += g["fallbacks"][b_seat]
                 res["turns"] += g.get("turns", 0)
                 res["games"] += 1
         if done % step == 0 or done == n:
@@ -303,6 +309,9 @@ def main():
         "errors_a": res["errors_a"], "errors_b": res["errors_b"], "fallbacks_a": res["fallbacks_a"],
         "avg_ms_a": round(1000 * res["time_a"] / max(res["decisions_a"], 1), 3),
         "max_ms_a": round(res["max_ms_a"], 2),
+        "fallbacks_b": res["fallbacks_b"],
+        "avg_ms_b": round(1000 * res["time_b"] / max(res["decisions_b"], 1), 3),
+        "max_ms_b": round(res["max_ms_b"], 2),
         "avg_turns": round(res["turns"] / max(res["games"], 1), 1),
         "seconds": round(time.time() - t_start, 1),
         "replays": str(replay_dir.relative_to(ROOT)) if args.replays != "none" else None,

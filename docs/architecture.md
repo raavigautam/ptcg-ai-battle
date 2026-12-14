@@ -230,9 +230,11 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 - **Pilot:** pool decks are played by `agents/pilot` (always the first options, like
   `first`). The first ladder showed this is far too weak: v2 beat 22 of 30 decks 96–100%
   but went 8–17 against them on Kaggle. Kaggle's own simulator can't help (same engine,
-  only `random` and `first`). A search pilot that plays any deck through the engine's
-  forward model is being built ([record](../evals/2026-12-14_search-pilot.md)); until it
-  is calibrated, don't judge agents on the ladder.
+  only `random` and `first`). `PILOT=search` plays them with `agents/search_pilot`, which
+  searches every option through the engine's forward model
+  ([record](../evals/2026-12-14_search-pilot.md)). `ladder.sh` ends with
+  `tools/ladder_calibration.py`, which checks v2's ladder results against its real Kaggle
+  result per deck; until a pilot passes it, don't judge agents on the ladder.
 - **Held out:** set `"held_out": true` in `pool.json` for one or two real decks; never look
   at their games while tuning. `ladder.sh` labels them.
 
@@ -293,6 +295,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `scripts/ladder.sh` takes `PILOT=search` (pool decks played by
+  `agents/search_pilot` through the forward model) and `SET=real`, and ends with
+  `tools/ladder_calibration.py` (ladder vs v2's real Kaggle result per deck, `kaggle_v2` in
+  `pool.json`). `run_matches.py` also records player B's time and fallbacks.
 
 - 2026-12-14: `tools/search_probe.py` probes the engine's forward model on Railway for a
   deck-agnostic search pilot (§6.8, §8). Gemini records are copied from private links,
