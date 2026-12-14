@@ -301,7 +301,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -312,6 +312,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `.claude/settings.json` allows, without a prompt (owner's request): the Railway
+  tools for runs (`set-variables`, `redeploy`, `get-logs`, `list-deployments`,
+  `get-service-config`, `get-bill`) and `git push -u origin claude/*`. Deleting or changing
+  Railway infrastructure still asks. A submission is a `redeploy`, so "submit only with the
+  owner's go-ahead" is now kept by the session, not by a prompt. sub-v4 submitted (ref 59885345).
 
 - 2026-12-14: Eval-system check (owner's request, run `20261214-191902_297dc428-4fd0-42`): v4.1
   vs itself 50.0%, vs a copy in another folder 50.8%, `first` vs `first` 50.3%, Kaggle's env
