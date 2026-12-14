@@ -335,6 +335,8 @@ def need_value(card_id: int, board: Board) -> int:
             return 98
         return 97 if combo else 70
     if card_id == TROLLEY:
+        if board.bench_room >= 4 and board.my_turn_no <= 2:
+            return 98  # an empty bench first: Rare Candy can't be played before next turn anyway
         return 92 if board.bench_room >= 3 and board.my_turn_no <= 2 else 30
     if card_id == METANG:
         return 75 if board.has(BELDUM) and not metang_in_play and RARE_CANDY not in hand else 25
@@ -480,7 +482,7 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
             return 79, "Petrel for a key Trainer"
         return (60 if len(others) >= 4 else 50), "Petrel"
     if cid == LILLIE:
-        holding = sum(1 for c in (RARE_CANDY, METAGROSS) if c in others)
+        holding = all(c in others for c in (RARE_CANDY, METAGROSS))
         if holding and board.combo_live():
             return 0, "Lillie later: would shuffle away Rare Candy / Metagross ex"
         if len(others) <= 3:
@@ -704,7 +706,7 @@ def promote_value(card: dict | None, board: Board) -> float:
         return 0
     cid = card["id"]
     v = (200 + damage(cid, board.opp_active, board)) if ready(card) else 0
-    latias = 8 if board.beldum_lines() <= 1 else 3  # keep the free-retreat engine benched
+    latias = 8 if board.beldum_lines() <= 2 else 3  # keep the free-retreat engine benched
     v += {KANGASKHAN: 60, METAGROSS: 55, SKARMORY: 45, GENESECT: 40, FEZANDIPITI: 30,
           CLEFAIRY: 25, METANG: 15, BELDUM: 5, LATIAS: latias}.get(cid, 10)
     return v + card.get("hp", 0) / 100

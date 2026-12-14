@@ -202,8 +202,8 @@ def test_first_turn_search_takes_metagross_once_beldum_is_down():
     assert chosen(o)[0] == [1]
 
 
-def test_trainer_search_takes_rare_candy_over_trolley_with_beldum_down():
-    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True)])
+def test_trainer_search_takes_rare_candy_over_trolley_once_the_bench_has_pokemon():
+    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True), mon(v1.LATIAS), mon(v1.GENESECT)])
     deck = [card(v1.TROLLEY), card(v1.RARE_CANDY), card(v1.POFFIN)]
     o = obs(me, opp_player(), deck_opts(3), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck)
     assert chosen(o)[0] == [1]
@@ -239,7 +239,7 @@ def test_ultra_ball_discard_keeps_candy_and_latias():
 
 
 def test_lillie_does_not_shuffle_away_the_combo():
-    me = player(hand=[v1.LILLIE, v1.RARE_CANDY], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
+    me = player(hand=[v1.LILLIE, v1.RARE_CANDY, v1.METAGROSS], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
     choice, reason = chosen(obs(me, opp_player(), [play(0), END]))
     assert choice == [1], reason
 
@@ -250,3 +250,23 @@ def test_search_before_attaching():
     options = [{"type": v1.T_ATTACH, "index": 0, "inPlayArea": 5, "inPlayIndex": 0}, play(1), END]
     choice, reason = chosen(obs(me, opp_player(), options))
     assert choice == [1], reason
+
+
+# ---- v2.1: positions from v2's losses (thin bench)
+
+def test_first_turn_trainer_search_fills_an_empty_bench_first():
+    me = player(active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM, new=True)])
+    deck = [card(v1.RARE_CANDY), card(v1.TROLLEY)]
+    o = obs(me, opp_player(), deck_opts(2), context=v1.X_TO_HAND, minc=0, maxc=1, deck=deck, turn=2)
+    assert chosen(o)[0] == [1]
+
+
+def test_lillie_draws_with_only_one_combo_piece():
+    me = player(hand=[v1.LILLIE, v1.RARE_CANDY], active=mon(v1.KANGASKHAN), bench=[mon(v1.BELDUM)])
+    assert chosen(obs(me, opp_player(), [play(0), END]))[0] == [0]
+
+
+def test_promote_latias_over_the_second_beldum():
+    me = player(bench=[mon(v1.LATIAS), mon(v1.BELDUM)])
+    options = [{"type": v1.T_CARD, "area": 5, "index": i, "playerIndex": 0} for i in range(2)]
+    assert chosen(obs(me, opp_player(), options, context=v1.X_TO_ACTIVE))[0] == [0]
