@@ -30,4 +30,4 @@ Card names and paraphrased effects are fine; never paste the licensed card text.
 | Version | Strategy doc | Source | Status |
 |---|---|---|---|
 | v1–v3 | Before this rule: the plan is in [docs/deck.md](../deck.md) and the version records in [evals/README.md](../../evals/README.md) | Owner, Claude, Gemini reviews | Built; v2 = sub-v1, v3 = sub-v2, v3 + `mega_pivot` = sub-v3 |
-| v4 | [v4.md](v4.md) | Gemini, from the review doc of 2026-12-14 | Proposal, claims not yet checked (see its header) |
+| v4 | [v4.md](v4.md) | Gemini, from the review doc of 2026-12-14 | Proposal; card claims checked 2026-12-14 (X-Boot can't charge Drilbur, Metagross ex is 340 HP, Deoxys version to choose) |
