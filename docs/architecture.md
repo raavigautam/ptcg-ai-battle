@@ -263,6 +263,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-14: `scripts/rule_buildup.sh` fixed: it stopped before the last rule under
+  `set -e`; it also takes `AGENT` (another folder, e.g. the v3 deck).
 - 2026-12-14: `scripts/rule_buildup.sh`: plays v3 with all switchable rules off, each
   rule on by itself, then all on, against `agents/v2` (§6.2).
 
