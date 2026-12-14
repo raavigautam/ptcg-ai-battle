@@ -111,10 +111,10 @@ def test_free_pivot_to_ready_attacker_with_latias():
     assert choice == [0], reason
 
 
-def test_goes_second():
+def test_goes_first():
     me = player()
     o = obs(me, opp_player(), [{"type": v1.T_YES}, {"type": v1.T_NO}], context=v1.X_GO_FIRST)
-    assert chosen(o)[0] == [1]
+    assert chosen(o)[0] == [0]
 
 
 def test_setup_active_prefers_kangaskhan_over_beldum():

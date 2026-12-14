@@ -37,8 +37,9 @@ KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 # Why the last move was chosen. The local match runner writes it into replays.
 LAST_REASON = ""
 
-# Answer to "go first?". v1 and v2 go second; flipped for the first-vs-second A/B test.
-GO_FIRST = False
+# Answer to "go first?". v2 goes first: v2 going first beat v2 going second 57.2% ± 3.1%
+# over 1000 matches (run 20261214-054307_744ca2d0-2c73-4c).
+GO_FIRST = True
 
 _deck_cache = None
 
