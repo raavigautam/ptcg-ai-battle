@@ -99,6 +99,7 @@ POKEMON = {
     MEOWTH: (170, C, 0, 1, (C, C, C), 60, 2),  # Tuck Tail returns it to our hand
 }
 EXCADRILL_FULL = 5  # energies for Maximum Drilling's 330
+UNDERMINE, MAXIMUM_DRILLING = 1747, 1748  # Mega Excadrill ex's attacks (ids from replays; Undermine did 90)
 ATTACKER_RANK = {EXCADRILL: 110, DEOXYS: 50, DRILBUR: 4, METAGROSS: 100, SKARMORY: 90, GENESECT: 80, KANGASKHAN: 70, LATIAS: 60,
                  FEZANDIPITI: 30, CLEFAIRY: 20, METANG: 10, BELDUM: 5}
 # Known opponent cards (the starter deck): weakness type and prizes.
@@ -388,15 +389,6 @@ def wants_energy(p: dict) -> bool:
     return missing_cost(p) > 0
 
 
-def drill_ok(board: Board) -> bool:
-    """Spend a bench slot and a search on Drilbur only once Metagross ex is in play and two
-    slots are free: making v4.1 ignore the Drilbur line took it from 28% to 45% vs v2
-    (evals/2026-12-14_v4-run.md), so the line is a late extra, not part of the setup."""
-    if "drill_late" in OFF:
-        return engine_ready(board)
-    return engine_ready(board) and board.has(METAGROSS) and board.bench_room >= 2
-
-
 def engine_ready(board: Board) -> bool:
     """Two Beldum lines in play: the toolbox Pokémon may now take bench room and searches."""
     return "engine_first" in OFF or board.beldum_lines() >= 2
@@ -466,8 +458,6 @@ def bench_value(card_id: int, board: Board, bench_ids: list[int], room: int) -> 
         line = bench_ids.count(DRILBUR) + bench_ids.count(EXCADRILL)
         if "engine_first" not in OFF and lines < 2:
             return 0  # the Beldum engine first
-        if not drill_ok(board):
-            return 0
         return 78 if line == 0 and not keep_open else 0
     if card_id == DEOXYS:
         if deoxys_matchup(board) and have == 0:
@@ -535,7 +525,7 @@ def need_value(card_id: int, board: Board) -> int:
     if card_id == DRILBUR:
         if board.has(DRILBUR) or board.has(EXCADRILL) or DRILBUR in hand:
             return 15
-        return 74 if drill_ok(board) else 30
+        return 74 if engine_ready(board) else 30
     if card_id == DEOXYS:
         if board.has(DEOXYS) or DEOXYS in hand:
             return 10
@@ -545,7 +535,7 @@ def need_value(card_id: int, board: Board) -> int:
     if card_id in ITEMS and item_locked(board):
         return 5  # can't play it this turn
     if card_id == POFFIN:
-        drill = not (board.has(DRILBUR) or board.has(EXCADRILL)) and drill_ok(board)
+        drill = not (board.has(DRILBUR) or board.has(EXCADRILL)) and engine_ready(board)
         return 60 if board.beldum_lines() < 2 or drill else 15
     if card_id == ULTRA_BALL:
         return 55
@@ -675,7 +665,7 @@ def score_play(cid, board: Board) -> tuple[int, str]:
         basics = sum(board.in_deck(c) for c in (BELDUM, LATIAS, KANGASKHAN, GENESECT, SKARMORY, DRILBUR, DEOXYS))
         return (96, "Trolley: fill bench") if room >= 2 and basics >= 2 else (0, "Trolley later")
     if cid == POFFIN:
-        drill = board.in_deck(DRILBUR) > 0 and not (board.has(DRILBUR) or board.has(EXCADRILL)) and drill_ok(board)
+        drill = board.in_deck(DRILBUR) > 0 and not (board.has(DRILBUR) or board.has(EXCADRILL)) and engine_ready(board)
         ok = room >= 1 and ((board.in_deck(BELDUM) > 0 and board.beldum_lines() < 3) or drill)
         return (91, "Poffin: Beldum / Drilbur") if ok else (0, "Poffin later")
     if cid == RARE_CANDY:
@@ -899,6 +889,10 @@ def score_attack(o: dict, board: Board) -> tuple[int, str]:
         return 50, "attack"
     if a["id"] == MEOWTH and not board.bench:
         return 0, "no Tuck Tail: Meowth ex is our only Pokémon"
+    if "drilling" not in OFF and a["id"] == EXCADRILL and o.get("attackId") == UNDERMINE:
+        # Every attack used to score the same, so the first listed (Undermine, 90) always won
+        # over Maximum Drilling (200/330): 462 of 462 Excadrill attacks in v4.1's lost games.
+        return 40, "Undermine: only when Maximum Drilling isn't offered"
     dmg = hits(a, board.opp_active, board)
     opp_a = board.opp_active
     if opp_a is not None and dmg >= opp_a["hp"]:

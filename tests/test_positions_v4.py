@@ -189,14 +189,16 @@ def test_x_boot_powers_the_active_before_excadrill():
 
 
 
-def test_no_drilbur_before_metagross_ex_is_in_play():
-    # drill_late: two Beldum lines but no Metagross ex yet; keep the bench slot (end the turn).
-    me = player(hand=[v1.DRILBUR], active=mon(v1.GENESECT), bench=[mon(v1.BELDUM), mon(v1.BELDUM)])
-    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [{"type": v1.T_PLAY, "index": 0}, END]))
+def test_excadrill_uses_maximum_drilling_not_undermine():
+    # v4.1 lost games (run 20261214-183923): Excadrill chose Undermine (#1747, 90) in 462 of 462 attacks.
+    me = player(active=mon(v1.EXCADRILL, energies=[M_EN, M_EN, M_EN, P_EN, P_EN]), bench=[mon(v1.BELDUM)])
+    opts = [{"type": v1.T_ATTACK, "attackId": v1.UNDERMINE}, {"type": v1.T_ATTACK, "attackId": v1.MAXIMUM_DRILLING}, END]
+    choice, reason = chosen(obs(me, opp(mon(HYDRAPPLE, hp=330, player=1)), opts))
     assert choice == [1], reason
 
 
-def test_drilbur_once_metagross_ex_is_in_play():
-    me = player(hand=[v1.DRILBUR], active=mon(v1.METAGROSS), bench=[mon(v1.BELDUM), mon(v1.METANG)])
-    choice, reason = chosen(obs(me, opp(mon(9003, player=1)), [{"type": v1.T_PLAY, "index": 0}, END]))
+def test_excadrill_still_attacks_with_undermine_alone():
+    me = player(active=mon(v1.EXCADRILL, energies=[M_EN, M_EN]), bench=[mon(v1.BELDUM)])
+    opts = [{"type": v1.T_ATTACK, "attackId": v1.UNDERMINE}, END]
+    choice, reason = chosen(obs(me, opp(mon(9003, hp=60, player=1)), opts))
     assert choice == [0], reason
