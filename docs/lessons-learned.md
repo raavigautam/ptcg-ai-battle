@@ -11,6 +11,17 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Changing rules and deck together hides what helped.** v1 brought both
+  the play rules and the Metal deck and jumped from about 10% to 96% vs `first`, but
+  which change did how much is unknown. Now: change one thing per A/B where possible,
+  or run the missing combinations (v1 rules with the old deck) to separate them.
+
+- **2026-12-14 · Check a strategy's card claims against the card data.** The owner's
+  pasted plan said X-Boot can power Mega Kangaskhan ex and that Latias ex's Skyliner is
+  a retreat you activate. The card list says X-Boot only attaches to Psychic/Metal
+  Pokémon and Skyliner is passive (Basics have no retreat cost). Now: v1's rules follow
+  the card list, and docs/deck.md records each correction.
+
 - **2026-12-14 · The competition card list has the newest sets.** A guess (from outside
   research) said newer sets like DRI, MEG and POR were likely missing; all 60 cards of the
   owner's deck were there, one ID per name. Now: check the card list
@@ -40,6 +51,17 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-14 · Kaggle's step log is offset and its game log uses names.** In
+  `env.steps`, the observation a player answered is in step i and their answer in step
+  i+1; after a game ends, the waiting player keeps a stale observation from the last
+  game. The per-game final states live in `steps[0][0]["visualize"]`, whose log types are
+  names (`"Result"`), not the engine's numbers (23). Now: `kaggle_env_match.py` handles
+  all three when it rebuilds replays.
+
+- **2026-12-14 · `kaggle-environments` ships its own engine build.** Its `cabt` env loads
+  `libcg.so` from the pip package, not from the competition data, so the stage 3 check
+  only needs the built submission. Now: it runs on Railway (see docs/architecture.md §5).
+
 - **Kaggle loads `main.py` with `exec()` in an empty namespace.** No `__file__` or
   `__name__`, the agent is the *last* callable defined, and the agent's folder is on
   `sys.path` only while the file loads. Now: imports go at the top, never inside
@@ -54,6 +76,16 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-14 · New threads start from `main`, not from the branch we work on.** All
+  the docs, the session hook, Railway setup and v1 lived on `railway-runs` and a
+  `claude/...` branch; `main` was 26 commits behind, so a new thread would have seen
+  none of it. Separately, `docs/deck.md` missed a deck change. Now: merge finished work
+  to `main`, and `tools/check_docs.py` (CI + Stop hook) catches changes that skip their doc.
+
+- **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
+  with a commit SHA in the same batch as the commit and push gave "No commit found for
+  SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy.
 
 - **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,
   which can't live in the Claude sandbox, but a presigned link carries its own signature.

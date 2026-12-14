@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (Railway eval runs working end to end; replay viewer on real games).
+Last updated: 2026-12-14 (doc check in CI and a Stop hook; work merged to `main`).
 
 ## 1. Why it's built this way
 
@@ -49,7 +49,7 @@ Last updated: 2026-12-14 (Railway eval runs working end to end; replay viewer on
 | **Railway `kaggle-data` volume** | Private 1 GB disk at `/app/data` on `eval-runs`: the competition data, downloaded once | Hold results; be shared or made public |
 | **Railway `eval-results` bucket** | Keeps every run's `logs/` and `replays/` | Hold competition data |
 | **Kaggle** | Competition data (downloaded per run), submissions, leaderboard | — |
-| **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/` | Play real games |
+| **CI (GitHub Actions)** | `ruff` + `pytest` on push/PR, no `data/`; on PRs, `tools/check_docs.py` fails if a change skips its doc | Play real games |
 
 ## 3. Lifecycle of one run
 
@@ -115,7 +115,7 @@ it runs on Railway or a machine that has them.
 |---|---|---|
 | 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
 | 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
-| 3. Kaggle environment check | Laptop Docker today | **Open:** needs a Railway variant (see §8) |
+| 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
 | 4. Ladder before submitting | Railway | **Not built yet** |
 | 5. Kaggle leaderboard | Kaggle | `scripts/submit.sh`, needs the Kaggle token: **open** how to submit from the cloud |
 
@@ -139,6 +139,8 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 1. Make sure the code to test is committed and pushed (push only with the owner's OK).
 2. Set `RUN_CMD` with `set-variables`, `skipDeploys: true`. Examples:
    - `python tools/run_matches.py agent first -n 2000 --workers 0`
+   - stage 3 (Kaggle's environment):
+     `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200 && python tools/kaggle_env_match.py random -n 200`
    - analysis in the same run:
      `python tools/run_matches.py agent first -n 2000 --workers 0 && python tools/analyze_losses.py replays/*`
 3. Start the run with the connector's `redeploy`, passing `commitSha` (the full 40-character
@@ -211,12 +213,12 @@ For a Claude session asked to run an eval. Use the Railway connector tools.
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | Pushed to `railway-runs`; PR #1 into `main` open for review |
+| Code on GitHub | On `main`: PR #1 (`railway-runs`) and PR #2 (v1, stage 3, doc check) merged 2026-12-14 |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
-| SPRT stopping rule, seeded engine, ladder | Not built |
-| Kaggle env check (stage 3) on Railway | Open |
+| SPRT stopping rule, seeded engine, ladder | Not built. The ladder also needs held-out opponents (CLAUDE.md), none chosen yet |
+| Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Open |
-| Which branch Railway follows long-term | `railway-runs` for now; `main` once merged |
+| Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
 ## 9. Keeping this file current
@@ -226,6 +228,21 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-14: `tools/check_docs.py` added: CI fails a PR whose change skips its doc
+  (deck -> docs/deck.md, runs/infra -> this file, agent -> evals/), and a Claude Code
+  Stop hook asks the session to fix it before finishing. New sessions start from `main`,
+  which had none of these docs; PR #1 and the v1 branch were merged so they do.
+
+- 2026-12-14: Stage 3 passed on Railway for v1 (run `20261214-045537_c053b0b3-63b0-4e`):
+  195–5 vs `first` (97.5% ± 2.2%; local runner 95.8% ± 1.8%), 200–0 vs `random`, 0 errors.
+  `kaggle_env_match.py` now records replays rebuilt from Kaggle's step log.
+
+- 2026-12-14: Stage 3 moved to Railway: the run image installs Kaggle's `cabt` environment
+  (`kaggle-environments` 1.33.3, no extra dependencies) and `rsync` for
+  `build_submission.sh`. `redeploy` with `commitSha` builds commits from any branch of the
+  repo (v1 runs used `claude/admiring-hawking-q1hfck`). `tools/probe.py` prints the
+  observation format from real games; `agents/v0` keeps v0 as a baseline opponent.
 
 - 2026-12-14: Replay viewer ran on real games (run `20261214-035019`, 222 pages). Long mistake
   tags overflowed a phone screen and hid the step controls; fixed by wrapping them.
