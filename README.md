@@ -23,6 +23,7 @@ Any invalid move or exception loses the whole match. Each agent has a 600-second
 budget per game, with no separate per-move limit.
 
 Full game and match rules: [docs/game-rules.md](docs/game-rules.md).
+How runs and evals work (cloud session, Railway, storage): [docs/architecture.md](docs/architecture.md).
 
 ## Repo layout
 

@@ -22,6 +22,10 @@ every game, error analysis before new metrics, code-based evals, no regressions 
   judge. When intended behavior is unclear, ask; don't guess.
 
 Game and match rules, checked against the engine source: `docs/game-rules.md`.
+How code is built, run and evaluated (cloud session, GitHub, Railway eval runs, where data
+and secrets live, the agent playbook for starting runs): `docs/architecture.md`. Read it
+before starting or changing eval runs, and update it in the same commit as any change to
+those things.
 Error analyses go in `evals/error_analysis/`, one file per analysis.
 
 ## Licensing
