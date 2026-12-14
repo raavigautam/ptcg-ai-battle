@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · Four A/B runs chased the wrong cause; reading the games found it.** v4.1 lost
+  15 points to its Drilbur line. Switching off routing, ranks and card entries changed
+  nothing, and a bench-timing guess was nearly shipped. Counting choices in 499 lost games
+  showed Mega Excadrill ex used its 90-damage attack in 462 of 462 attacks: every attack
+  scored the same, so the first listed won. Now: a card with two attacks gets a test that
+  the stronger one is chosen, and an unexplained A/B result is followed by reading games
+  before writing a fix. ([analysis](../evals/error_analysis/2026-12-14_v4.1-drilbur-line.md))
 - **2026-12-14 · A rule that fixed one Mega ex moved the bug to another.** v3 stopped
   promoting an unready Kangaskhan and lowered unready Metagross ex to 8, but left Skarmory ex
   at 45. With Kangaskhan out of the deck, sub-v2 promoted an unready Skarmory and lost it for
