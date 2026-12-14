@@ -11,6 +11,10 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · The competition card list has the newest sets.** A guess (from outside
+  research) said newer sets like DRI, MEG and POR were likely missing; all 60 cards of the
+  owner's deck were there, one ID per name. Now: check the card list
+  (`tools/deck_check.py` on Railway) instead of guessing what the pool contains.
 - **2026-12-14 · The first Mega ex attacking wins the game.** 178 of v0's 186 losses
   to `first` ended with the opponent's Mega ex big attack knocking out our last Pokémon;
   the opponent had a Mega ex out before us in 87% of losses, and in only 24% of wins.

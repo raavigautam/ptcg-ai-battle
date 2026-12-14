@@ -21,9 +21,19 @@ only 4 Basics can become the attacker; 35 energy floods the hand; less search th
 
 ## Candidate deck: Metal pivot-and-accelerate toolbox (owner's pick, 2026-12-14)
 
-**Status: decisions made (below); not yet checked against the competition card list or
-the engine, not in `deck.csv`.** The list lives in
-[`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt); `tools/deck_check.py` checks it.
+**Status: all 60 cards are in the competition card list and the engine accepts and plays
+the deck (2026-12-14). Not in `agent/deck.csv` yet: it waits for the v1 play rules and an
+A/B run.** The list is [`decks/metal_toolbox.txt`](../decks/metal_toolbox.txt), its card
+IDs [`decks/metal_toolbox.csv`](../decks/metal_toolbox.csv); `tools/deck_check.py` checks it.
+
+**Card-list check** (Railway run `20261214-043651_1be24e35-925b-44`, commit d86d79b): every
+card resolved by name to exactly one ID, alternates included (Mega Mawile ex, a 2nd
+Genesect ex). The engine accepted the deck (0 errors in 50 matches). With random play it
+went 3–47 vs `first` (games average 21 turns), which says nothing about the deck yet. Over
+the 112 games every Trainer in the list was offered and played (Rare Candy 33 times),
+abilities were used 577 times and evolutions 127 times, so the cards' effects run.
+Not yet checked: that each card's text in the engine matches the numbers in the play
+rules below.
 
 ### List
 
@@ -110,8 +120,8 @@ and counter-attackers cycle through the Active spot.
 
 | # | Question | Decision | Still to check |
 |---|---|---|---|
-| 1 | Are the cards in the competition card list, and does the engine run them? | Check before anything else: `tools/deck_check.py` on Railway maps each card to its ID, lists missing ones with similar names, and plays the deck vs `first` through the engine. If DRI / MEG / POR are missing, the shell can't be ported 1:1; switch to an engine-supported Metal/Psychic acceleration line rather than playing cards without their effects | Railway run |
-| 2 | Lillie's Clefairy ex and Jellicent ex | **Cut Jellicent ex** (a second evolution line clogs the bench and the rules). **Add 1 Lillie's Clefairy ex for Mega Mawile ex** if the card list has it; otherwise keep Mawile or play a 2nd Genesect ex | Card list |
+| 1 | Are the cards in the competition card list, and does the engine run them? | **Yes, all 60** (see the card-list check above). Was: check before anything else: `tools/deck_check.py` on Railway maps each card to its ID, lists missing ones with similar names, and plays the deck vs `first` through the engine. If DRI / MEG / POR are missing, the shell can't be ported 1:1; switch to an engine-supported Metal/Psychic acceleration line rather than playing cards without their effects | Done |
+| 2 | Lillie's Clefairy ex and Jellicent ex | **Cut Jellicent ex** (a second evolution line clogs the bench and the rules). **Add 1 Lillie's Clefairy ex for Mega Mawile ex** if the card list has it; otherwise keep Mawile or play a 2nd Genesect ex | Done: Clefairy is in the card list |
 | 3 | Rare Candy count | Keep 4 (already 4) | — |
 | 4 | Go first or second? | **Go second** when choosing: Petrel on our first turn, first attachment, and Metagross ex via Rare Candy on our second turn either way. Going first, turn 1 is Items only: Precious Trolley, Buddy-Buddy Poffin (Beldum), Ultra Ball (Latias ex if the Active has a retreat cost, else Beldum), Poké Pad (Beldum), then attach to Kangaskhan if Active, else a benched Beldum | Measure it: v1 choosing first vs second, head to head. With the sample deck and random play, going first won more (26% vs 19%) |
 | 5 | The agent has to play it | v1 play rules below, built together with the deck | Saved-position tests, Railway runs |
@@ -174,8 +184,8 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
 
 ### How it gets adopted
 
-1. Run `tools/deck_check.py decks/metal_toolbox.txt --games 50` on Railway: every card
-   found, 60 IDs printed, 0 errors when played. Swap in alternates for missing cards.
+1. ~~Run `tools/deck_check.py decks/metal_toolbox.txt --games 50` on Railway~~ Done
+   2026-12-14: all found, 0 errors.
 2. Saved-position tests for its key plays (X-Boot targets, free retreat out of a
    knockout, Boss's Orders for the last prizes).
 3. Eval stage 2 on Railway: the same agent with the current deck vs with the candidate,
@@ -189,3 +199,5 @@ Metagross ex is in play by our second turn, Run Errand uses per game.
 - 2026-12-14: Owner's decisions: Lillie's Clefairy ex in for Mega Mawile ex, Jellicent ex
   cut, go second, v1 play rules recorded. List in `decks/metal_toolbox.txt`, checker
   `tools/deck_check.py` added.
+- 2026-12-14: Card-list check passed on Railway (run `20261214-043651_1be24e35-925b-44`):
+  all 60 cards found, engine accepts and plays the deck. IDs in `decks/metal_toolbox.csv`.
