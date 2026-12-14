@@ -11,6 +11,15 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-14 · A deck change shipped a card the rules don't know.** The v3 deck added
+  Meowth ex (1071), but `agent/main.py` has no entry for it: it can't tell when Meowth ex
+  can attack, reads its retreat cost as 9, and may start it Active. Found by the Flash
+  analyst, confirmed in the code. Now: every Pokémon in `agent/deck.csv` needs an entry in
+  `POKEMON` (worth a test).
+- **2026-12-14 · Gemini's citations are often wrong.** The Hydrogen manager opened 4 games
+  Flash cited and found several misread turns (energy said missing was attached; a
+  4-card hand called 11). Now: open each cited turn before writing a rule or a test from it.
+
 - **2026-12-14 · A first-option pilot makes the ladder too easy.** v2 beat 22 of 30 pool
   decks 96–100% when they were played by `agents/pilot`, but went 8–17 against the same
   decks on Kaggle. Kaggle's simulator can't help: it only offers `random` and `first`, and
