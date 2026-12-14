@@ -55,8 +55,8 @@ Things to measure before building:
 | Live game untouched | Yes, 18 of 18. All 3 games finished normally after the searches, in the same process |
 | Speed | 0.08–0.33 ms per step; a whole turn (1–14 steps) 0.3–2.7 ms |
 | Branching | Every root option stepped from one state in 0.4–2.4 ms (3–14 options). Twice 0 ok: multi-pick choices (`minCount` > 1), which the probe skipped; the pilot must answer those with a full pick |
-| Same guesses twice | Same end in 12 of 18. The engine still draws its own randomness inside a search (shuffles, coin flips) |
-| New guesses | End changed in 7 of 18 |
+| Same guesses twice | Same end in 12 of the 16 checks the log returned. The engine still draws its own randomness inside a search (shuffles, coin flips) |
+| New guesses | End changed in 7 of 16 |
 
 **What it means for the pilot:**
 - Fast enough for real search: about 1,000 whole-turn rollouts cost about 1–2 seconds.
