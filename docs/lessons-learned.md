@@ -11,6 +11,15 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · An A/B in the mirror can't measure a fix for something the mirror never
+  does.** `round_reset` vs v6 gave exactly 1000–1000 with every pair split: v6's stale
+  per-game fields (item-lock turn, walls, a pending hit) only fire against decks that lock
+  items or wall us, which the v6 mirror never does. The same run hinted the runner's `round`
+  never reached the agent (`setdefault` can't overwrite a key the engine already sends), so
+  the reset now also fires on the turn going back. Now: before an A/B, name the games where
+  the change can fire and play those; and a fix that relies on an input checks the input
+  arrives. ([record](../evals/2026-12-15_v7-step2.md))
+
 - **2026-12-15 · The smallest fix in the analysis was the biggest one in the A/B.** Latias ex's
   locked turn looked minor (8 turns in sub-v5's losses, 6 in wins), but reading the lock from
   the engine's options (a ready Active with no attack offered) was worth +4.5 points vs sub-v5,

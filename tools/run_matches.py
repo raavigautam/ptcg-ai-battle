@@ -132,11 +132,12 @@ def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
         return None, start.errorPlayer, {"deck_error": start.errorType}
     stats = {"decisions": [0, 0], "time": [0.0, 0.0], "max_time": [0.0, 0.0], "fallbacks": [0, 0]}
     log({"event": "start", "decks": [list(decks[0]), list(decks[1])], "reverse": reverse,
-         **({"engine_seed": seed} if seed is not None else {})})
+         **({"engine_seed": seed} if seed is not None else {}),
+         **({"engine_round": obs["current"].get("round", "absent")} if round_no is not None else {})})
     try:
         while obs["current"]["result"] < 0:
             if round_no is not None:
-                obs["current"].setdefault("round", round_no)
+                obs["current"]["round"] = round_no
             p = obs["current"]["yourIndex"]
             t0 = time.perf_counter()
             try:
