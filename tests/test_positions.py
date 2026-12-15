@@ -57,7 +57,7 @@ def play(i):
 
 def chosen(o, memory=None):
     v1._memory.update({"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None, "xboot": None,
-                       **(memory or {})})
+                       "walls": set(), "hit": None, **(memory or {})})
     choice, reason = v1.choose(o)
     assert v1.is_valid(choice, o["select"]), (choice, reason)
     return choice, reason

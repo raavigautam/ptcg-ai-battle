@@ -313,6 +313,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-15: `scripts/rule_buildup.sh` lists v6's switches (`seen_wall`, `keep_nonex`,
+  `recycler_type`, `attack_lock`); `agents/v5` freezes sub-v5 as an A/B baseline (`OPP=agents/v5`).
+
 - 2026-12-14: sub-v5 (v5, `main` `2992ddf`) submitted from Railway with the stage 3 gate in the
   same `RUN_CMD` (run `20261214-214143_b4d28df3-470e-45`), ref 59888393, §8.
 

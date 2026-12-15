@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v5: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v6: rules for the Metal toolbox deck.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -50,6 +50,13 @@ where its type counts, read from `select.contextCard` (`xboot_type`); a walled A
 retreat into a bench attacker that does damage (`paid_retreat`); no Lillie's Determination,
 Ultra Ball, Poké Pad or Flip the Script with 8 or fewer cards in the deck (`low_deck`); against
 Crustle, Ultra Ball keeps Deoxys or the last Metang (`crustle_keep`).
+v6 (docs/strategy/v6.md, from sub-v5's leaderboard losses): a Pokémon that keeps its HP after
+our attack is a wall for the rest of the game, whatever its card (`seen_wall`: damage() reads
+0, so paid retreat, Boss's Orders at 86 and Deoxys as attacker follow); against any wall Ultra
+Ball keeps Deoxys and Metang and Night Stretcher brings them back (`keep_nonex`); Energy
+Recycler at 93 when one energy type is down to 1 in the deck with 2+ discarded
+(`recycler_type`); a ready Active the engine offers no attack (Latias ex after Eon Blade)
+counts as unable to attack when deciding to retreat (`attack_lock`). Deck: 9 Metal, 2 Deoxys.
 This file reads the observation as a plain dict and doesn't import the engine's `cg`
 package, so it loads on CI without `data/`.
 """
@@ -125,7 +132,10 @@ ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETC
 
 # Per-game memory (reset when the deck is requested at the start of each game).
 _memory = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
-           "xboot": None}
+           "xboot": None, "walls": set(), "hit": None}
+# v6 Fix 1 (`seen_wall`): an attack expected to do at least this much that leaves the target's
+# HP unchanged marks the target's card as a wall (smaller hits could be undone by a Potion).
+WALL_MIN_HIT = 50
 
 # Main-phase option types.
 T_NUMBER, T_YES, T_NO, T_CARD = 0, 1, 2, 3
@@ -341,6 +351,8 @@ def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int
         return 0
     if target["id"] == CRUSTLE and attacker_id not in NON_EX:
         return 0  # Mysterious Rock Inn
+    if "seen_wall" not in OFF and (target["id"], attacker_id not in NON_EX) in _memory.get("walls", ()):
+        return 0  # v6 Fix 1: this card took no damage from a hit like this one earlier in the game
     dmg = info[5]
     if attacker_id == CLEFAIRY:
         dmg += 20 * bench_count
@@ -355,10 +367,14 @@ def damage(attacker_id: int, target: dict | None, board: Board, bench_count: int
 
 
 def crustle_wall(board: Board) -> bool:
-    """The opponent has Crustle (or Dwebble, which evolves into it) in play or discard."""
-    seen = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
-    seen += [c["id"] for c in (board.opp.get("discard") or [])]
-    return CRUSTLE in seen or DWEBBLE in seen
+    """The opponent has Crustle (or Dwebble, which evolves into it) in play or discard, or (v6
+    Fix 1) a Pokémon in play that took no damage from one of our ex this game (Sylveon,
+    Cornerstone Mask Ogerpon ex): our non-ex attackers are the answer to both."""
+    in_play = [p["id"] for p in [board.opp_active, *board.opp_bench] if p]
+    seen = in_play + [c["id"] for c in (board.opp.get("discard") or [])]
+    if CRUSTLE in seen or DWEBBLE in seen:
+        return True
+    return "seen_wall" not in OFF and any((cid, True) in _memory.get("walls", ()) for cid in in_play)
 
 
 def dragon_seen(board: Board) -> bool:
@@ -617,6 +633,8 @@ def recover_value(card_id: int | None, board: Board) -> int:
         return 100
     if card_id == METANG and crustle_wall(board) and not board.has(METANG):
         return 98
+    if card_id == METANG and "keep_nonex" not in OFF and crustle_wall(board) and board.count(METANG) < 2:
+        return 97  # v6: a second non-ex attacker against a wall
     if card_id == DEOXYS and crustle_wall(board) and not board.has(DEOXYS):
         return 99
     v = {METAGROSS: 90, BELDUM: 85 if board.beldum_lines() < 2 else 55, METANG: 60,
@@ -645,7 +663,14 @@ def keep_value(card_id: int, board: Board) -> int:
         return 60 if not board.has(KANGASKHAN) else 20
     if card_id == EXCADRILL:
         return 85 if hand.count(EXCADRILL) <= 1 and not board.has(EXCADRILL) else 20
-    if "crustle_keep" not in OFF and crustle_wall(board):
+    if "keep_nonex" not in OFF and crustle_wall(board):
+        # v6 Fix 1: against any wall, Ultra Ball keeps both non-ex attackers. sub-v5 discarded
+        # Metang 8 times in 10 Crustle games, because v5 kept it only with no Deoxys around.
+        if card_id == DEOXYS and hand.count(DEOXYS) <= 1:
+            return 120
+        if card_id == METANG and hand.count(METANG) <= 1:
+            return 115
+    elif "crustle_keep" not in OFF and crustle_wall(board):
         # v5 Fix 4: Crustle takes no damage from our ex, so Ultra Ball must not discard our
         # non-ex attackers: Deoxys, else the last Metang.
         if card_id == DEOXYS and not board.has(DEOXYS):
@@ -660,7 +685,7 @@ def keep_value(card_id: int, board: Board) -> int:
     if card_id == PETREL:
         return 55 if hand.count(PETREL) <= 1 else 30
     if card_id == ENERGY_RECYCLER:
-        low = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC) <= 4
+        low = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC) <= 4 or recycler_needed(board)
         return 55 if low and hand.count(ENERGY_RECYCLER) <= 1 else 15
     if card_id == FEZANDIPITI:
         return 55 if not board.has(FEZANDIPITI) else 10
@@ -742,6 +767,8 @@ def score_play(cid, board: Board) -> tuple[int, str]:
     if cid == FULL_METAL_LAB:
         ours = any(p["id"] in (METAGROSS, SKARMORY, GENESECT, BELDUM, METANG, EXCADRILL) for p in board.in_play)
         return (60, "Full Metal Lab") if ours and not board.metal_lab_up() else (0, "Lab later")
+    if cid == ENERGY_RECYCLER and recycler_needed(board):
+        return 93, "Energy Recycler: out of one energy type, before X-Boot"
     if cid == ENERGY_RECYCLER:
         in_discard = sum(1 for c in board.discard if c in (E_METAL, E_PSYCHIC))
         in_deck = board.in_deck(E_METAL) + board.in_deck(E_PSYCHIC)
@@ -751,6 +778,7 @@ def score_play(cid, board: Board) -> tuple[int, str]:
             else any(c in (METAGROSS, LATIAS, KANGASKHAN, BELDUM, SKARMORY, EXCADRILL) for c in board.discard)
         key = "priority_fix" not in OFF and any(
             c in (METAGROSS, EXCADRILL) or (c == DEOXYS and deoxys_matchup(board))
+            or (c == METANG and "keep_nonex" not in OFF and crustle_wall(board))
             or (c == CLEFAIRY and dragon_seen(board)) for c in board.discard if recover_value(c, board) >= 75)
         if key:
             return 95, "Night Stretcher: a key Pokémon, before the attack"
@@ -766,7 +794,7 @@ def score_supporter(cid, board: Board) -> tuple[int, str]:
             win = opp_prize_value(ko) >= board.my_prizes
             return (95 if win else 85), "Boss's Orders for a knockout" + (" (wins)" if win else "")
         if wall_target(board) is not None:
-            return 84, "Boss's Orders around a wall"
+            return (84 if "seen_wall" in OFF else 86), "Boss's Orders around a wall"
         return 0, "Boss later"
     if cid == JUDGE:
         opp_hand = board.opp.get("handCount", 0)
@@ -937,13 +965,35 @@ def score_retreat(board: Board) -> tuple[int, str]:
     if "paid_retreat" not in OFF and opp_a is not None and a["id"] in POKEMON and a["id"] != SKARMORY and cost > 0 \
             and damage(a["id"], opp_a, board) == 0 and hits(target, opp_a, board) > 0:
         return 66, "retreat (paid): our Active does no damage to theirs"
-    my_dmg = hits(a, opp_a, board) if ready(a) else 0
+    can_attack = ready(a) and not attack_locked(board)
+    my_dmg = hits(a, opp_a, board) if can_attack else 0
     their_dmg = hits(target, opp_a, board)
     if "retreat_ko" not in OFF and opp_a is not None and their_dmg >= opp_a["hp"] > my_dmg:
         return 65, "pivot for the knockout"
-    if their_dmg > my_dmg and (cost == 0 or not ready(a)):
+    if their_dmg > my_dmg and (cost == 0 or not can_attack):
         return 64, "pivot to a stronger attacker"
     return 0, "stay"
+
+
+def attack_locked(board: Board) -> bool:
+    """v6 Fix 3: our Active has the energy for its attack, but the engine offers no attack
+    (Latias ex after Eon Blade, Metang after its attack: "can't attack during your next
+    turn"). Read from the options rather than tracked, so any such lock counts. Not on the
+    game's first turn, when the player going first can't attack at all."""
+    a = board.active
+    if "attack_lock" in OFF or a is None or not ready(a) or board.turn < 2:
+        return False
+    if board.sel.get("context") != X_MAIN:
+        return False
+    return not any(o.get("type") == T_ATTACK for o in board.sel["option"])
+
+
+def recycler_needed(board: Board) -> bool:
+    """v6 Fix 2: one energy type is (nearly) gone from the deck and two or more are in the
+    discard: Energy Recycler refills it before X-Boot looks for it."""
+    if "recycler_type" in OFF:
+        return False
+    return any(board.in_deck(e) <= 1 and board.discard.count(e) >= 2 for e in (E_METAL, E_PSYCHIC))
 
 
 def score_attack(o: dict, board: Board) -> tuple[int, str]:
@@ -1134,12 +1184,38 @@ def choose(obs: dict) -> tuple[list[int], str]:
             end = [i for i, o in enumerate(select["option"]) if o.get("type") == T_END]
             if end:
                 return [end[0]], "end turn"
+        if select["option"][best].get("type") == T_ATTACK:
+            note_hit(board)
         return [best], scored[best][1]
     return choose_other(board)
 
 
+def note_hit(board: Board) -> None:
+    """v6 Fix 1: we are attacking their Active; remember its HP to see whether it took damage."""
+    a, t = board.active, board.opp_active
+    if a is None or t is None or a["id"] not in POKEMON:
+        return
+    if hits(a, t, board) >= WALL_MIN_HIT:
+        _memory["hit"] = {"turn": board.turn, "serial": t.get("serial"), "id": t["id"],
+                          "hp": t.get("hp"), "ex": a["id"] not in NON_EX}
+
+
+def check_hit(board: Board) -> None:
+    """On a later turn: if the Pokémon we hit is still in play, same card, same HP, the hit
+    did nothing. Its card is a wall against our ex (or non-ex) attackers for the rest of the game."""
+    hit = _memory.get("hit")
+    if not hit or hit["turn"] == board.turn:
+        return
+    _memory["hit"] = None
+    for p in [board.opp_active, *board.opp_bench]:
+        if p is not None and p.get("serial") == hit["serial"] and p["id"] == hit["id"] and p.get("hp") == hit["hp"]:
+            _memory.setdefault("walls", set()).add((hit["id"], hit["ex"]))
+
+
 def remember(board: Board) -> None:
-    """Track, per game: was one of our Pokémon knocked out last turn, are we Item-locked."""
+    """Track, per game: was one of our Pokémon knocked out last turn, are we Item-locked,
+    which of their Pokémon took no damage from our attack."""
+    check_hit(board)
     if _memory["turn"] != board.turn:
         prev = _memory["opp_prizes"]
         _memory["ko_last_turn"] = prev is not None and board.opp_prizes < prev
@@ -1170,7 +1246,8 @@ def random_choice(select: dict) -> list[int]:
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
-        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None)
+        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None,
+                       walls=set(), hit=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
 

@@ -6,10 +6,11 @@
 #   RULES="judge stretcher" ./scripts/rule_buildup.sh
 #   AGENT=/tmp/v3deck ./scripts/rule_buildup.sh  (a folder with main.py + deck.csv, e.g. another deck)
 #   SET="xboot_type paid_retreat low_deck crustle_keep" ./scripts/rule_buildup.sh
+#   SET="seen_wall keep_nonex recycler_type attack_lock" ./scripts/rule_buildup.sh   (v6)
 #     (only these rules are switched; every other rule stays on: v5's fixes on top of v4.1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ALL="${SET:-kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix active_first drilling xboot_type paid_retreat low_deck crustle_keep}"
+ALL="${SET:-kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_promote spread_bench stretcher mega_pivot excadrill psychic_ko engine_first priority_fix active_first drilling xboot_type paid_retreat low_deck crustle_keep seen_wall keep_nonex recycler_type attack_lock}"
 RULES="${RULES:-$ALL}"
 N="${N:-2000}"
 OPP="${OPP:-agents/v2}"
