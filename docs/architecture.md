@@ -331,6 +331,10 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-15: v8 step 1: `tools/build_card_table.py` (Railway, needs `data/`) writes the derived
+  numbers-only card table `agent/card_table.json` (git-ignored; owner's audit decision, §4 data
+  rules unchanged: no names or text). `--report` prints how the CSV columns parsed.
+
 - 2026-12-15: v8 step 1 ([strategy](strategy/v8.md)): `tools/value_data_probe.py` (Railway: Kaggle
   token, card data, bucket keys) checks the training data for the value model: Kaggle's daily
   episode datasets (manifest, one replay, downloaded to a temp folder and deleted), our own

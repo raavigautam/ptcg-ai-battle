@@ -30,3 +30,6 @@ reports/
 .DS_Store
 .vscode/
 .idea/
+
+# v8 derived card table: built from data/ at packaging time (tools/build_card_table.py)
+agent/card_table.json
