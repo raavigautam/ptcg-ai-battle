@@ -39,6 +39,10 @@ try:  # the engine package: on sys.path in run_matches workers and in a Kaggle a
     from cg import api
 except ImportError:  # CI without data/: probes do nothing
     api = None
+try:  # v8 learned leaf value (numpy); without it evaluate() falls back to the six terms
+    import value_model
+except ImportError:
+    value_model = None
 
 LOG_PATH = os.environ.get("SEARCH_SMOKE_LOG")
 # Test-only: scales every search time budget (e.g. 0.1 for fast A/Bs; v7.md, step 1).
@@ -239,11 +243,37 @@ def eval_terms(obs: dict, me: int) -> dict:
     return t
 
 
-def evaluate(obs: dict, me: int) -> float:
-    """Leaf score for player `me`: +/-WIN for a decided game, else the sum of the six terms."""
+# v8 (docs/strategy/v8.md, step 3): a non-terminal leaf scores (V - 0.5) * 2 * VALUE_SCALE, V the
+# learned P(win) for `me`; decided games stay +/-WIN. AGENT_OFF=value_model (test-only) keeps v7's
+# six terms, as does a missing weights file or card table (value_model.get() is None).
+VALUE_SCALE = 1000.0
+USE_VALUE = "value_model" not in set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
+
+
+def heuristic(obs: dict, me: int) -> float:
+    """v7's leaf score: +/-WIN for a decided game, else the sum of the six terms."""
     res = obs["current"].get("result", -1)
     if res is not None and res >= 0:
         return 0.0 if res == 2 else (WIN if res == me else -WIN)
+    return sum(eval_terms(obs, me).values())
+
+
+def leaf_model():
+    return value_model.get() if value_model is not None and USE_VALUE else None
+
+
+def evaluate(obs: dict, me: int) -> float:
+    """Leaf score for player `me`: +/-WIN for a decided game, else the learned value (v8) or,
+    without a model, the six terms."""
+    res = obs["current"].get("result", -1)
+    if res is not None and res >= 0:
+        return 0.0 if res == 2 else (WIN if res == me else -WIN)
+    model = leaf_model()
+    if model is not None:
+        try:
+            return (model.value(obs, me) - 0.5) * 2 * VALUE_SCALE
+        except Exception:  # noqa: BLE001, S110 - a bad leaf must never break a move
+            pass
     return sum(eval_terms(obs, me).values())
 
 

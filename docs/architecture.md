@@ -340,6 +340,11 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   reach), g2 (hand by kind, tools, abilities, stadium) and g3 (Pokémon-id counts) from the boards
   and keeps each only if held-out MLP AUC rises by `--min-gain` (0.002); the weights file records
   its groups and vocabulary.
+- 2026-12-15: v8 step 3 wiring: `search_core.evaluate` scores non-terminal leaves with the learned
+  value when `agent/value_weights.npz` and `agent/card_table.json` are both present (else v7's six
+  terms, now `heuristic()`); `AGENT_OFF=value_model` switches it off for A/Bs.
+  `scripts/build_submission.sh` builds the card table into the archive whenever weights are
+  shipped, and fails without it, so it must run where `data/` is (Railway).
 
 - 2026-12-15: v8 step 2 tooling: the run image installs scikit-learn (`requirements.txt`; training
   only, the submission stays numpy). `tools/train_value_model.py` trains the value model on an

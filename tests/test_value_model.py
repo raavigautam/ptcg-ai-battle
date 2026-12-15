@@ -70,3 +70,14 @@ def test_groups_and_vocab_come_from_the_weights():
     a["vocab"] = np.array([7, 8])
     with pytest.raises(ValueError):
         vm.ValueModel(a)
+
+
+def test_shipped_model_needs_the_card_table(monkeypatch, tmp_path):
+    np.savez(tmp_path / "w.npz", **arrays())
+    monkeypatch.setattr(vm.ValueModel, "load", classmethod(lambda cls, path=None: cls(dict(np.load(tmp_path / "w.npz")))))
+    for table, expect_model in (({}, False), ({1: [0] * 17}, True)):
+        monkeypatch.setattr(vm, "_tried", False)
+        monkeypatch.setattr(vm, "_model", None)
+        monkeypatch.setattr(vf, "_table", table)
+        assert (vm.get() is not None) is expect_model
+    vf._table = None

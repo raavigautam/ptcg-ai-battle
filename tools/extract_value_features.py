@@ -15,7 +15,7 @@ Sources:
           Many runs kept only player A's losses; a folder whose sampled games are (almost) all
           A losses is dropped at the end, so the labels aren't skewed.
 
-Samples (the state v7 scores: search_core.evaluate at the start of our next turn): for each
+Samples (the state v7 scores: search_core.heuristic at the start of our next turn): for each
 game, the first decision of every turn made by that turn's owner, from the owner's own
 observation (value_features.extract never reads the opponent's hand). Label 1 if the owner
 won the game, 0 if they lost; draws and games under 3 turns are dropped. Each sample also
@@ -86,7 +86,7 @@ def samples_from_game(lines: list[dict], winner) -> list[tuple]:
             continue
         seen.add((t, p))
         board = zlib.compress(json.dumps(vf.compact(obs, p), separators=(",", ":")).encode())
-        out.append((vf.extract(obs, p), int(winner == p), search_core.evaluate(obs, p), p, t, board))
+        out.append((vf.extract(obs, p), int(winner == p), search_core.heuristic(obs, p), p, t, board))
     turns = {r[4] for r in out}
     return out if len(turns) >= MIN_TURNS else []
 

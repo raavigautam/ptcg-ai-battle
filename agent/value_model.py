@@ -59,12 +59,13 @@ _tried = False
 
 
 def get() -> ValueModel | None:
-    """The shipped model, or None if value_weights.npz is missing or doesn't match."""
+    """The shipped model, or None if value_weights.npz is missing or doesn't match, or the card
+    table it was trained with is missing (its features would be wrong)."""
     global _model, _tried
     if not _tried:
         _tried = True
         try:
-            _model = ValueModel.load()
+            _model = ValueModel.load() if vf.has_table() else None
         except (OSError, ValueError, KeyError):
             _model = None
     return _model
