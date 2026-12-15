@@ -10,11 +10,24 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
-**The v4.1 Metal toolbox** (`decks/metal_toolbox_v4_1.csv`, list in
-[`decks/metal_toolbox_v4_1.txt`](../decks/metal_toolbox_v4_1.txt)), since 2026-12-14, for agent
-v4.1 (strategy: [docs/strategy/v4.1.md](strategy/v4.1.md)). Under test: v4.1 is 36.9% vs v2 with this deck; the same deck with sub-v3's rules is 46.8%. The v4 deck
-(`decks/metal_toolbox_v4.txt`) failed stage 2: 37.9% vs v2 even with the old rules.
-`agents/sub_v3` keeps the previous agent and deck (sub-v3) as a baseline.
+**The v6 Metal toolbox** (`decks/metal_toolbox_v6.csv`, list in
+[`decks/metal_toolbox_v6.txt`](../decks/metal_toolbox_v6.txt)), since 2026-12-15, for agent v6
+(strategy: [docs/strategy/v6.md](strategy/v6.md)). 18 Pokémon / 28 Trainers / 14 Energy. Changes
+from the v4.1 deck (used by v4.1, sub-v4 and sub-v5): **+2 Basic Metal Energy (7 → 9)**, **+1
+Deoxys (1 → 2)**, −1 Steven's Metang (3 → 2), −1 Poké Pad (3 → 2), −1 Full Metal Lab (1 → 0).
+Why (owner, from the [sub-v5 analysis](../evals/error_analysis/2026-12-15_sub-v5-leaderboard.md)):
+101 of 137 turns without an attack in sub-v5's losses had no energy in hand, and against Crustle
+one more non-ex hit would have finished a 30-HP Crustle. How it plays: as v4.1, plus v6's rules
+(Deoxys and Metang are kept and brought back against any wall; Energy Recycler refills a type
+that runs out). Petrel can no longer fetch Full Metal Lab. Under test: deck alone vs sub-v5 and
+rules alone are measured apart (stage 2). `agents/v5` keeps sub-v5 (v4.1 deck) as the baseline.
+
+## Previous deck: the v4.1 Metal toolbox (v4.1, sub-v4, sub-v5; kept in `agents/v4` and `agents/v5`)
+
+`decks/metal_toolbox_v4_1.csv`, list in [`decks/metal_toolbox_v4_1.txt`](../decks/metal_toolbox_v4_1.txt):
+12 energy (7 Metal, 5 Psychic), 1 Deoxys, 3 Metang, 3 Poké Pad, 1 Full Metal Lab. v4.1 was 36.9%
+vs v2 with it. The v4 deck (`decks/metal_toolbox_v4.txt`) failed stage 2: 37.9% vs v2 even with
+the old rules. `agents/sub_v3` keeps the agent and deck before it (sub-v3).
 
 ## Previous deck: the v3 Metal toolbox (v3, sub-v2 and sub-v3, kept in `agents/v3` and `agents/sub_v3`)
 
@@ -327,3 +340,5 @@ tuning). See `docs/architecture.md` §6.8.
 - 2026-12-14: v3 rules (same deck) and the v3 candidate deck list; see `evals/2026-12-14_v3-run.md`.
 - 2026-12-14: v3 play rules note (owner's guardrails, under test) added to the v3 section.
 - 2026-12-14: Opponent pool section: `decks/pool/` for ladder opponents.
+- 2026-12-15: `agent/deck.csv` is the v6 deck (9 Metal / 5 Psychic, 2 Deoxys, 2 Metang, 2 Poké Pad,
+  no Full Metal Lab), owner's v6 strategy doc; v4.1 deck moves to "Previous" (`agents/v5`).
