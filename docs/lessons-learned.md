@@ -254,6 +254,10 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-15 · One timed-out file failed a 5,000-file fetch.** `fetch_runs.py get` stopped on
+  the bucket's first HTTP 408, so the search diagnostics never ran. Now: each file is retried
+  4 times, and `get <run> logs replays/<folder>` downloads only what a tool needs.
+
 - **2026-12-14 · A stale `origin/main` made the doc check blame merged work.** A cloud
   session's clone held an old `origin/main`, so the Stop hook counted every commit merged
   since (including `agents/v2`, `agents/v3`) as this session's change and asked for v2/v3

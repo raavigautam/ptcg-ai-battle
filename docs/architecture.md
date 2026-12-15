@@ -336,6 +336,7 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   (§7); search records also log `round_reset` resets, walls and the candidate options.
   `tools/search_diagnostics.py replays/<run> <search log>` (Railway: needs card data) prints
   per-turn decision counts, the 2-ply check and sample overrides. PR #20 (step 3) merged.
+  `fetch_runs.py get <run> [subfolders...]` retries each file and can fetch only some folders.
 
 - 2026-12-15: v7 step 3 ([record](../evals/2026-12-15_v7-step3.md)): the agent searches at
   high-leverage picks and ships `agent/deck_prior.json` (21 real pool decks, held-out ones

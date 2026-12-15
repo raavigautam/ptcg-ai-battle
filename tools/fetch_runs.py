@@ -2,6 +2,7 @@
 
   python tools/fetch_runs.py list            # run ids, newest last, with each run's summary
   python tools/fetch_runs.py get <run_id>    # into runs/<run_id>/ locally (git-ignored)
+  python tools/fetch_runs.py get <run_id> logs replays/<folder>   # only these subfolders
 
 Needs the same S3_* variables as railway/upload_results.py (copy them from the bucket's
 Credentials tab in Railway). Downloaded replays work with tools/narrate.py and
@@ -11,6 +12,7 @@ tools/analyze_losses.py.
 import json
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -51,29 +53,39 @@ def list_runs(s3, bucket):
                   f"  workers {s.get('workers', 1)}  {s['seconds']}s")
 
 
-def get_run(s3, bucket, run_id, dest_root=ROOT / "runs"):
+def get_run(s3, bucket, run_id, subdirs=(), dest_root=ROOT / "runs", attempts=4):
+    """Download a run (or only `subdirs` of it). Each file is retried `attempts` times, so one
+    slow request (the bucket answered HTTP 408 once, 2026-12-15) doesn't fail a whole fetch."""
     prefix = f"runs/{run_id}/"
-    todo = list(keys(s3, bucket, prefix))
+    prefixes = [prefix + d.strip("/") + "/" for d in subdirs] or [prefix]
+    todo = [k for p in prefixes for k in keys(s3, bucket, p)]
 
     def get(key: str) -> None:
         dest = dest_root / run_id / key[len(prefix):]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        s3.download_file(bucket, key, str(dest))
+        for attempt in range(attempts):
+            try:
+                s3.download_file(bucket, key, str(dest))
+                return
+            except Exception:  # retried, then re-raised
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(2 * (attempt + 1))
 
     with ThreadPoolExecutor(max_workers=16) as pool:
-        list(pool.map(get, todo))  # re-raises the first failure
+        list(pool.map(get, todo))  # re-raises a file's last failure
     n = len(todo)
     print(f"Downloaded {n} files to {(dest_root / run_id).relative_to(ROOT)}/")
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("list", "get") or (sys.argv[1] == "get" and len(sys.argv) != 3):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("list", "get") or (sys.argv[1] == "get" and len(sys.argv) < 3):
         sys.exit(__doc__)
     s3, bucket = client(), os.environ["S3_BUCKET"]
     if sys.argv[1] == "list":
         list_runs(s3, bucket)
     else:
-        get_run(s3, bucket, sys.argv[2])
+        get_run(s3, bucket, sys.argv[2], sys.argv[3:])
 
 
 if __name__ == "__main__":
