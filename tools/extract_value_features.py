@@ -29,11 +29,13 @@ is written every --checkpoint tasks, and --max-minutes stops new work in time.
 """
 
 import argparse
+import collections
 import csv
 import gzip
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -227,6 +229,12 @@ def losses_only(folder_stats: dict) -> set[str]:
     return bad
 
 
+def error_kind(status: str) -> str:
+    """An error status without episode ids, file names and numbers, so throttling, 404s and
+    timeouts count as one kind each."""
+    return re.sub(r"\d+", "N", re.sub(r"\S+\.json", "<file>", status))[:120]
+
+
 def boards_path(npz: Path) -> Path:
     return npz.with_name(npz.stem + "_boards.jsonl.gz")
 
@@ -261,6 +269,8 @@ def main() -> int:
     ap.add_argument("--max-minutes", type=float, default=80)
     ap.add_argument("--checkpoint", type=int, default=300)
     ap.add_argument("--name", default="v8_train")
+    ap.add_argument("--kaggle-breaker", type=int, default=25,
+                    help="stop Kaggle downloads after this many fail in a row (throttling)")
     args = ap.parse_args()
 
     if not vf.has_table():
@@ -278,6 +288,8 @@ def main() -> int:
     rows: list[tuple] = []
     stats = {"ok": 0, "not_done": 0, "error": 0, "games": [0, 0], "seconds": []}
     errors: list[str] = []
+    kinds: collections.Counter = collections.Counter()  # error messages by kind (file names stripped)
+    streak, skipped = 0, 0  # consecutive Kaggle errors; Kaggle tasks dropped once it refuses
     folder_stats: dict[str, list[int]] = {}
     out = OUT_DIR / f"{args.name}.npz"
     deadline = t_start + args.max_minutes * 60
@@ -289,6 +301,7 @@ def main() -> int:
                 "task_s_mean": round(sum(stats["seconds"]) / max(1, len(stats["seconds"])), 2),
                 "minutes": round((time.time() - t_start) / 60, 1), "args": vars(args),
                 "folders_dropped": sorted(losses_only(folder_stats)), "first_errors": errors[:10],
+                "error_kinds": kinds.most_common(10), "kaggle_skipped": skipped,
                 "features": vf.NAMES}
 
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
@@ -298,6 +311,10 @@ def main() -> int:
                 spec = next(todo, None)
                 if spec is None:
                     break
+                if spec["src"] == SRC_KAGGLE and streak >= args.kaggle_breaker:
+                    skipped += 1  # Kaggle is refusing downloads: keep the bucket games going,
+                    if skipped % 100:  # and try one Kaggle episode in 100 in case it recovers
+                        continue
                 running.add(pool.submit(task, spec))
             if not running:
                 break
@@ -311,6 +328,12 @@ def main() -> int:
                 stats[key] += 1
                 if key == "error":
                     errors.append(f"{spec.get('file') or spec.get('key')}: {st}")
+                    kinds[error_kind(st)] += 1
+                if spec["src"] == SRC_KAGGLE:
+                    streak = streak + 1 if key == "error" else 0
+                    if streak == args.kaggle_breaker:
+                        print(f"{streak} Kaggle downloads failed in a row ({kinds.most_common(1)}): "
+                              "skipping the remaining Kaggle episodes", flush=True)
                 stats["games"][spec["src"]] += r["games"]
                 stats["seconds"].append(r.get("seconds", 0))
                 if spec["src"] == SRC_BUCKET and r.get("decided"):
@@ -322,6 +345,8 @@ def main() -> int:
                 if done % 100 == 0:
                     print(f"[{done}/{len(specs)}] samples {len(rows)} ok {stats['ok']} not_done {stats['not_done']} "
                           f"errors {stats['error']} {round((time.time() - t_start) / 60, 1)} min", flush=True)
+                    if kinds:
+                        print(f"  error kinds: {kinds.most_common(3)}", flush=True)
                 if done % args.checkpoint == 0:
                     save(out, rows, losses_only(folder_stats), folders, summary())
     if done < len(specs):
@@ -338,6 +363,10 @@ def main() -> int:
           f"{s['minutes']} min", flush=True)
     for e in errors[:5]:
         print(f"  error: {e}")
+    for k, n in kinds.most_common(5):
+        print(f"  error kind ({n}): {k}")
+    if skipped:
+        print(f"  {skipped} Kaggle episodes skipped after {args.kaggle_breaker} failures in a row")
     return 0 if s["samples"] else 1
 
 

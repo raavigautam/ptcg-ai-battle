@@ -75,3 +75,9 @@ def test_boards_carry_both_decks_from_the_players_side():
         b = json.loads(zlib.decompress(bz))
         assert b["decks"] == [[1 + p] * 60, [2 - p] * 60]  # [the player's, the opponent's]
         assert len(ev.vf.extract(b, p)) == ev.vf.N_FEATURES  # features ignore the decks
+
+
+def test_error_kind_groups_messages_across_episodes():
+    a = ev.error_kind("error: RuntimeError: kaggle datasets download x: 429 Too Many Requests for 7712345.json")
+    b = ev.error_kind("error: RuntimeError: kaggle datasets download x: 429 Too Many Requests for 7799999.json")
+    assert a == b and "429" not in a and "N Too Many Requests" in a

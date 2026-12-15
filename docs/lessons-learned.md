@@ -182,6 +182,14 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-15 · Kaggle downloads started failing after ~850 episode files, and the extractor
+  couldn't say why.** In run `20261215-163122_1152d3c2-5ff6-49` the success rate fell from ~99%
+  to ~36% (the bucket's share of tasks) after ~28 minutes; each failure also spent ~65 s retrying.
+  The run kept only the first 10 errors, all from before. Most likely throttling, not confirmed.
+  Now: the extractor tallies errors by kind in its progress lines and stops Kaggle downloads after
+  25 failures in a row (one retry per 100 skipped). Size a Kaggle pull to what one run gets
+  through before the limit, and log why tasks fail, not only how many.
+
 - **2026-12-15 · Kaggle's daily episode datasets exist, and their index sorts first.** The v8 plan
   named datasets we had never used; a probe found one playground dataset a day (~1,700 episodes,
   ~21.5 GB raw, `manifest.csv` with `avg_score`) whose replays rebuild with our existing code. The
