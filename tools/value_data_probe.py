@@ -6,6 +6,7 @@ and deletes the folder. Each check runs on its own, so one failure doesn't hide 
 
   python tools/value_data_probe.py                      # every check
   python tools/value_data_probe.py --search "pokemon tcg" --max-datasets 4
+  python tools/value_data_probe.py --skip own,bucket       # datasets and cards only
 
 Checks:
   1. Kaggle datasets matching the search terms (do the daily episode datasets exist? owner,
@@ -75,7 +76,7 @@ def check_datasets(searches: list[str], max_datasets: int) -> list[str]:
     ordered = sorted(refs.values(), key=lambda r: r.get("lastUpdated", ""), reverse=True)
     for r in ordered[:40]:
         print(f"  {r['ref']}  size={r.get('size') or r.get('totalBytes')}  updated={r.get('lastUpdated')}")
-    episodes = [r["ref"] for r in ordered if "episode" in r["ref"].lower()]
+    episodes = [r["ref"] for r in ordered if "episode" in r["ref"].lower() and not r["ref"].endswith("-index")]
     print(f"{len(episodes)} datasets with 'episode' in the name")
     for ref in episodes[:max_datasets]:
         try:
@@ -85,7 +86,11 @@ def check_datasets(searches: list[str], max_datasets: int) -> list[str]:
             continue
         names = [f["name"] for f in files]
         print(f"  {ref}: {len(files)} files on the first page; sample {names[:3]} ... {names[-2:]}")
+        FIRST_FILE[ref] = next((n for n in names if n.endswith(".json")), None)
     return episodes
+
+
+FIRST_FILE: dict[str, str | None] = {}
 
 
 def download(ref: str, name: str, dest: Path) -> Path:
@@ -232,6 +237,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--search", action="append", help="dataset search term (repeatable)")
     ap.add_argument("--max-datasets", type=int, default=4)
+    ap.add_argument("--skip", default="", help="comma-separated checks to skip: own,bucket,cards")
     args = ap.parse_args()
     tmp = Path(tempfile.mkdtemp(prefix="value_probe_"))
     try:
@@ -241,16 +247,24 @@ def main():
         except Exception as e:  # noqa: BLE001 (each check is reported and the probe goes on)
             print(f"datasets check failed: {e}")
         if episodes:
+            ref = episodes[0]
+            name = None
             try:
-                rows = check_manifest(episodes[0], tmp)
-                name = pick_replay_name(rows)
-                if name:
-                    check_replay(episodes[0], name, tmp)
-                else:
-                    print("no replay file name found in the manifest")
+                name = pick_replay_name(check_manifest(ref, tmp))
             except Exception as e:  # noqa: BLE001 (each check is reported and the probe goes on)
-                print(f"manifest/replay check failed: {e}")
-        for fn in (check_own_episodes, check_bucket, check_cards):
+                print(f"manifest check failed: {e}")
+            name = name or FIRST_FILE.get(ref)
+            try:
+                if name:
+                    check_replay(ref, name, tmp)
+                else:
+                    print("no replay file name found")
+            except Exception as e:  # noqa: BLE001 (each check is reported and the probe goes on)
+                print(f"replay check failed: {e}")
+        skip = set(filter(None, args.skip.split(",")))
+        for key, fn in (("own", check_own_episodes), ("bucket", check_bucket), ("cards", check_cards)):
+            if key in skip:
+                continue
             try:
                 fn()
             except Exception as e:  # noqa: BLE001 (each check is reported and the probe goes on)
