@@ -73,3 +73,96 @@ def test_memory_copy_is_deep():
     c["walls"].add((1, False))
     c["hit"]["turn"] = 9
     assert v1._memory["walls"] == {(WALL, True)} and v1._memory["hit"]["turn"] == 1
+
+
+# ---------------------------------------------------------------- step 3: search wiring
+class FakeCore:
+    """Stand-in search_core: `pick` is what search() returns (or an exception to raise)."""
+
+    api = True
+
+    def __init__(self, pick):
+        self.pick, self.calls, self.logs = pick, [], []
+        import random
+        self._rng = random.Random(0)
+
+    def decision_budget(self, used):
+        return 0.0 if used >= 400 else 1.0
+
+    def load_prior(self):
+        return []
+
+    def opponent_deck(self, *_a):
+        return []
+
+    def seen_counts(self, cur, p, me):
+        return {900: 1}
+
+    def log_search(self, rec):
+        self.logs.append(rec)
+
+    def search(self, obs, deck, cands, v6, ours_factory, budget, theirs_fn):
+        self.calls.append((list(cands), v6, budget))
+        if isinstance(self.pick, Exception):
+            raise self.pick
+        ours_factory()  # building our rollout policy must not touch the live memory
+        return self.pick, {"worlds": 1}
+
+
+def live(obs_):
+    return {**obs_, "search_begin_input": "x"}
+
+
+def attack_position():
+    me = player(active=gross(), bench=[mon(v1.BELDUM)])
+    them = player(active=mon(TARGET, hp=110, player=1), idx=1)
+    return live(obs(me, them, [ATTACK, END], turn=20, round=1))
+
+
+def fresh(monkeypatch, pick):
+    core = FakeCore(pick)
+    monkeypatch.setattr(v1, "search_core", core)
+    monkeypatch.setattr(v1, "read_deck", lambda _c=None: [1] * 60)
+    v1._memory.update(v1.PER_GAME, walls=set(), round=None)
+    return core
+
+
+def test_search_failure_plays_v6s_move(monkeypatch):
+    core = fresh(monkeypatch, RuntimeError("boom"))
+    assert v1.agent(attack_position(), {}) == [0] and core.calls
+    assert "search failed" in v1.LAST_REASON
+
+
+def test_search_move_is_played_and_memory_follows_it(monkeypatch):
+    core = fresh(monkeypatch, 1)  # search prefers ending the turn over v6's attack
+    assert v1.agent(attack_position(), {}) == [1]
+    assert v1.LAST_REASON.startswith("search: option 1 over v6's 0")
+    assert core.calls[0][:2] == ([0, 1], 0)
+    assert v1._memory["hit"] is None  # we didn't attack, so no hit to check next turn
+    fresh(monkeypatch, 0)
+    v1.agent(attack_position(), {})
+    assert v1._memory["hit"] is not None  # v6's attack kept: hit noted as before
+
+
+def test_no_search_without_the_engine_input_or_when_switched_off(monkeypatch):
+    core = fresh(monkeypatch, 1)
+    pos = attack_position()
+    del pos["search_begin_input"]
+    assert v1.agent(pos, {}) == [0] and not core.calls
+    monkeypatch.setattr(v1, "OFF", {"search"})
+    assert v1.agent(attack_position(), {}) == [0] and not core.calls
+
+
+def test_game_clock_counts_our_time_and_resets_each_game(monkeypatch):
+    fresh(monkeypatch, 0)
+    v1.agent(attack_position(), {})
+    assert v1._memory["clock"] > 0
+    v1._memory["clock"] = 500.0  # past the hard stop: budget 0 is passed to search
+    core = fresh(monkeypatch, 0)
+    v1._memory["clock"] = 500.0
+    v1._memory["round"] = 1
+    v1.agent(attack_position(), {})
+    assert core.calls[-1][2] == 0.0
+    me, them = game_one_end()
+    v1.agent(live(obs(me, them, [ATTACK, END], turn=2, round=2)), {})
+    assert v1._memory["clock"] < 1.0  # new game, new clock

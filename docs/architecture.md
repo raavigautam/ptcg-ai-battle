@@ -329,6 +329,12 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-15: v7 step 3 ([record](../evals/2026-12-15_v7-step3.md)): the agent searches at
+  high-leverage picks and ships `agent/deck_prior.json` (21 real pool decks, held-out ones
+  excluded), built by `tools/build_deck_prior.py` (`--check` in CI). `search_smoke_report.py`
+  also summarizes per-search records. A full-budget game can now use up to ~120 s of search
+  (400 s hard stop): run search evals with a small `SEARCH_BUDGET_SCALE` (§7).
+
 - 2026-12-15: v7 step 2 ([record](../evals/2026-12-15_v7-step2.md)): `scripts/ladder.sh` with
   `PILOT=search` also copies `agent/search_core.py` into each pilot folder (the pilot's rollouts
   use its generic policy; `SEARCH_ROLLOUT_POLICY=first` for the old ones). `run_matches.py` adds
