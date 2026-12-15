@@ -81,3 +81,40 @@ def test_error_kind_groups_messages_across_episodes():
     a = ev.error_kind("error: RuntimeError: kaggle datasets download x: 429 Too Many Requests for 7712345.json")
     b = ev.error_kind("error: RuntimeError: kaggle datasets download x: 429 Too Many Requests for 7799999.json")
     assert a == b and "429" not in a and "N Too Many Requests" in a
+
+
+def test_zip_member_reads_a_replay_by_file_name(tmp_path):
+    import zipfile
+    zp = tmp_path / "day.zip"
+    with zipfile.ZipFile(zp, "w") as z:
+        z.writestr("episodes/123.json", '{"steps": []}')
+    assert ev.zip_member(str(zp), "123.json") == b'{"steps": []}'
+    with pytest.raises(KeyError):
+        ev.zip_member(str(zp), "999.json")
+
+
+def test_day_batches_group_by_day_and_spread_bucket_games():
+    k = [{"src": ev.SRC_KAGGLE, "ref": r, "ep": i} for i, r in enumerate(["d1"] * 3 + ["d2"] * 2)]
+    b = [{"src": ev.SRC_BUCKET, "ep": 100 + i} for i in range(4)]
+    batches = ev.day_batches(k + b, seed=1)
+    assert [ref for ref, _ in batches] == ["d1", "d2"]
+    assert [sum(s["src"] == ev.SRC_BUCKET for s in batch) for _, batch in batches] == [2, 2]
+    assert {s["ref"] for s in batches[0][1] if s["src"] == ev.SRC_KAGGLE} == {"d1"}
+    assert ev.day_batches(b, seed=1) == [(None, b)]
+
+
+def test_day_zip_waits_after_a_rate_limit(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        dest = Path(cmd[cmd.index("-p") + 1])
+        if len(calls) == 1:
+            return ev.subprocess.CompletedProcess(cmd, 1, "", "429 Client Error: Too Many Requests")
+        (dest / "day.zip").write_bytes(b"PK")
+        return ev.subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(ev, "DAY_DIR", tmp_path)
+    monkeypatch.setattr(ev.subprocess, "run", fake_run)
+    monkeypatch.setattr(ev.time, "sleep", lambda s: None)
+    assert ev.day_zip("kaggle/x-2026-12-14", waits=(1,)).name == "day.zip" and len(calls) == 2

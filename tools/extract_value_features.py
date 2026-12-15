@@ -120,6 +120,65 @@ def kaggle_file(ref: str, name: str, dest: Path, attempts: int = 4) -> Path:
     raise AssertionError("unreachable")
 
 
+# ---------- whole-day downloads (one Kaggle request per day instead of one per episode) ----------
+DAY_DIR = Path(tempfile.gettempdir()) / "vf_days"
+DAY_WAITS = (60, 120, 300, 600, 900)  # seconds to wait after a 429 before retrying a day
+_zips: dict = {}
+
+
+def day_zip(ref: str, waits=DAY_WAITS) -> Path:
+    """Download a whole daily dataset as one zip (kept zipped; replays are read from it one at a
+    time). On a failure (429 rate limit, network) waits and retries; raises after the last wait."""
+    dest = DAY_DIR / ref.rsplit("/", 1)[1]
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    for i, pause in enumerate((*waits, None)):
+        t0 = time.time()
+        r = subprocess.run(["kaggle", "datasets", "download", ref, "-p", str(dest)],
+                           capture_output=True, text=True, timeout=3 * 3600, check=False)
+        zips = sorted(dest.glob("*.zip"))
+        if r.returncode == 0 and zips:
+            size = zips[0].stat().st_size / 1e9
+            print(f"  downloaded {ref} ({size:.1f} GB) in {time.time() - t0:.0f} s", flush=True)
+            return zips[0]
+        msg = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no zip"]
+        if pause is None:
+            raise RuntimeError(f"whole-day download of {ref} failed: {msg[0][:200]}")
+        print(f"  {ref}: {msg[0][:160]}; waiting {pause} s (try {i + 1})", flush=True)
+        time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
+def zip_member(zip_path: str, name: str) -> bytes:
+    """The bytes of replay `name` (matched by file name, any folder) inside a day's zip."""
+    import zipfile
+    names = _zips.get(zip_path)
+    if names is None:
+        with zipfile.ZipFile(zip_path) as z:
+            names = _zips[zip_path] = {Path(n).name: n for n in z.namelist()}
+    if name not in names:
+        raise KeyError(f"{name} not in {Path(zip_path).name}")
+    with zipfile.ZipFile(zip_path) as z:
+        return z.read(names[name])
+
+
+def day_batches(specs: list[dict], seed: int) -> list[tuple[str | None, list[dict]]]:
+    """Kaggle tasks grouped by day, with the bucket games spread evenly over the days, so a
+    time stop still keeps both sources; each batch shuffled."""
+    kaggle = [s for s in specs if s["src"] == SRC_KAGGLE]
+    bucket = [s for s in specs if s["src"] != SRC_KAGGLE]
+    refs = list(dict.fromkeys(s["ref"] for s in kaggle))
+    if not refs:
+        return [(None, bucket)] if bucket else []
+    rng = random.Random(seed)
+    out = []
+    for i, ref in enumerate(refs):
+        batch = [s for s in kaggle if s["ref"] == ref] + bucket[i::len(refs)]
+        rng.shuffle(batch)
+        out.append((ref, batch))
+    return out
+
+
 _s3 = None
 
 
@@ -144,11 +203,14 @@ def task(spec: dict) -> dict:
     rows, info = [], {"spec": spec, "games": 0, "status": "ok"}
     try:
         if spec["src"] == SRC_KAGGLE:
-            tmp = Path(tempfile.mkdtemp(prefix="vf_"))
-            try:
-                replay = json.loads(kaggle_file(spec["ref"], spec["file"], tmp).read_text())
-            finally:
-                shutil.rmtree(tmp, ignore_errors=True)
+            if spec.get("zip"):
+                replay = json.loads(zip_member(spec["zip"], spec["file"]))
+            else:
+                tmp = Path(tempfile.mkdtemp(prefix="vf_"))
+                try:
+                    replay = json.loads(kaggle_file(spec["ref"], spec["file"], tmp).read_text())
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
             if any(s != "DONE" for s in replay.get("statuses") or []):
                 info["status"] = "not_done"
                 return {"rows": rows, **info}
@@ -180,7 +242,7 @@ def task(spec: dict) -> dict:
 def csv_file(ref: str, name: str) -> list[dict]:
     tmp = Path(tempfile.mkdtemp(prefix="vf_"))
     try:
-        with open(kaggle_file(ref, name, tmp), encoding="utf-8-sig") as f:
+        with open(kaggle_file(ref, name, tmp, attempts=6), encoding="utf-8-sig") as f:  # waits up to ~10 min on 429
             return list(csv.DictReader(f))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -269,6 +331,8 @@ def main() -> int:
     ap.add_argument("--max-minutes", type=float, default=80)
     ap.add_argument("--checkpoint", type=int, default=300)
     ap.add_argument("--name", default="v8_train")
+    ap.add_argument("--whole-day", action="store_true",
+                    help="one Kaggle request per day: download each daily dataset whole, read replays from it")
     ap.add_argument("--kaggle-breaker", type=int, default=25,
                     help="stop Kaggle downloads after this many fail in a row (throttling)")
     args = ap.parse_args()
@@ -293,8 +357,34 @@ def main() -> int:
     folder_stats: dict[str, list[int]] = {}
     out = OUT_DIR / f"{args.name}.npz"
     deadline = t_start + args.max_minutes * 60
-    todo = iter(specs)
     done = 0
+
+    def feed():
+        """Tasks in order; with --whole-day each day's zip is downloaded before its tasks and
+        deleted two days later (by then its tasks have finished)."""
+        if not args.whole_day:
+            yield from specs
+            return
+        kept: list[Path] = []
+        for ref, batch in day_batches(specs, args.seed):
+            if ref is not None:
+                if time.time() >= deadline:
+                    return
+                try:
+                    zp = day_zip(ref)
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    print(f"  skipping {ref}: {e}", flush=True)
+                    batch = [b for b in batch if b["src"] != SRC_KAGGLE]
+                else:
+                    kept.append(zp)
+                    for b in batch:
+                        if b["src"] == SRC_KAGGLE:
+                            b["zip"] = str(zp)
+                    while len(kept) > 2:
+                        shutil.rmtree(kept.pop(0).parent, ignore_errors=True)
+            yield from batch
+
+    todo = feed()
 
     def summary():
         return {"tasks": len(specs), "done": done, **{k: v for k, v in stats.items() if k != "seconds"},

@@ -331,6 +331,12 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-15: `extract_value_features.py --whole-day` downloads each daily episode dataset in one
+  request (kept zipped in the temp dir, replays read from it, at most two days on disk) instead of
+  one request per episode, waiting 1-15 minutes on a 429. The first extraction hit Kaggle's rate
+  limit after ~850 per-file downloads; the run container has ~2 TB free. Baseline recorded in
+  [evals](../evals/2026-12-15_v8-step2-baseline.md).
+
 - 2026-12-15: `extract_value_features.py` prints error kinds with each progress line and stops
   Kaggle downloads after `--kaggle-breaker` (25) failures in a row, retrying one in 100; the first
   extraction lost most Kaggle downloads after ~850 (likely throttling, see lessons learned).
