@@ -336,6 +336,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   or the agent silently falls back to v7's heuristic. Search records gain `leaf` (model leaves, ms,
   errors) and, in log runs, `means_h`/`chosen_h` (v7's heuristic on the same leaves);
   `search_smoke_report.py` summarizes them ([record](../evals/2026-12-15_v8-step3.md)).
+  `tools/value_scale_report.py <search log>` compares the two scorers' score gaps (needs only the
+  log; on Railway, `fetch_runs.py get <run> logs` first).
 
 - 2026-12-15: `extract_value_features.py --whole-day` downloads each daily episode dataset in one
   request (kept zipped in the temp dir, replays read from it, at most two days on disk) instead of
