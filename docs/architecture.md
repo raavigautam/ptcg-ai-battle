@@ -319,7 +319,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | SPRT stopping rule | Not built |
 | Search in the submitted agent (v7) | Step 3 passed (run `20261215-091902_cace6e0e-d3e2-47`): stage 3 at full budget 0 errors, worst game 36 s; small-budget A/B +4.8 vs v6 ([record](../evals/2026-12-15_v7-step3.md)). Step 2 done: v6 as a stateless search policy, shared rollouts ([record](../evals/2026-12-15_v7-step2.md)). Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -330,6 +330,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: sub-v7 (v7: v6 rules + 2-ply search, commit `46ec9f2`, PR #21) submitted from Railway
+  with the stage 3 gate in the same `RUN_CMD` (run `20261215-153640_ac0e1a0e-851f-4e`), ref 59926371,
+  on the owner's go-ahead without the full-budget A/B gate. With search on, the stage 3 gate takes
+  ~9 minutes for 4+4 matches (one process, ~12–14 s per game).
 
 - 2026-12-15: v7 step 4 ([record](../evals/2026-12-15_v7-step4.md)): a full-budget v7 game now
   plans ~70–76 s of search, so a full-budget A/B of 400 matches takes ~2–3 hours on 8 CPUs
