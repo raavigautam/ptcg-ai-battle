@@ -1,0 +1,79 @@
+"""Summarize v7 search-smoke probes (agent/search_core.py, SEARCH_SMOKE_LOG).
+
+Usage: python tools/search_smoke_report.py logs/search_smoke.jsonl [more.jsonl ...]
+
+Prints, for the smoke test in docs/strategy/v7.md:
+- probes, branches, steps, and every search error by kind (must be 0 for the gate);
+- milliseconds for search_begin, one step, one branch rolled to our next turn, one probe
+  (median, 95th percentile, max), and steps per branch;
+- which libcg libraries the process had loaded (one or two engine copies);
+- match memory: whether one agent instance saw more than one round (game) of a match,
+  and how many deck requests it got, i.e. whether module state lasts across a best of 3.
+"""
+
+import json
+import sys
+from collections import Counter
+
+
+def pct(xs: list[float], q: float) -> float:
+    if not xs:
+        return float("nan")
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(q * len(xs)))]
+
+
+def line(name: str, xs: list[float]) -> str:
+    return (f"{name:<22} n={len(xs):<7} median {pct(xs, 0.5):8.3f}  p95 {pct(xs, 0.95):8.3f}"
+            f"  max {max(xs) if xs else float('nan'):8.3f}")
+
+
+def main(paths: list[str]) -> int:
+    recs = []
+    for p in paths:
+        with open(p) as f:
+            recs += [json.loads(ln) for ln in f if ln.strip()]
+    if not recs:
+        print("search smoke: no probe records")
+        return 1
+    errors: Counter = Counter()
+    for r in recs:
+        errors.update(r["errors"])
+    begin = [r["begin_ms"] for r in recs if "begin_ms" in r]
+    rollout = [x for r in recs for x in r["rollout_ms"]]
+    total = [r["total_ms"] for r in recs]
+    branches = sum(r["branches"] for r in recs)
+    steps = sum(r["steps"] for r in recs)
+    full = sum(1 for r in recs if r["branches"] == r["options"])
+    print(f"search smoke: {len(recs)} probes, {branches} branches, {steps} steps;"
+          f" every option branched in {full} probes ({full / len(recs):.0%})")
+    print(f"search errors: {sum(errors.values())}")
+    for k, v in errors.most_common(10):
+        print(f"  {v:6d}  {k}")
+    print("milliseconds:")
+    print(line("  search_begin", begin))
+    print(line("  branch to next turn", rollout))
+    print(line("  probe (all branches)", total))
+    if steps and total:
+        print(f"  ~{sum(total) / max(steps, 1):.3f} ms per step incl. Python;"
+              f" {steps / max(branches, 1):.1f} steps per branch")
+    engines = {tuple(r["engines"]) for r in recs if "engines" in r}
+    for e in engines:
+        print(f"libcg loaded: {len(e)} copy(ies): {list(e)}")
+    inst: dict = {}
+    for r in recs:
+        c = r["ctx"]
+        i = inst.setdefault(c["instance"], {"rounds": set(), "decks": 0})
+        i["rounds"].update(x for x in c["rounds"] if x is not None)
+        i["decks"] = max(i["decks"], c["decks"])
+    multi = sum(1 for i in inst.values() if len(i["rounds"]) > 1)
+    decks = Counter(i["decks"] for i in inst.values())
+    print(f"match memory: {len(inst)} agent instances; {multi} saw 2+ rounds of a match;"
+          f" deck requests per instance {dict(sorted(decks.items()))}")
+    if not any(i["rounds"] for i in inst.values()):
+        print("  (no round numbers in the observation: this runner doesn't report rounds)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

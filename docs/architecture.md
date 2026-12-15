@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (sub-v6 submitted, ref 59901904; `agents/v5` baseline; v6 switches in `rule_buildup.sh`).
+Last updated: 2026-12-15 (v7 step 0: search smoke test; `agents/v6` frozen; `kaggle_env_match.py` reports time per game).
 
 ## 1. Why it's built this way
 
@@ -312,6 +312,14 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v7 step 0 ([strategy](strategy/v7.md), [record](../evals/2026-12-15_v7-smoke.md)):
+  `agent/search_core.py` probes the forward model after v6's move and, when `SEARCH_SMOKE_LOG`
+  is set (Railway/local only), writes one JSON line per probe; `tools/search_smoke_report.py`
+  summarizes errors, ms per search, libcg copies loaded and match memory.
+  `tools/kaggle_env_match.py` now prints and records our charged time per game (mean, max)
+  and the slowest move (`game_s_mean`, `game_s_max`, `move_ms_max`), for v7's 300 s gate.
+  `agents/v6` freezes sub-v6.
 
 - 2026-12-15: sub-v6 (v6, `main` `02fd536`, PR #16) submitted from Railway with the stage 3 gate in
   the same `RUN_CMD` (run `20261215-043946_dda57311-b2b3-4f`), ref 59901904, §8.

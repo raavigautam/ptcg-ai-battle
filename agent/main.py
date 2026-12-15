@@ -1,4 +1,4 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v6: rules for the Metal toolbox deck.
+"""PTCG agent entry point (Kaggle `cabt` environment). v7 step 0: v6 rules + search probes.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
@@ -63,6 +63,11 @@ package, so it loads on CI without `data/`.
 
 import os
 import random
+
+try:  # v7 search core, next to this file (agent/search_core.py); absent in old copies
+    import search_core
+except ImportError:
+    search_core = None
 
 KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 
@@ -1243,9 +1248,28 @@ def random_choice(select: dict) -> list[int]:
     return random.sample(range(n), k)
 
 
+# v7 smoke test: facts about this agent instance, to check whether module state lasts across
+# the games of a best-of-3 match (one instance seeing rounds 1-3 means it does).
+_SMOKE = {"instance": f"{random.getrandbits(32):08x}", "decks": 0, "rounds": []}
+
+
+def smoke_probe(obs: dict, configuration) -> None:
+    """v7 step 0: search from the live position to measure it; the move is already chosen."""
+    if search_core is None:
+        return
+    rnd = (obs.get("current") or {}).get("round")
+    if rnd not in _SMOKE["rounds"]:
+        _SMOKE["rounds"].append(rnd)
+    try:
+        search_core.probe(obs, read_deck(configuration), dict(_SMOKE))
+    except Exception:  # noqa: BLE001, S110 - a probe must never cost a match
+        pass
+
+
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
+        _SMOKE["decks"] += 1
         _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None,
                        walls=set(), hit=None)
         LAST_REASON = "deck"
@@ -1256,6 +1280,7 @@ def agent(obs: dict, configuration=None) -> list[int]:
         choice, reason = choose(obs)
         if is_valid(choice, select):
             LAST_REASON = reason
+            smoke_probe(obs, configuration)
             return choice
         LAST_REASON = f"fallback: invalid choice {choice!r} from '{reason}'"
     except Exception as e:  # noqa: BLE001 - never lose a match to a bug

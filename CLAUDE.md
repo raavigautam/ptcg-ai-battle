@@ -38,7 +38,7 @@ right.
 
 **Strategy doc first (owner's rule, 2026-12-14).** Every agent version has a strategy doc,
 `docs/strategy/vN.md`, before it is built. Work in `agent/` builds the next version
-(highest frozen `agents/vN` + 1, so v4 now). If the doc is missing, stop and ask the owner
+(highest frozen `agents/vN` + 1, so v7 now). If the doc is missing, stop and ask the owner
 for it before writing agent code or changing the deck. A strategy doc is a plan, not
 truth: check its card claims against the card data and its proposals through the eval
 stages. `tools/check_docs.py` enforces it (no waiver). Details: `docs/strategy/README.md`.

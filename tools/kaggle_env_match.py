@@ -119,6 +119,8 @@ def main():
 
     ours = unpack_submission()
     w = l = d = errors_ours = errors_opp = 0
+    game_secs: list[float] = []  # our agent's charged time per game
+    move_ms_max = 0.0
     game_w = game_l = 0
     t0 = time.time()
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -144,6 +146,15 @@ def main():
             l += 1
         else:
             d += 1
+        try:
+            for game in games_from_env(env):
+                ms = [ln["ms"] for ln in game["lines"]
+                      if ln.get("event") == "decision" and ln["player"] == seat and ln["ms"] is not None]
+                if ms:
+                    game_secs.append(sum(ms) / 1000)
+                    move_ms_max = max(move_ms_max, max(ms))
+        except Exception as e:  # noqa: BLE001 - timing is a diagnostic, not the check
+            print(f"match {m}: timing not read: {type(e).__name__}: {e}")
         if args.replays != "none":
             names = ["submission", args.opponent] if seat == 0 else [args.opponent, "submission"]
             try:
@@ -166,6 +177,9 @@ def main():
                "match_win_rate": round(rate, 4), "match_w": w, "match_l": l, "match_d": d,
                "game_w": game_w, "game_l": game_l, "errors_a": errors_ours, "errors_b": errors_opp,
                "seconds": round(time.time() - t0, 1),
+               "game_s_mean": round(sum(game_secs) / len(game_secs), 2) if game_secs else None,
+               "game_s_max": round(max(game_secs), 2) if game_secs else None,
+               "move_ms_max": round(move_ms_max, 1),
                "replays": str(replay_dir.relative_to(ROOT)) if args.replays != "none" else None}
     (ROOT / "logs").mkdir(exist_ok=True)
     with open(ROOT / "logs" / "runs.jsonl", "a") as f:
@@ -173,6 +187,8 @@ def main():
     print(f"[kaggle env] submission vs {args.opponent}: {w}-{l}-{d} in {n} BO3 matches"
           f"  win rate {rate:.1%} ± {1.96 * se:.1%} (95%)")
     print(f"games {game_w}-{game_l}  errors ours/opp {errors_ours}/{errors_opp}  [{summary['seconds']}s]")
+    print(f"our time per game: mean {summary['game_s_mean']} s, max {summary['game_s_max']} s;"
+          f" slowest move {summary['move_ms_max']} ms")
     if summary["replays"]:
         print(f"replays: {summary['replays']}")
     if args.fail_on_error and errors_ours:
