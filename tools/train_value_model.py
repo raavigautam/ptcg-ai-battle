@@ -21,7 +21,7 @@ then the card-identity slot: g3 (Pokémon counts), g4 (deck archetypes) and g3+g
 top and the best one kept if it clears --min-gain. --groups picks a set directly. The g3
 vocabulary (the --vocab most common Pokémon in play) comes from the training split only; g4's
 archetypes are clusters of the real 60-card decks in the training split's replays
-(deck_archetypes: decks leading clusters by frequency, signatures = each cluster's core cards
+(deck_archetypes: as many as are actually played, up to --archetypes; decks leading clusters by frequency, signatures = each cluster's core cards
 that few clusters share), or of agent/deck_prior.json if the boards carry no decks. The decks
 only define the archetypes: features read the cards a player has shown, never the hidden deck.
 
@@ -95,11 +95,13 @@ def make_vocab(boards: list[dict], mask: np.ndarray, n: int) -> list[int]:
     return sorted(int(cid) for cid, _ in c.most_common(n))
 
 
-def deck_archetypes(decks: list[list[int]], k: int = 12, threshold: float = 0.4, core: float = 0.5,
-                    max_share: int = 2, min_decks: int = 10) -> list[tuple[int, ...]]:
+def deck_archetypes(decks: list[list[int]], k: int = 48, threshold: float = 0.4, core: float = 0.5,
+                    max_share: int = 2, min_decks: int = 10, min_frac: float = 0.003,
+                    report: dict | None = None) -> list[tuple[int, ...]]:
     """Archetype signatures from real decks. Distinct decks, most played first, each join the
     first cluster leader they overlap (Jaccard of card sets) by `threshold`, else lead a new one
-    (no single-linkage chaining). The k biggest clusters (at least `min_decks` decks) keep
+    (no single-linkage chaining). Every cluster played enough (at least `min_decks` decks and
+    `min_frac` of all decks; at most k, a safety cap, not a target) keeps
     their core cards (in at least `core` of their decks), minus cards in more than `max_share`
     of those clusters' cores."""
     counts = collections.Counter(tuple(sorted(d)) for d in decks if d)
@@ -113,7 +115,14 @@ def deck_archetypes(decks: list[list[int]], k: int = 12, threshold: float = 0.4,
                 break
         else:
             leaders.append({"set": s, "members": [(s, n)], "n": n})
-    top = [lead for lead in sorted(leaders, key=lambda x: -x["n"]) if lead["n"] >= min_decks][:k]
+    min_decks = max(min_decks, int(min_frac * sum(counts.values())))
+    ranked = sorted(leaders, key=lambda x: -x["n"])
+    top = [lead for lead in ranked if lead["n"] >= min_decks][:k]
+    if report is not None:
+        total = sum(counts.values())
+        report.update(clusters=len(ranked), kept=len(top), min_decks=min_decks,
+                      coverage=round(sum(lead["n"] for lead in top) / total, 3) if total else 0.0,
+                      sizes=[lead["n"] for lead in ranked[:60]])
     cores = []
     for lead in top:
         frac: collections.Counter = collections.Counter()
@@ -198,7 +207,8 @@ def main() -> int:
     ap.add_argument("--groups", default="", help="comma-separated groups to train on directly (needs boards)")
     ap.add_argument("--min-gain", type=float, default=0.002, help="held-out AUC a group must add to stay")
     ap.add_argument("--vocab", type=int, default=64, help="g3: number of Pokémon ids")
-    ap.add_argument("--archetypes", type=int, default=12, help="g4: most archetypes from the real decks")
+    ap.add_argument("--archetypes", type=int, default=48,
+                    help="g4: cap on archetypes; every cluster played by >= 0.3%% of decks (and 10) is kept up to it")
     ap.add_argument("--seed", type=int, default=8)
     args = ap.parse_args()
 
@@ -216,6 +226,7 @@ def main() -> int:
           f"{len(np.unique(ep))} episodes; train {int(tr.sum())}, held out {int(va.sum())} "
           f"({len(np.unique(ep[va]))} episodes); win rate {y.mean():.3f}", flush=True)
 
+    arch_info: dict = {}
     want_boards = args.ablation or bool(args.groups)
     boards = load_boards(paths) if want_boards else None
     if want_boards and boards is None:
@@ -228,7 +239,11 @@ def main() -> int:
             print(f"{len(real)} real decks in the training split; shown cards inside the player's own "
                   f"logged deck on {decks_match_board(boards):.1%} of boards", flush=True)
         vocab = make_vocab(boards, tr, args.vocab)
-        arch = deck_archetypes(real, k=args.archetypes) if real else prior_archetypes()
+        arch = deck_archetypes(real, k=args.archetypes, report=arch_info) if real else prior_archetypes()
+        if arch_info:
+            print(f"Archetypes: {arch_info['clusters']} deck clusters in total; kept {arch_info['kept']} played by "
+                  f">= {arch_info['min_decks']} decks, covering {arch_info['coverage']:.1%} of decks; "
+                  f"largest cluster sizes {arch_info['sizes']}", flush=True)
         print(f"g3 vocabulary {len(vocab)} Pokémon; g4 {len(arch)} archetypes "
               f"(signature sizes {[len(a) for a in arch]})", flush=True)
         X_all = featurize(boards, vocab, arch)
@@ -315,7 +330,7 @@ def main() -> int:
 
     report = {"samples": len(y), "train": int(tr.sum()), "held_out": int(va.sum()), "hidden": args.hidden,
               "alpha": args.alpha, "bucket_weight": args.bucket_weight, "groups": list(groups),
-              "features": len(names), "vocab": len(vocab_out), "archetypes": len(arch_out), "ablation": ladder, "numpy_vs_sklearn": diff,
+              "features": len(names), "vocab": len(vocab_out), "archetypes": len(arch_out), "archetype_clusters": arch_info, "ablation": ladder, "numpy_vs_sklearn": diff,
               "weights_bytes": weights.stat().st_size, "data": args.data, "overall": {}, "phase": {}, "source": {}}
     for name, (p, score) in preds.items():
         report["overall"][name] = metrics(y[va], p[va], None if score is None else score[va])

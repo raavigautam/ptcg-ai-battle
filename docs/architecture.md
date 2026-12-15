@@ -341,7 +341,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   and keeps each only if held-out MLP AUC rises by `--min-gain` (0.002); the weights file records
   its groups and vocabulary. Owner's addition: g4, deck archetypes. Each board also carries both
   players' 60-card decks from the replay (training only); the trainer clusters the training split's
-  real decks into up to 12 archetypes and g4 counts each side's *shown* cards (in play, tools,
+  real decks into as many archetypes as are played (each by >= 0.3% of decks, cap 48; the log
+  prints the count and coverage) and g4 counts each side's *shown* cards (in play, tools,
   discard) that match each archetype's core cards, so the hidden deck is never a feature. The
   ablation's last step tries g3, g4 and g3+g4 and keeps the best if it clears the bar; the weights
   file stores the archetype signatures (`arch`).

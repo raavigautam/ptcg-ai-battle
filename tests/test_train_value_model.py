@@ -86,3 +86,13 @@ def test_board_decks_once_per_game_and_deck_check():
     decks = tvm.board_decks(boards, np.array([True, True]), np.array([7, 7]), np.array([0, 0]))
     assert decks == [[10, 11, 20, 21, 22], [11, 99]]
     assert tvm.decks_match_board(boards) == 1.0
+
+
+def test_deck_archetypes_keeps_every_played_cluster_up_to_the_cap():
+    decks = []
+    for a in range(20):  # 20 disjoint archetypes, 12 decks each
+        decks += [list(range(a * 100, a * 100 + 60))] * 12
+    info: dict = {}
+    assert len(tvm.deck_archetypes(decks, report=info)) == 20  # not cut at 12
+    assert info["clusters"] == 20 and info["coverage"] == 1.0
+    assert len(tvm.deck_archetypes(decks, k=5)) == 5  # the cap still holds
