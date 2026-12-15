@@ -278,6 +278,8 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 
 ## 7. Cost
 
+- A full-budget v7 game spends ~70–76 s searching (step 4): 400 paired matches ≈ 1,000 games
+  ≈ 2–3 hours on 8 CPUs. Use `SEARCH_BUDGET_SCALE` for anything but the ship-gate confirmation.
 - A search agent costs far more per match than a rule agent: `agent/` with search probes at
   a fifth of their budget (22 ms per move) took 1,046 s for 2,000 matches on 8 CPUs, against
   15 s for v6. Run search A/Bs with a small `SEARCH_BUDGET_SCALE` and `--engine-seed`, and
@@ -328,6 +330,13 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v7 step 4 ([record](../evals/2026-12-15_v7-step4.md)): a full-budget v7 game now
+  plans ~70–76 s of search, so a full-budget A/B of 400 matches takes ~2–3 hours on 8 CPUs
+  (§7); search records also log `round_reset` resets, walls and the candidate options.
+  `tools/search_diagnostics.py replays/<run> <search log>` (Railway: needs card data) prints
+  per-turn decision counts, the 2-ply check and sample overrides. PR #20 (step 3) merged.
+  `fetch_runs.py get <run> [subfolders...]` retries each file and can fetch only some folders.
 
 - 2026-12-15: v7 step 3 ([record](../evals/2026-12-15_v7-step3.md)): the agent searches at
   high-leverage picks and ships `agent/deck_prior.json` (21 real pool decks, held-out ones

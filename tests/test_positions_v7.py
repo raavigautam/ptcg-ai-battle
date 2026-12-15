@@ -86,7 +86,7 @@ class FakeCore:
         import random
         self._rng = random.Random(0)
 
-    def decision_budget(self, used):
+    def decision_budget(self, used, done=0):
         return 0.0 if used >= 400 else 1.0
 
     def load_prior(self):

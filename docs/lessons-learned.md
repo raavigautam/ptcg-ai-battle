@@ -254,6 +254,10 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-15 · One timed-out file failed a 5,000-file fetch.** `fetch_runs.py get` stopped on
+  the bucket's first HTTP 408, so the search diagnostics never ran. Now: each file is retried
+  4 times, and `get <run> logs replays/<folder>` downloads only what a tool needs.
+
 - **2026-12-14 · A stale `origin/main` made the doc check blame merged work.** A cloud
   session's clone held an old `origin/main`, so the Stop hook counted every commit merged
   since (including `agents/v2`, `agents/v3`) as this session's change and asked for v2/v3
@@ -311,7 +315,8 @@ Don't paste licensed card data here.
 - **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
   with a commit SHA in the same batch as the commit and push gave "No commit found for
   SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy. Typing a SHA
-  from memory failed the same way two more times (2026-12-14) and once more (2026-12-15):
+  from memory failed the same way two more times (2026-12-14) and twice more (2026-12-15, the second
+  time on the sub-v7 submit):
   always paste the output of `git rev-parse HEAD`, never a remembered or shortened one.
 
 - **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,

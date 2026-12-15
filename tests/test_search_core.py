@@ -139,13 +139,23 @@ def test_evaluator_six_terms_have_the_right_signs():
     assert t0["prize"] == -t1["prize"] == 300 and t0["board"] == -t1["board"]  # each side's view
 
 
-def test_budget_targets_120s_and_stops_at_400s():
+def test_budget_spreads_75s_over_the_searches_left_and_stops_at_400s():
     core = load_core()
-    assert core.decision_budget(0, 1) == 2.0
-    assert core.decision_budget(100, 1) == (120 - 100) / 30
-    assert core.decision_budget(200, 1) == 0.1
-    assert core.decision_budget(400, 1) == 0.0
-    assert core.decision_budget(0, 0.1) == 0.2  # test-only scale
+    assert core.decision_budget(0, 0, 1) == 75 / 56  # ~1.3 s each over ~56 searches
+    assert core.decision_budget(60, 50, 1) == (75 - 60) / 12  # never plan for fewer than 12
+    assert core.decision_budget(0, 50, 1) == 3.0  # capped per search
+    assert core.decision_budget(80, 10, 1) == 0.1  # past the target: minimum
+    assert core.decision_budget(400, 10, 1) == 0.0  # hard stop: v6 instantly
+    assert core.decision_budget(0, 0, 0.1) == 0.1 * 75 / 56  # test-only scale
+
+
+def test_planned_game_time_lands_in_the_target():
+    core = load_core()
+    for searches, lo, hi in ((56, 65, 76), (100, 70, 85)):  # the measured count, and a long game
+        used = 0.0
+        for done in range(searches):
+            used += core.decision_budget(used, done, 1)
+        assert lo <= used <= hi, (searches, used)
 
 
 def test_prior_picks_decks_matching_what_we_saw():

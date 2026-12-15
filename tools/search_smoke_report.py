@@ -59,6 +59,14 @@ def report_searches(recs: list[dict]) -> None:
         key = (r["ctx"]["instance"], r["ctx"].get("decks"), r.get("round"))
         games[key] = max(games.get(key, 0.0), r.get("clock_s", 0.0))
     print(line("  clock s per game (at last search)", list(games.values())))
+    # v7 step 4: round_reset in play (ctx.resets = new games started in this match so far,
+    # ctx.walls = walls known when searching)
+    with_reset = [r for r in recs if (r["ctx"].get("resets") or 0) > 0]
+    carried = [r for r in with_reset if (r["ctx"].get("walls") or 0) > 0]
+    matches = {(r["ctx"]["instance"], r["ctx"].get("decks")) for r in with_reset}
+    print(f"  memory: {len(matches)} matches reached a 2nd game (reset fired);"
+          f" {len(carried)} searches in later games knew walls from earlier ones"
+          f" (max walls {max((r['ctx'].get('walls') or 0 for r in recs), default=0)})")
 
 
 def main(paths: list[str]) -> int:
