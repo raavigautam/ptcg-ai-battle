@@ -333,7 +333,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 - 2026-12-15: v7 step 4 ([record](../evals/2026-12-15_v7-step4.md)): a full-budget v7 game now
   plans ~70–76 s of search, so a full-budget A/B of 400 matches takes ~2–3 hours on 8 CPUs
-  (§7); search records also log `round_reset` resets and walls. PR #20 (step 3) opened.
+  (§7); search records also log `round_reset` resets, walls and the candidate options.
+  `tools/search_diagnostics.py replays/<run> <search log>` (Railway: needs card data) prints
+  per-turn decision counts, the 2-ply check and sample overrides. PR #20 (step 3) merged.
 
 - 2026-12-15: v7 step 3 ([record](../evals/2026-12-15_v7-step3.md)): the agent searches at
   high-leverage picks and ships `agent/deck_prior.json` (21 real pool decks, held-out ones

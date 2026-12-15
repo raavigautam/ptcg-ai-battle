@@ -1383,7 +1383,8 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
                                     "resets": _MATCH["resets"], "walls": len(_memory.get("walls") or ())},
                             "turn": cur.get("turn"), "round": cur.get("round"),
                             "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
-                            "clock_s": round(clock, 3), "changed": idx != choice[0], **info})
+                            "clock_s": round(clock, 3), "changed": idx != choice[0],
+                            "opts": {str(i): obs["select"]["option"][i] for i in cands}, **info})
     if idx == choice[0]:
         return choice, reason
     adopt(obs, idx, before)
