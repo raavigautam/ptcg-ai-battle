@@ -162,6 +162,36 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-15 · The engine has a seed inside, but its API hides it; a shim reached it
+  without a rebuild.** The source has a seeded `mt19937` and a `deviceRand` switch, but the
+  only battle start the Python API exposes sets a random seed and `deviceRand = true`, and
+  the run image had no compiler. Since `libcg.so` links `libstdc++` dynamically, a 40-line C
+  library loaded first replaces `std::random_device`; seeded runs now reproduce exactly on
+  the official binary. Now: read the engine source before planning a patched build, and
+  prefer a seam around the official binary to a rebuild.
+  ([record](../evals/2026-12-15_seeded-engine.md))
+
+- **2026-12-15 · Pairing barely helps when the two agents play different decks.** v6 vs v5
+  paired gave ±2.0% against ±2.1% unpaired, with 53% of pairs split: a seed fixes the random
+  numbers, not the cards they turn into. With the same deck it is the opposite (v6 vs v6:
+  every pair mirrored, margin 0). Also, a paired A/A test always reads 50.0% ± 0.0%, so it
+  checks determinism, not the eval. Now: count on pairing for same-deck A/Bs (v7 vs v6) and
+  measure the margin it actually gives there.
+
+- **2026-12-15 · A search agent's A/B costs about 70× a rule agent's, even with small
+  searches.** `agent/` at 22 ms per move took 1,046 s for 2,000 matches; v6 took 15 s. Now:
+  search A/Bs run at a small `SEARCH_BUDGET_SCALE` with `--engine-seed`, and full-budget runs
+  stay at a few hundred paired games.
+
+- **2026-12-15 · Kaggle asks for the deck once per match, and agent state lasts all three
+  games.** The v7 smoke test logged 30 agent instances in Kaggle's env: each got one deck
+  request and saw 2+ rounds. Our docstring said "first call of each game", and v6 resets its
+  per-game memory only on the deck request, so v1–v6 carried walls, item-lock and KO
+  tracking from game 1 into games 2–3. Also: the env loads the agent's own `libcg.so` as a
+  separate copy, so searches don't touch the live game. Now: per-game state resets on a new
+  `current.round`; per-match facts (opponent cards seen) are kept on purpose.
+  ([record](../evals/2026-12-15_v7-smoke.md))
+
 - **2026-12-14 · Read an API's signature before writing experiments against it.** The first
   search probe guessed that `search_begin` takes the observation's input string; it needs
   the observation dataclass plus our guesses for every hidden zone, so the whole Railway
@@ -193,9 +223,9 @@ Don't paste licensed card data here.
   `__name__`, the agent is the *last* callable defined, and the agent's folder is on
   `sys.path` only while the file loads. Now: imports go at the top, never inside
   `agent()`; `tests/test_agent.py` checks this; `run_matches.py` loads agents the same way.
-- **The engine can't reproduce games.** It seeds from `std::random_device` and shuffles
-  with it directly, so `--seed` only fixes the starter bots' and agents' Python `random`.
-  Now: paired evals need a patched local build with a seed argument (not built yet).
+- **The engine can't reproduce games on its own.** It seeds from `std::random_device` and
+  shuffles with it directly, so `--seed` only fixes the starter bots' and agents' Python
+  `random`. Now (2026-12-15): `--engine-seed` seeds it for local evals (entry above).
 - **The sample's `libcg.dylib` is Apple Silicon only.** Intel Macs must compile the
   engine (`scripts/build_engine.sh`); Linux uses the official `libcg.so` as is.
 - **The local runner matches Kaggle's own environment.** Over 400 matches vs `first`,
@@ -261,8 +291,8 @@ Don't paste licensed card data here.
 - **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
   with a commit SHA in the same batch as the commit and push gave "No commit found for
   SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy. Typing a SHA
-  from memory failed the same way two more times (2026-12-14): always paste the output of
-  `git rev-parse HEAD`, never a remembered or shortened one.
+  from memory failed the same way two more times (2026-12-14) and once more (2026-12-15):
+  always paste the output of `git rev-parse HEAD`, never a remembered or shortened one.
 
 - **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,
   which can't live in the Claude sandbox, but a presigned link carries its own signature.

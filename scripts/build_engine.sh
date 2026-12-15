@@ -17,6 +17,12 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   cp -R "$SAMPLE/cg" "$OUT/cg"
   cp "$SAMPLE/deck.csv" "$OUT/"
   echo "Engine ready in $OUT/cg (official Linux libcg.so)"
+  # Seeded games for local evals (run_matches.py --engine-seed): a std::random_device shim,
+  # never part of a submission. Skipped when there is no C compiler.
+  if command -v gcc >/dev/null; then
+    gcc -O2 -shared -fPIC -o "$OUT/rd_shim.so" tools/engine_seed/rd_shim.c
+    echo "Engine seed shim ready in $OUT/rd_shim.so"
+  fi
   exit 0
 fi
 

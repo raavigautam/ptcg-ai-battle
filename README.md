@@ -52,7 +52,9 @@ kaggle auth login              # browser sign-in, no token to copy
 ./scripts/build_engine.sh      # compiles the engine for this machine into data/local/
 ```
 
-On Linux, `build_engine.sh` just copies the sample's official `libcg.so`. It is needed on Intel Macs, because the sample only ships an Apple Silicon
+On Linux, `build_engine.sh` copies the sample's official `libcg.so` and, when gcc is installed, builds
+`data/local/rd_shim.so` for seeded, paired local evals (`tools/run_matches.py --engine-seed S`; never submitted).
+It is needed on Intel Macs, because the sample only ships an Apple Silicon
 `libcg.dylib`. It needs Xcode's command line tools (clang).
 
 ## Local matches

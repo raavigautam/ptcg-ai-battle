@@ -33,7 +33,8 @@ Railway project `ptcg-ai-battle`, environment `production`:
    `REFRESH_DATA=1`, it downloads it from Kaggle (`scripts/download_data.sh`) and notes
    the time in `data/.downloaded_at`. Credentials are checked for presence only, never
    printed. The data is never in the image or the bucket.
-2. Sets up the engine (`scripts/build_engine.sh` copies the official Linux `libcg.so`).
+2. Sets up the engine (`scripts/build_engine.sh` copies the official Linux `libcg.so` and
+   compiles the engine seed shim for `run_matches.py --engine-seed`, local evals only).
 3. Runs `RUN_CMD`, saving its output to `logs/console.log`.
 4. Uploads `logs/` and `replays/` to `runs/<UTC time>_<deployment id>/` in the bucket.
 5. Exits with `RUN_CMD`'s exit code (or 1 if the upload failed).

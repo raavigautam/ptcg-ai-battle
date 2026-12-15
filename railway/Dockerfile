@@ -6,7 +6,9 @@ FROM python:3.11-slim
 
 # unzip: download_data.sh unpacks the competition archive with it.
 # rsync: build_submission.sh stages the submission with it.
-RUN apt-get update && apt-get install -y --no-install-recommends unzip rsync \
+# gcc, libc6-dev: build_engine.sh compiles the engine seed shim (tools/engine_seed/rd_shim.c)
+# for seeded local evals (run_matches.py --engine-seed).
+RUN apt-get update && apt-get install -y --no-install-recommends unzip rsync gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
