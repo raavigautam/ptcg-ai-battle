@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (v8 step 1: training-data probe `tools/value_data_probe.py`; `agents/v7` frozen).
+Last updated: 2026-12-15 (v8 step 1: training-set extractor `tools/extract_value_features.py`).
 
 ## 1. Why it's built this way
 
@@ -330,6 +330,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v8 step 1: `tools/extract_value_features.py` (Railway: Kaggle token, bucket keys,
+  `agent/card_table.json`) streams Kaggle's daily playground episodes (top `avg_score`) and
+  bucket replays one file at a time (never stored, 8 processes), and writes the value model's
+  training set to `logs/value_data/<name>.npz` + `.json`, uploaded with the run. Bucket folders
+  saved as losses-only are detected and dropped. About 30–60 minutes for 3,000 episodes.
 
 - 2026-12-15: v8 step 1: `tools/build_card_table.py` (Railway, needs `data/`) writes the derived
   numbers-only card table `agent/card_table.json` (git-ignored; owner's audit decision, §4 data
