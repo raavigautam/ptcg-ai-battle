@@ -61,6 +61,7 @@ This file reads the observation as a plain dict and doesn't import the engine's 
 package, so it loads on CI without `data/`.
 """
 
+import copy
 import os
 import random
 
@@ -135,9 +136,12 @@ SPREAD = {121}
 NON_EX = {BELDUM, METANG, DEOXYS, DRILBUR}  # our only Pokémon that can damage Crustle
 ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETCHER, TROLLEY}
 
-# Per-game memory (reset when the deck is requested at the start of each game).
-_memory = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
-           "xboot": None, "walls": set(), "hit": None}
+# Memory. Kaggle requests the deck once per match and keeps this module for all three games,
+# so per-game facts reset on a new `current.round` (v7 `round_reset`); `walls` (their cards our
+# attacks can't damage) is about the opponent's deck and lasts the match.
+PER_GAME = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
+            "xboot": None, "hit": None}
+_memory = {**PER_GAME, "walls": set(), "round": None}
 # v6 Fix 1 (`seen_wall`): an attack expected to do at least this much that leaves the target's
 # HP unchanged marks the target's card as a wall (smaller hits could be undone by a Potion).
 WALL_MIN_HIT = 50
@@ -1180,6 +1184,7 @@ def target_value(card: dict | None, board: Board, o: dict) -> float:
 def choose(obs: dict) -> tuple[list[int], str]:
     """Pick options for the current selection. Returns (choice, reason)."""
     select = obs["select"]
+    new_game(obs)
     board = Board(obs)
     remember(board)
     if select.get("context") == X_MAIN:
@@ -1193,6 +1198,46 @@ def choose(obs: dict) -> tuple[list[int], str]:
             note_hit(board)
         return [best], scored[best][1]
     return choose_other(board)
+
+
+def new_game(obs: dict) -> None:
+    """v7 `round_reset`: forget last game's per-game facts when a new game of the match starts:
+    a new `current.round`, or the turn counter going back (it only does at a new game; this
+    also covers a runner whose `round` is missing or never changes)."""
+    if "round_reset" in OFF:
+        return
+    cur = obs.get("current") or {}
+    rnd, turn = cur.get("round"), cur.get("turn")
+    new_round = rnd is not None and _memory.get("round") is not None and rnd != _memory["round"]
+    turn_back = _memory.get("turn") is not None and turn is not None and turn < _memory["turn"]
+    _memory["round"] = rnd
+    changed = new_round or turn_back
+    if changed:
+        _memory.update(PER_GAME)
+
+
+def memory_copy(memory: dict | None = None) -> dict:
+    """A copy of the agent's memory that a search can change freely."""
+    m = _memory if memory is None else memory
+    return {**m, "walls": set(m.get("walls", ())), "hit": dict(m["hit"]) if m.get("hit") else None,
+            "xboot": copy.deepcopy(m.get("xboot"))}
+
+
+def decide(obs: dict, memory: dict) -> tuple[list[int], str]:
+    """v6's choice from `obs` with `memory` in place of the live memory (which is left alone):
+    the rules as a policy that searches can call from any position."""
+    global _memory
+    saved = _memory
+    _memory = memory
+    try:
+        return choose(obs)
+    finally:
+        _memory = saved
+
+
+def rules_policy(memory: dict):
+    """These rules as a search policy (observation dict -> choice) that owns `memory`."""
+    return lambda obs: decide(obs, memory)[0]
 
 
 def note_hit(board: Board) -> None:
@@ -1253,15 +1298,24 @@ def random_choice(select: dict) -> list[int]:
 _SMOKE = {"instance": f"{random.getrandbits(32):08x}", "decks": 0, "rounds": []}
 
 
-def smoke_probe(obs: dict, configuration) -> None:
-    """v7 step 0: search from the live position to measure it; the move is already chosen."""
+def smoke_probe(obs: dict, configuration, choice: list[int], before: dict) -> None:
+    """v7 steps 0 and 2: search from the live position to measure it; the move is already chosen.
+
+    Our side's rollouts play these rules on a copy of the memory; the probe also checks that
+    the rules choose the same move from the engine's rebuilt observation with the memory as it
+    was before the move (`before`), and that searching left the live memory alone."""
     if search_core is None:
         return
     rnd = (obs.get("current") or {}).get("round")
     if rnd not in _SMOKE["rounds"]:
         _SMOKE["rounds"].append(rnd)
+    after = memory_copy()
     try:
-        search_core.probe(obs, read_deck(configuration), dict(_SMOKE))
+        search_core.probe(
+            obs, read_deck(configuration), dict(_SMOKE),
+            ours_factory=lambda: rules_policy(memory_copy(after)),
+            root_check=lambda d: decide(d, memory_copy(before))[0] == choice,
+            memory_check=lambda: _memory == after)
     except Exception:  # noqa: BLE001, S110 - a probe must never cost a match
         pass
 
@@ -1270,17 +1324,17 @@ def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
         _SMOKE["decks"] += 1
-        _memory.update(turn=None, opp_prizes=None, ko_last_turn=False, item_lock_turn=None, xboot=None,
-                       walls=set(), hit=None)
+        _memory.update(PER_GAME, walls=set(), round=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
 
     select = obs["select"]
     try:
+        before = memory_copy() if search_core is not None else None
         choice, reason = choose(obs)
         if is_valid(choice, select):
             LAST_REASON = reason
-            smoke_probe(obs, configuration)
+            smoke_probe(obs, configuration, choice, before)
             return choice
         LAST_REASON = f"fallback: invalid choice {choice!r} from '{reason}'"
     except Exception as e:  # noqa: BLE001 - never lose a match to a bug

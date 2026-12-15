@@ -8,7 +8,10 @@ Prints, for the smoke test in docs/strategy/v7.md:
   (median, 95th percentile, max), and steps per branch;
 - which libcg libraries the process had loaded (one or two engine copies);
 - match memory: whether one agent instance saw more than one round (game) of a match,
-  and how many deck requests it got, i.e. whether module state lasts across a best of 3.
+  and how many deck requests it got, i.e. whether module state lasts across a best of 3;
+- v7 step 2 checks (each must be 0): the rules choosing a different move from the engine's
+  rebuilt observation (root mismatches), searches that changed the live memory, and rollout
+  policy errors and invalid answers, with the rollout decisions per side.
 """
 
 import json
@@ -72,6 +75,19 @@ def main(paths: list[str]) -> int:
           f" deck requests per instance {dict(sorted(decks.items()))}")
     if not any(i["rounds"] for i in inst.values()):
         print("  (no round numbers in the observation: this runner doesn't report rounds)")
+    root = [r["root_same"] for r in recs if "root_same" in r]
+    if root:
+        print(f"root check: {len(root)} probes, {root.count(False)} mismatches;"
+              f" {line('root check ms', [r['root_check_ms'] for r in recs if 'root_check_ms' in r]).strip()}")
+    mem = [r["memory_same"] for r in recs if "memory_same" in r]
+    if mem:
+        print(f"live memory changed by search: {mem.count(False)} of {len(mem)} probes")
+    rs = [r.get("rollout_stats") or {} for r in recs]
+    if any(rs):
+        dec = [sum(x.get("decisions", [0, 0])[k] for x in rs) for k in (0, 1)]
+        print(f"rollouts ({Counter(r.get('policy', '?') for r in recs).most_common()}): decisions ours {dec[0]},"
+              f" theirs {dec[1]}; policy errors {sum(x.get('policy_errors', 0) for x in rs)},"
+              f" invalid answers {sum(x.get('invalid', 0) for x in rs)}")
     return 0
 
 
