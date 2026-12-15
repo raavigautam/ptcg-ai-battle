@@ -11,6 +11,17 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · A time budget designed on a guessed decision count left most of the time
+  unused.** v7 step 3 split 120 s over an assumed 30 searches per game; the A/B counted ~56,
+  and a 24-world cap ended each search in ~0.5 s of its 2 s, so full-budget games used 5–36 s.
+  Now: measure decisions per game (search records) before setting a budget, and size caps so
+  the budget, not a cap, ends a search. ([record](../evals/2026-12-15_v7-step3.md))
+
+- **2026-12-15 · A "switch it off" sanity check is only exact if every change is off.** v7 with
+  `AGENT_OFF=search` went 994–1006 vs v6, not 1000–1000: `round_reset`, now firing, still
+  differed in 28 of 1,000 pairs. Now: the no-op check switches off every new rule
+  (`AGENT_OFF=search,round_reset`), and each rule is measured on its own.
+
 - **2026-12-15 · An A/B in the mirror can't measure a fix for something the mirror never
   does.** `round_reset` vs v6 gave exactly 1000–1000 with every pair split: v6's stale
   per-game fields (item-lock turn, walls, a pending hit) only fire against decks that lock

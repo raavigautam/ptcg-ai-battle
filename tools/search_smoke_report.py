@@ -9,6 +9,9 @@ Prints, for the smoke test in docs/strategy/v7.md:
 - which libcg libraries the process had loaded (one or two engine copies);
 - match memory: whether one agent instance saw more than one round (game) of a match,
   and how many deck requests it got, i.e. whether module state lasts across a best of 3;
+- v7 step 3 searches (records with "kind": "search"): searches, moves changed from v6's,
+  worlds per search, ms per search and its budget, engine errors, rollout policy errors and
+  invalid answers, and the game clock (our charged seconds) per game;
 - v7 step 2 checks (each must be 0): the rules choosing a different move from the engine's
   rebuilt observation (root mismatches), searches that changed the live memory, and rollout
   policy errors and invalid answers, with the rollout decisions per side.
@@ -31,14 +34,46 @@ def line(name: str, xs: list[float]) -> str:
             f"  max {max(xs) if xs else float('nan'):8.3f}")
 
 
+def report_searches(recs: list[dict]) -> None:
+    ran = [r for r in recs if "skipped" not in r]
+    changed = sum(1 for r in ran if r.get("changed"))
+    errors: Counter = Counter()
+    for r in recs:
+        errors.update(r.get("errors") or {})
+    stats = [r.get("stats") or {} for r in ran]
+    print(f"searches: {len(recs)} decisions, {len(ran)} searched, {changed} moves changed from v6's"
+          f" ({changed / max(len(ran), 1):.1%}); skipped {dict(Counter(r['skipped'] for r in recs if 'skipped' in r))}")
+    print(f"search errors: {sum(errors.values())}")
+    for k, v in errors.most_common(10):
+        print(f"  {v:6d}  {k}")
+    print(line("  worlds per search", [r["worlds"] for r in ran]))
+    print(line("  ms per search", [r["ms"] for r in ran if "ms" in r]))
+    print(line("  budget s", [r["budget_s"] for r in ran]))
+    print(f"  rollout policy errors {sum(x.get('policy_errors', 0) for x in stats)},"
+          f" invalid answers {sum(x.get('invalid', 0) for x in stats)}")
+    by_ctx = Counter((r.get("context"), bool(r.get("changed"))) for r in ran)
+    print(f"  by context (context, changed): {dict(sorted(by_ctx.items()))}")
+    # game clock: the largest clock seen per (instance, deck request, round) ~ one game
+    games: dict = {}
+    for r in recs:
+        key = (r["ctx"]["instance"], r["ctx"].get("decks"), r.get("round"))
+        games[key] = max(games.get(key, 0.0), r.get("clock_s", 0.0))
+    print(line("  clock s per game (at last search)", list(games.values())))
+
+
 def main(paths: list[str]) -> int:
     recs = []
     for p in paths:
         with open(p) as f:
             recs += [json.loads(ln) for ln in f if ln.strip()]
+    searches = [r for r in recs if r.get("kind") == "search"]
+    recs = [r for r in recs if r.get("kind") != "search"]
+    if searches:
+        report_searches(searches)
     if not recs:
-        print("search smoke: no probe records")
-        return 1
+        if not searches:
+            print("search smoke: no probe records")
+        return 0 if searches else 1
     errors: Counter = Counter()
     for r in recs:
         errors.update(r["errors"])

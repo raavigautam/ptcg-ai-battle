@@ -1,5 +1,11 @@
 """Search core for v7: the engine's forward model (cg.api search_begin / search_step).
 
+v7 step 3 (docs/strategy/v7.md, "Step 3 design"): `search()` is the 2-ply selective search
+agent/main.py runs at high-leverage decisions: per sampled world (hidden cards drawn from the
+leaderboard-deck prior, `opponent_deck()`), each candidate is stepped and rolled out to the
+start of our next turn (v6 for us, `generic_choice` for the opponent) and scored by the
+6-term board evaluator `evaluate()`. `decision_budget()` holds the game's time budget.
+
 Step 0 of v7 (docs/strategy/v7.md, "Smoke test"): `probe()` runs real searches from the live
 position and records what they cost, without changing the move. agent/main.py still plays
 v6's choice; it calls probe() after choosing, so a search bug can't change play, and any
@@ -27,6 +33,7 @@ import os
 import random
 import time
 from dataclasses import asdict, is_dataclass
+from pathlib import Path
 
 try:  # the engine package: on sys.path in run_matches workers and in a Kaggle agent folder
     from cg import api
@@ -186,6 +193,194 @@ def rollout(st, me: int, stop_turn: int, policies, stats: dict | None = None, ma
         st = api.search_step(st.searchId, choice)
         stats["steps"] = stats.get("steps", 0) + 1
     return st
+
+
+# ---------- v7 step 3: board evaluator (6 terms) ----------
+# Deck-independent leaf score from the search pilot's score(); v8 replaces it with a learned V(s).
+EVAL_W = {"prize": 300.0, "mon_base": 40.0, "mon_hp": 0.5, "mon_energy": 25.0, "bench_mine": 80.0,
+          "bench_theirs": 40.0, "hand": 3.0, "hand_cap": 8, "deck_low": 6, "deck": 30.0, "ko_risk": 120.0}
+WIN = 10000.0
+
+
+def _mons(pl: dict) -> list[dict]:
+    return [m for m in [*(pl.get("active") or []), *(pl.get("bench") or [])] if m]
+
+
+def _energies(m: dict) -> int:
+    return len(m.get("energyCards") or m.get("energies") or [])
+
+
+def mon_value(m: dict) -> float:
+    w = EVAL_W
+    return w["mon_base"] + w["mon_hp"] * (m.get("hp") or 0) + w["mon_energy"] * _energies(m)
+
+
+def prize_value(m: dict) -> int:
+    """Prizes the opponent takes for knocking it out (v6's rule of thumb: ex-sized HP = 2)."""
+    return 2 if (m.get("maxHp") or 0) >= 190 else 1
+
+
+def eval_terms(obs: dict, me: int) -> dict:
+    """The six terms for player `me` (positive = good for `me`), from an observation dict."""
+    w = EVAL_W
+    cur = obs["current"]
+    my, op = cur["players"][me], cur["players"][1 - me]
+    t = {"prize": w["prize"] * (len(op.get("prize") or []) - len(my.get("prize") or [])),
+         "board": sum(mon_value(m) for m in _mons(my)) - sum(mon_value(m) for m in _mons(op)),
+         "bench": (-w["bench_mine"] if not [m for m in my.get("bench") or [] if m] else 0.0)
+         + (w["bench_theirs"] if not [m for m in op.get("bench") or [] if m] else 0.0),
+         "hand": w["hand"] * min(my.get("handCount") or 0, w["hand_cap"]),
+         "deck": -w["deck"] * max(0, w["deck_low"] - (my.get("deckCount") or 0)),
+         "ko_risk": 0.0}
+    act = [m for m in my.get("active") or [] if m]
+    if act and act[0].get("maxHp"):
+        lost = 1 - (act[0].get("hp") or 0) / act[0]["maxHp"]
+        t["ko_risk"] = -w["ko_risk"] * prize_value(act[0]) * max(0.0, lost)
+    return t
+
+
+def evaluate(obs: dict, me: int) -> float:
+    """Leaf score for player `me`: +/-WIN for a decided game, else the sum of the six terms."""
+    res = obs["current"].get("result", -1)
+    if res is not None and res >= 0:
+        return 0.0 if res == 2 else (WIN if res == me else -WIN)
+    return sum(eval_terms(obs, me).values())
+
+
+# ---------- v7 step 3: opponent deck prior ----------
+PRIOR_PATH = Path(__file__).with_name("deck_prior.json")
+PRIOR_TOP = 3
+_prior: list | None = None
+
+
+def load_prior(path: Path = PRIOR_PATH) -> list[list[int]]:
+    """The leaderboard decks shipped with the agent (tools/build_deck_prior.py); [] if missing."""
+    global _prior
+    if _prior is None:
+        try:
+            _prior = [d["ids"] for d in json.loads(path.read_text())["decks"]]
+        except (OSError, ValueError, KeyError):
+            _prior = []
+    return _prior
+
+
+def overlap(seen: dict, deck: list[int]) -> int:
+    """Cards seen (id -> count) that the deck could hold."""
+    return sum(min(n, deck.count(c)) for c, n in seen.items())
+
+
+def opponent_deck(seen: dict, my_deck: list[int], prior: list[list[int]], rng) -> list[int]:
+    """A guess at the opponent's 60 cards for one world: one of the PRIOR_TOP prior decks that
+    share the most cards with what we have seen of theirs, weighted by that overlap; with no
+    overlap, the cards seen plus our deck as filler (the step 0 guess)."""
+    scored = sorted(((overlap(seen, d), i) for i, d in enumerate(prior)), reverse=True)[:PRIOR_TOP]
+    scored = [(o, i) for o, i in scored if o > 0]
+    if not scored:
+        return [c for c, n in seen.items() for _ in range(n)] + list(my_deck)
+    pick = rng.choices([i for _, i in scored], weights=[o for o, _ in scored])[0]
+    return list(prior[pick])
+
+
+def seen_counts(cur: dict, p: int, me: int) -> dict:
+    out: dict = {}
+    for c in visible_ids(cur, p, me):
+        out[c] = out.get(c, 0) + 1
+    return out
+
+
+# ---------- v7 step 3: time budget ----------
+TARGET_S = 120.0  # aim to finish a game's searches by this much charged time
+HARD_STOP_S = 400.0  # from here on, no search: v6 plays instantly
+BASE_S, MIN_S, EST_SEARCHES = 2.0, 0.1, 30
+
+
+def decision_budget(used: float, scale: float = BUDGET_SCALE) -> float:
+    """Seconds for one search when `used` seconds of the game are spent; 0 = don't search."""
+    if used >= HARD_STOP_S:
+        return 0.0
+    return scale * max(MIN_S, min(BASE_S, (TARGET_S - used) / EST_SEARCHES))
+
+
+# ---------- v7 step 3: 2-ply selective search ----------
+MAX_WORLDS = 24
+SEARCH_MARGIN = 40.0
+
+
+def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, ours_factory,
+           budget: float, theirs_fn, rng=None) -> tuple[int, dict]:
+    """Pick among `candidates` (option indices; `v6_index` among them) by 2-ply search.
+
+    Per world: fill the hidden cards (opponent's from `theirs_fn()`), search_begin once, step
+    each candidate and roll out to the start of our next turn (`ours_factory()` plays us, a
+    fresh one per branch; `generic_choice` the opponent), score with `evaluate`. Worlds where
+    a candidate couldn't be played are dropped; a candidate the engine refuses is excluded.
+    Returns (chosen index, info). Any failure returns v6's index; never raises.
+    """
+    rng = rng or _rng
+    info: dict = {"candidates": list(candidates), "v6": v6_index, "worlds": 0, "errors": {},
+                  "budget_s": round(budget, 3), "stats": {}}
+    t0 = time.perf_counter()
+    if api is None or budget <= 0 or len(candidates) < 2:
+        info["skipped"] = "no engine" if api is None else "no budget" if budget <= 0 else "one candidate"
+        return v6_index, info
+    cur = obs["current"]
+    me, turn = cur["yourIndex"], cur["turn"]
+    totals = dict.fromkeys(candidates, 0.0)
+    refused: set = set()
+    try:
+        obs_cls = api.to_observation_class(obs)
+        while info["worlds"] < MAX_WORLDS and time.perf_counter() - t0 < budget:
+            guess = guesses(obs, my_deck, theirs_fn(), rng)
+            root = api.search_begin(obs_cls, *guess, [])
+            vals = {}
+            try:
+                for i in candidates:
+                    if i in refused:
+                        continue
+                    if time.perf_counter() - t0 > budget and info["worlds"] > 0:
+                        break
+                    try:
+                        st = api.search_step(root.searchId, [i])
+                    except ValueError:  # the engine refuses this line: drop the candidate
+                        refused.add(i)
+                        continue
+                    st = rollout(st, me, turn + 2, (ours_factory(), generic_choice), info["stats"])
+                    vals[i] = evaluate(to_dict(st.observation), me)
+            finally:
+                api.search_end()
+            live = [i for i in candidates if i not in refused]
+            if all(i in vals for i in live) and live:
+                info["worlds"] += 1
+                for i in live:
+                    totals[i] += vals[i]
+            else:
+                break  # out of time mid-world
+    except Exception as e:  # noqa: BLE001 - search must never cost a game
+        key = f"{type(e).__name__}: {str(e)[:60]}"
+        info["errors"][key] = info["errors"].get(key, 0) + 1
+        try:
+            api.search_end()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
+        return v6_index, info
+    info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
+    n = info["worlds"]
+    live = [i for i in candidates if i not in refused]
+    if n == 0 or v6_index not in live:
+        return v6_index, info
+    means = {i: totals[i] / n for i in live}
+    info["means"] = {str(i): round(v, 1) for i, v in means.items()}
+    best = max(live, key=lambda i: (means[i], i == v6_index))
+    if means[best] - means[v6_index] < SEARCH_MARGIN:
+        best = v6_index
+    info["chosen"] = best
+    return best, info
+
+
+def log_search(rec: dict) -> None:
+    """One JSON line per search when SEARCH_SMOKE_LOG is set (local and Railway runs)."""
+    _write({"kind": "search", **rec})
 
 
 # ---------- smoke probe ----------

@@ -1,7 +1,11 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v7 step 0: v6 rules + search probes.
+"""PTCG agent entry point (Kaggle `cabt` environment). v7 step 3: v6's rules + 2-ply search.
+
+v6's rules choose every move; at high-leverage single picks, a search through the engine's
+forward model (search_core.py, docs/strategy/v7.md "Step 3 design") may replace it.
 
 Kaggle calls `agent(obs)` once per decision:
-- First call of each game: `obs["select"]` is None and the agent returns its 60-card deck.
+- First call of each match (best of 3; the module lasts all three games): `obs["select"]` is
+  None and the agent returns its 60-card deck.
 - After that: return a list of option indices for `obs["select"]["option"]`, of length
   between `minCount` and `maxCount`, with no duplicates.
 
@@ -64,6 +68,7 @@ package, so it loads on CI without `data/`.
 import copy
 import os
 import random
+import time
 
 try:  # v7 search core, next to this file (agent/search_core.py); absent in old copies
     import search_core
@@ -140,7 +145,7 @@ ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETC
 # so per-game facts reset on a new `current.round` (v7 `round_reset`); `walls` (their cards our
 # attacks can't damage) is about the opponent's deck and lasts the match.
 PER_GAME = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
-            "xboot": None, "hit": None}
+            "xboot": None, "hit": None, "clock": 0.0}  # clock: our seconds this game (v7 time budget)
 _memory = {**PER_GAME, "walls": set(), "round": None}
 # v6 Fix 1 (`seen_wall`): an attack expected to do at least this much that leaves the target's
 # HP unchanged marks the target's card as a wall (smaller hits could be undone by a Potion).
@@ -1293,50 +1298,122 @@ def random_choice(select: dict) -> list[int]:
     return random.sample(range(n), k)
 
 
-# v7 smoke test: facts about this agent instance, to check whether module state lasts across
-# the games of a best-of-3 match (one instance seeing rounds 1-3 means it does).
-_SMOKE = {"instance": f"{random.getrandbits(32):08x}", "decks": 0, "rounds": []}
+# ---------------------------------------------------------------- v7 step 3: search
+# docs/strategy/v7.md, "Step 3 design". At high-leverage single picks, search_core.search()
+# compares v6's move with v6's next-best options by 2-ply search over sampled worlds and keeps
+# v6's move unless another is clearly better. Any failure plays v6's move.
+SEARCH_CONTEXTS = {X_MAIN, X_SWITCH, X_TO_ACTIVE, X_TARGET, X_ATTACH_TARGET}
+SEARCH_K = 4
+# Per match (reset on the deck request): the most of each opponent card seen at once, so games
+# 2-3 draw the opponent's hidden cards from decks matching everything seen in the match.
+_MATCH = {"opp_seen": {}, "instance": f"{random.getrandbits(32):08x}", "decks": 0}
 
 
-def smoke_probe(obs: dict, configuration, choice: list[int], before: dict) -> None:
-    """v7 steps 0 and 2: search from the live position to measure it; the move is already chosen.
-
-    Our side's rollouts play these rules on a copy of the memory; the probe also checks that
-    the rules choose the same move from the engine's rebuilt observation with the memory as it
-    was before the move (`before`), and that searching left the live memory alone."""
-    if search_core is None:
+def note_seen(obs: dict) -> None:
+    cur = obs.get("current") or {}
+    if search_core is None or not cur.get("players"):
         return
-    rnd = (obs.get("current") or {}).get("round")
-    if rnd not in _SMOKE["rounds"]:
-        _SMOKE["rounds"].append(rnd)
-    after = memory_copy()
+    me = cur["yourIndex"]
+    seen = _MATCH["opp_seen"]
+    for c, n in search_core.seen_counts(cur, 1 - me, me).items():
+        seen[c] = max(seen.get(c, 0), n)
+
+
+def searchable(obs: dict) -> bool:
+    sel, cur = obs["select"], obs.get("current") or {}
+    return (search_core is not None and search_core.api is not None and "search" not in OFF
+            and bool(obs.get("search_begin_input")) and cur.get("turn", 0) >= 1
+            and sel.get("context") in SEARCH_CONTEXTS and sel["maxCount"] == 1
+            and sel["minCount"] <= 1 and len(sel["option"]) >= 2)
+
+
+def search_candidates(obs: dict, first: int, memory: dict) -> list[int]:
+    """v6's move, then v6's next best (main phase, by its own scores) or the other options in
+    order; at most SEARCH_K."""
+    global _memory
+    sel = obs["select"]
+    n = len(sel["option"])
+    order = list(range(n))
+    if sel.get("context") == X_MAIN:
+        saved, _memory = _memory, memory
+        try:
+            board = Board(obs)
+            scores = [score_main(o, board)[0] for o in sel["option"]]
+        finally:
+            _memory = saved
+        order.sort(key=lambda i: -scores[i])
+    return ([first] + [i for i in order if i != first])[:SEARCH_K]
+
+
+def adopt(obs: dict, idx: int, before: dict) -> None:
+    """Make the live memory what it would be had v6 chosen `idx`: only note_hit depends on
+    the move, so rebuild from the memory before the move without v6's note_hit."""
+    global _memory
+    m = memory_copy(before)
+    saved, _memory = _memory, m
     try:
-        search_core.probe(
-            obs, read_deck(configuration), dict(_SMOKE),
-            ours_factory=lambda: rules_policy(memory_copy(after)),
-            root_check=lambda d: decide(d, memory_copy(before))[0] == choice,
-            memory_check=lambda: _memory == after)
-    except Exception:  # noqa: BLE001, S110 - a probe must never cost a match
-        pass
+        new_game(obs)
+        board = Board(obs)
+        remember(board)
+        if obs["select"].get("context") == X_MAIN and obs["select"]["option"][idx].get("type") == T_ATTACK:
+            note_hit(board)
+    except Exception:  # noqa: BLE001 - keep the memory as it was
+        m = saved
+    _memory = m
+
+
+def maybe_search(obs: dict, configuration, choice: list[int], reason: str, before: dict):
+    """Search this decision if it is a high-leverage single pick; returns (choice, reason)."""
+    if not searchable(obs):
+        return choice, reason
+    cur = obs["current"]
+    clock = _memory.get("clock", 0.0)
+    budget = search_core.decision_budget(clock)
+    deck = read_deck(configuration)
+    after = memory_copy()
+    cands = search_candidates(obs, choice[0], memory_copy())
+    seen = dict(_MATCH["opp_seen"])
+    prior = search_core.load_prior()
+    rng = search_core._rng
+    idx, info = search_core.search(
+        obs, deck, cands, choice[0], lambda: rules_policy(memory_copy(after)), budget,
+        lambda: search_core.opponent_deck(seen, deck, prior, rng))
+    search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"]},
+                            "turn": cur.get("turn"), "round": cur.get("round"),
+                            "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
+                            "clock_s": round(clock, 3), "changed": idx != choice[0], **info})
+    if idx == choice[0]:
+        return choice, reason
+    adopt(obs, idx, before)
+    return [idx], f"search: option {idx} over v6's {choice[0]} ({reason})"
 
 
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
-        _SMOKE["decks"] += 1
+        _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1)
         _memory.update(PER_GAME, walls=set(), round=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
 
+    t0 = time.perf_counter()
     select = obs["select"]
     try:
-        before = memory_copy() if search_core is not None else None
+        before = memory_copy()
         choice, reason = choose(obs)
         if is_valid(choice, select):
             LAST_REASON = reason
-            smoke_probe(obs, configuration, choice, before)
+            try:
+                note_seen(obs)
+                found, why = maybe_search(obs, configuration, choice, reason, before)
+                if is_valid(found, select):
+                    choice, LAST_REASON = found, why
+            except Exception as e:  # noqa: BLE001 - search must never cost a match: v6's move
+                LAST_REASON = f"{reason} (search failed: {type(e).__name__})"
             return choice
         LAST_REASON = f"fallback: invalid choice {choice!r} from '{reason}'"
     except Exception as e:  # noqa: BLE001 - never lose a match to a bug
         LAST_REASON = f"fallback: {type(e).__name__}: {e}"
+    finally:
+        _memory["clock"] = _memory.get("clock", 0.0) + time.perf_counter() - t0
     return safe_default(select)

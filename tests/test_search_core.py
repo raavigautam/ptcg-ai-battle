@@ -2,6 +2,8 @@
 
 import importlib.util
 import random
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -45,18 +47,6 @@ def test_probe_never_runs_without_engine_or_on_trivial_picks():
     assert core.probe(obs, [1] * 60, {}) is None
 
 
-def test_agent_survives_a_broken_probe(monkeypatch):
-    spec = importlib.util.spec_from_file_location("agent_main_probe", ROOT / "agent" / "main.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    class Broken:
-        @staticmethod
-        def probe(*_a, **_k):
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(mod, "search_core", Broken)
-    mod.smoke_probe({"current": {"round": 1}}, None, [0], mod.memory_copy())  # must not raise
 
 
 def sel(types=None, ctx=0, lo=1, hi=1, opts=None):
@@ -116,3 +106,122 @@ def test_rollout_stops_at_the_turn_and_replaces_bad_answers():
     stats = {}
     core.rollout(fake.state(0), 0, 2, (lambda d: [5], lambda d: [0]), stats)
     assert stats["invalid"] == 1
+
+
+# ---------- step 3: evaluator, budget, prior, search ----------
+def mon2(hp, max_hp, energies=0):
+    return {"id": 1, "hp": hp, "maxHp": max_hp, "energyCards": [{"id": 8}] * energies}
+
+
+def two_player(my_prizes=6, op_prizes=6, my_bench=1, op_bench=1, act_hp=100, hand=5, deck=30):
+    me = {"active": [mon2(act_hp, 100)], "bench": [mon2(60, 60)] * my_bench, "prize": [None] * my_prizes,
+          "handCount": hand, "deckCount": deck}
+    op = {"active": [mon2(100, 100)], "bench": [mon2(60, 60)] * op_bench, "prize": [None] * op_prizes,
+          "handCount": 5, "deckCount": 30}
+    return {"current": {"result": -1, "players": [me, op]}}
+
+
+def test_evaluator_six_terms_have_the_right_signs():
+    core = load_core()
+    base = core.evaluate(two_player(), 0)
+    assert set(core.eval_terms(two_player(), 0)) == {"prize", "board", "bench", "hand", "deck", "ko_risk"}
+    assert core.evaluate(two_player(my_prizes=5), 0) - base == 300  # we took a prize
+    assert core.evaluate(two_player(my_bench=0), 0) < base - 80  # our bench emptied
+    assert core.evaluate(two_player(op_bench=0), 0) > base  # theirs emptied
+    assert core.evaluate(two_player(hand=8), 0) > base
+    assert core.evaluate(two_player(deck=2), 0) == base - 120
+    hurt = core.evaluate(two_player(act_hp=50), 0)
+    assert hurt == base - 0.5 * 50 - 120 * 0.5  # less HP on the board, and KO risk
+    won = two_player()
+    won["current"]["result"] = 0
+    assert core.evaluate(won, 0) == core.WIN and core.evaluate(won, 1) == -core.WIN
+    t0, t1 = core.eval_terms(two_player(my_prizes=5), 0), core.eval_terms(two_player(my_prizes=5), 1)
+    assert t0["prize"] == -t1["prize"] == 300 and t0["board"] == -t1["board"]  # each side's view
+
+
+def test_budget_targets_120s_and_stops_at_400s():
+    core = load_core()
+    assert core.decision_budget(0, 1) == 2.0
+    assert core.decision_budget(100, 1) == (120 - 100) / 30
+    assert core.decision_budget(200, 1) == 0.1
+    assert core.decision_budget(400, 1) == 0.0
+    assert core.decision_budget(0, 0.1) == 0.2  # test-only scale
+
+
+def test_prior_picks_decks_matching_what_we_saw():
+    core = load_core()
+    prior = [[1] * 30 + [2] * 30, [3] * 60, [1] * 4 + [3] * 56]
+    rng = random.Random(0)
+    picks = {tuple(core.opponent_deck({2: 3, 1: 1}, [9] * 60, prior, rng))[:1] for _ in range(20)}
+    assert picks <= {(1,)}  # decks 0 (overlap 4) and 2 (overlap 1) both start with card 1
+    assert core.opponent_deck({7: 2}, [9] * 58, prior, rng) == [7, 7] + [9] * 58  # no overlap
+
+
+def test_shipped_prior_matches_the_pool():
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_deck_prior.py"), "--check"], check=False)
+    assert r.returncode == 0
+    core = load_core()
+    prior = core.load_prior()
+    assert len(prior) >= 20 and all(len(d) == 60 for d in prior)
+
+
+class FakeSearch:
+    """Stand-in engine: stepping option i ends the game at once with a board worth values[i]."""
+
+    def __init__(self, values, refuse=()):
+        self.values, self.refuse, self.ended = values, set(refuse), 0
+
+    def to_observation_class(self, obs):
+        return obs
+
+    def search_begin(self, *_a):
+        return NS(searchId=0)
+
+    def search_step(self, _sid, choice):
+        i = choice[0]
+        if i in self.refuse:
+            raise ValueError("refused")
+        return NS(observation=NS(current=NS(result=-1, turn=99, value=self.values[i]), select=None))
+
+    def search_end(self):
+        self.ended += 1
+
+
+def fake_core(values, refuse=()):
+    core = load_core()
+    core.api = FakeSearch(values, refuse)
+    core.to_dict = lambda o: {"v": o.current.value}
+    core.evaluate = lambda d, me: d["v"]
+    core.guesses = lambda *a: ()
+    return core
+
+
+def obs3():
+    return {"current": {"yourIndex": 0, "turn": 3}, "select": {"option": [{}, {}, {}]}}
+
+
+def run(core, cands=(0, 1, 2), v6=0, budget=0.05):
+    return core.search(obs3(), [], list(cands), v6, lambda: None, budget, list)
+
+
+def test_search_switches_only_when_clearly_better():
+    core = fake_core({0: 100, 1: 100 + core_margin() + 1, 2: 0})
+    idx, info = run(core)
+    assert idx == 1 and info["worlds"] >= 1 and core.api.ended == info["worlds"]
+    core = fake_core({0: 100, 1: 100 + core_margin() - 1, 2: 0})
+    assert run(core)[0] == 0  # within the margin: v6's move
+
+
+def core_margin():
+    return load_core().SEARCH_MARGIN
+
+
+def test_search_drops_refused_lines_and_never_raises():
+    core = fake_core({0: 0, 1: 0, 2: 500}, refuse={2})
+    assert run(core)[0] == 0
+    core = fake_core({0: 0, 1: 900, 2: 0})
+    core.guesses = lambda *a: 1 / 0
+    idx, info = run(core)
+    assert idx == 0 and info["errors"]
+    core = fake_core({0: 0, 1: 900})
+    assert run(core, budget=0)[0] == 0  # out of game time: v6 instantly
