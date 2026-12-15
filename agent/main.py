@@ -1201,17 +1201,17 @@ def choose(obs: dict) -> tuple[list[int], str]:
 
 
 def new_game(obs: dict) -> None:
-    """v7 `round_reset`: forget last game's per-game facts when a new game of the match starts
-    (a new `current.round`; without one, the turn counter going back)."""
+    """v7 `round_reset`: forget last game's per-game facts when a new game of the match starts:
+    a new `current.round`, or the turn counter going back (it only does at a new game; this
+    also covers a runner whose `round` is missing or never changes)."""
     if "round_reset" in OFF:
         return
     cur = obs.get("current") or {}
     rnd, turn = cur.get("round"), cur.get("turn")
-    if rnd is not None:
-        changed = _memory.get("round") is not None and rnd != _memory["round"]
-    else:
-        changed = _memory.get("turn") is not None and turn is not None and turn < _memory["turn"]
+    new_round = rnd is not None and _memory.get("round") is not None and rnd != _memory["round"]
+    turn_back = _memory.get("turn") is not None and turn is not None and turn < _memory["turn"]
     _memory["round"] = rnd
+    changed = new_round or turn_back
     if changed:
         _memory.update(PER_GAME)
 

@@ -43,6 +43,12 @@ def test_without_a_round_the_turn_going_back_starts_a_new_game():
     assert v1._memory["item_lock_turn"] is None and v1._memory["walls"] == {(WALL, True)}
 
 
+def test_a_round_that_never_changes_still_resets_on_the_turn_going_back():
+    me, them = game_one_end()  # round 1
+    v1.choose(obs(me, them, [ATTACK, END], turn=2, round=1))
+    assert v1._memory["item_lock_turn"] is None and v1._memory["walls"] == {(WALL, True)}
+
+
 def test_round_reset_switch_off_keeps_last_games_memory(monkeypatch):
     monkeypatch.setattr(v1, "OFF", {"round_reset"})
     me, them = game_one_end()
