@@ -26,6 +26,7 @@ import json
 import os
 import random
 import time
+from dataclasses import asdict, is_dataclass
 
 try:  # the engine package: on sys.path in run_matches workers and in a Kaggle agent folder
     from cg import api
@@ -41,6 +42,11 @@ MAX_STEPS = 300
 
 _rng = random.Random()
 _once: dict = {}
+
+
+def safe_default_dict(obs: dict) -> list[int]:
+    """First-options policy on an observation dict (the smoke test's default)."""
+    return safe_default(obs["select"])
 
 
 def safe_default(select) -> list[int]:
@@ -103,6 +109,85 @@ def guesses(obs: dict, mine: list[int], theirs: list[int], rng):
     return your_deck, your_prize, opp_deck, opp_prize, opp_hand
 
 
+# ---------- policies and rollouts (v7 step 2) ----------
+# Engine API constants (docs/game-rules.md; the same numbers agent/main.py uses).
+T_PLAY, T_ATTACH, T_EVOLVE, T_ABILITY, T_RETREAT, T_ATTACK, T_END = 7, 8, 9, 10, 12, 13, 14
+X_MAIN, X_SETUP_BENCH, X_TO_BENCH, X_TO_HAND, X_PICK_FROM_DECK = 0, 2, 5, 7, 22
+X_ATTACH_TARGET = 21
+A_ACTIVE = 4
+MAIN_ORDER = (T_EVOLVE, T_PLAY, T_ATTACH, T_ABILITY, T_ATTACK, T_END)  # never retreats
+TAKE_ALL = {X_SETUP_BENCH, X_TO_BENCH, X_TO_HAND, X_PICK_FROM_DECK}  # bench / search: as many as allowed
+
+
+def to_dict(obs):
+    """A search state's observation (dataclass) as the dict an agent gets; dicts pass through."""
+    return asdict(obs) if is_dataclass(obs) else obs
+
+
+def is_valid(choice, select: dict) -> bool:
+    n = len(select["option"])
+    return (isinstance(choice, list) and all(isinstance(i, int) and 0 <= i < n for i in choice)
+            and len(set(choice)) == len(choice) and select["minCount"] <= len(choice) <= select["maxCount"])
+
+
+def generic_choice(obs: dict) -> list[int]:
+    """A cheap, deck-agnostic policy for the side our rules can't play (the opponent).
+
+    Main phase: evolve, play a card, attach, use an Ability, attack (the last attack offered,
+    usually the stronger one), end; never retreats. Energy goes to the Active when the
+    engine asks where. Bench and search picks take as many cards as allowed; other
+    multi-card picks (discards, costs) take as few as allowed; other single picks, the first.
+    """
+    sel = obs["select"]
+    opts = sel["option"]
+    n, lo, hi = len(opts), sel["minCount"], sel["maxCount"]
+    ctx = sel.get("context")
+    if ctx == X_MAIN and hi == 1:
+        for t in MAIN_ORDER:
+            idx = [i for i, o in enumerate(opts) if o.get("type") == t]
+            if idx:
+                return [idx[-1] if t == T_ATTACK else idx[0]]
+        return safe_default(sel)
+    if hi <= 1:
+        if ctx == X_ATTACH_TARGET:
+            act = [i for i, o in enumerate(opts) if o.get("area") == A_ACTIVE]
+            if act:
+                return [act[0]]
+        return safe_default(sel)
+    k = hi if ctx in TAKE_ALL else lo
+    return list(range(max(lo, min(k, n, hi))))
+
+
+def rollout(st, me: int, stop_turn: int, policies, stats: dict | None = None, max_steps: int = MAX_STEPS):
+    """Step a search state until the game ends, nothing is asked, or turn `stop_turn` starts.
+
+    `policies` = (ours, theirs): each takes the observation dict of the player to act and
+    returns option indices. A policy that raises or answers invalidly is replaced by the
+    first options for that step (counted in `stats`). Returns the last state.
+    """
+    stats = stats if stats is not None else {}
+    for _ in range(max_steps):
+        o = st.observation
+        if o.current.result >= 0 or o.select is None or o.current.turn >= stop_turn:
+            break
+        d = to_dict(o)
+        side = 0 if d["current"]["yourIndex"] == me else 1
+        stats["decisions"] = stats.get("decisions", [0, 0])
+        stats["decisions"][side] += 1
+        try:
+            choice = policies[side](d)
+        except Exception:  # noqa: BLE001 - a policy bug must not end the search
+            choice = None
+            stats["policy_errors"] = stats.get("policy_errors", 0) + 1
+        if not is_valid(choice, d["select"]):
+            if choice is not None:
+                stats["invalid"] = stats.get("invalid", 0) + 1
+            choice = safe_default(d["select"])
+        st = api.search_step(st.searchId, choice)
+        stats["steps"] = stats.get("steps", 0) + 1
+    return st
+
+
 # ---------- smoke probe ----------
 
 def loaded_engines() -> list[str]:
@@ -120,11 +205,17 @@ def _write(rec: dict) -> None:
             f.write(json.dumps(rec) + "\n")
 
 
-def probe(obs: dict, my_deck: list[int], context: dict) -> dict | None:
+def probe(obs: dict, my_deck: list[int], context: dict, ours_factory=None, root_check=None,
+          memory_check=None) -> dict | None:
     """Search from the live position and record the cost; never changes the move.
 
     `context` carries the caller's match-memory facts (instance id, deck requests, rounds
     seen), so the report can tell whether module state lasts across games of a match.
+    `ours_factory()` makes our side's rollout policy, once per branch so each branch keeps its
+    own memory (default: first options); the opponent always plays `generic_choice`.
+    `root_check(obs_dict)` returns whether our rules choose the same move from the observation
+    rebuilt from the engine's dataclass (step 2's statelessness check);
+    `memory_check()` whether the caller's live memory is unchanged after the search.
     """
     sel = obs.get("select")
     cur = obs.get("current")
@@ -135,7 +226,8 @@ def probe(obs: dict, my_deck: list[int], context: dict) -> dict | None:
     me, turn = cur["yourIndex"], cur["turn"]
     theirs = visible_ids(cur, 1 - me, me) + list(my_deck)
     rec = {"ctx": context, "turn": turn, "round": cur.get("round"), "options": len(sel["option"]),
-           "branches": 0, "steps": 0, "errors": {}, "rollout_ms": []}
+           "branches": 0, "steps": 0, "errors": {}, "rollout_ms": [], "policy": "rules" if ours_factory else "first"}
+    rstats: dict = {}
     if not _once:
         _once["engines"] = loaded_engines()
         rec["engines"] = _once["engines"]
@@ -143,6 +235,10 @@ def probe(obs: dict, my_deck: list[int], context: dict) -> dict | None:
     t0 = time.perf_counter()
     try:
         obs_cls = api.to_observation_class(obs)
+        if root_check is not None:
+            tc = time.perf_counter()
+            rec["root_same"] = bool(root_check(to_dict(obs_cls)))
+            rec["root_check_ms"] = round(1000 * (time.perf_counter() - tc), 3)
         guess = guesses(obs, my_deck, theirs, _rng)
         tb = time.perf_counter()
         root = api.search_begin(obs_cls, *guess, [])
@@ -154,12 +250,10 @@ def probe(obs: dict, my_deck: list[int], context: dict) -> dict | None:
             try:
                 st = api.search_step(root.searchId, [i])
                 rec["steps"] += 1
-                for _ in range(MAX_STEPS):
-                    o = st.observation
-                    if o.current.result >= 0 or o.select is None or o.current.turn >= turn + 2:
-                        break
-                    st = api.search_step(st.searchId, safe_default(o.select))
-                    rec["steps"] += 1
+                before = rstats.get("steps", 0)
+                policies = (ours_factory() if ours_factory else safe_default_dict, generic_choice)
+                rollout(st, me, turn + 2, policies, rstats)
+                rec["steps"] += rstats.get("steps", 0) - before
                 rec["branches"] += 1
                 rec["rollout_ms"].append(round(1000 * (time.perf_counter() - tr), 3))
             except ValueError as e:  # the engine refused this line
@@ -174,5 +268,8 @@ def probe(obs: dict, my_deck: list[int], context: dict) -> dict | None:
         except Exception as e:  # noqa: BLE001
             rec["errors"][f"search_end {type(e).__name__}"] = 1
     rec["total_ms"] = round(1000 * (time.perf_counter() - t0), 3)
+    rec["rollout_stats"] = {k: v for k, v in rstats.items() if k != "steps"}
+    if memory_check is not None:
+        rec["memory_same"] = bool(memory_check())
     _write(rec)
     return rec

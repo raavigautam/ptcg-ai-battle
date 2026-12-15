@@ -308,7 +308,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PRs merged through 2026-12-15 (latest: PR #16, v6 and the sub-v5 analysis) |
+| Code on GitHub | On `main`: PRs merged through 2026-12-15 (latest: PR #18, v7 steps 0–1: smoke test, seeded engine) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
@@ -328,6 +328,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v7 step 2 ([record](../evals/2026-12-15_v7-step2.md)): `scripts/ladder.sh` with
+  `PILOT=search` also copies `agent/search_core.py` into each pilot folder (the pilot's rollouts
+  use its generic policy; `SEARCH_ROLLOUT_POLICY=first` for the old ones). `run_matches.py` adds
+  `current.round` (1, 2, 3) to observations, as Kaggle does. `search_smoke_report.py` counts
+  step 2's checks. PR #18 (seeded engine) merged.
 
 - 2026-12-15: Seeded local engine for paired evals (v7 step 1): `tools/engine_seed/rd_shim.c`
   (a `std::random_device` replacement, built by `scripts/build_engine.sh`; the run image now

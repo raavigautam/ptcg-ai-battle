@@ -10,10 +10,13 @@ At a decision with one pick and two or more options (from turn 1 on):
    face-down prizes, the opponent's deck, prizes and hand) with a fresh shuffle of the
    cards not yet seen, from deck.csv and opp_deck.csv next to this file. Hidden cards
    and the engine's own coin flips differ per run, so the results are averaged.
-2. In each simulation, take the option, then both players take first options until the
-   start of our next turn (so the opponent's reply counts), or the game ends.
+2. In each simulation, take the option, then both players play the shared core's generic
+   policy (search_core.generic_choice: evolve, play, attach, Ability, attack, end; v7 step 2)
+   until the start of our next turn (so the opponent's reply counts), or the game ends.
+   SEARCH_ROLLOUT_POLICY=first restores v1 of this pilot (first options).
 3. Score the end position with deck-independent terms (score()); pick the best average.
-Other decisions (setup, multi-card picks) take the first options, like agents/pilot.
+Other decisions (setup, multi-card picks) use the generic policy too (first options without
+search_core.py next to this file; scripts/ladder.sh copies agent/search_core.py there).
 Any error or a missing engine falls back to the first options; it never loses on a bug.
 
 Kaggle loading rules apply (exec in an empty namespace, the agent is the last callable,
@@ -28,11 +31,16 @@ try:  # the engine package: on sys.path in run_matches workers and in a Kaggle a
     from cg import api
 except ImportError:  # CI without data/: always take the first options
     api = None
+try:  # v7 shared search core (agent/search_core.py, copied here by scripts/ladder.sh)
+    import search_core
+except ImportError:
+    search_core = None
 
 KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 ROLLOUTS = int(os.environ.get("SEARCH_ROLLOUTS", "3"))
 TIME_BUDGET = float(os.environ.get("SEARCH_BUDGET", "0.5"))  # seconds per decision
 MAX_STEPS = 300
+GENERIC = os.environ.get("SEARCH_ROLLOUT_POLICY", "generic") != "first"
 
 LAST_REASON = ""
 _decks: dict = {}
@@ -164,6 +172,9 @@ def score(o, me: int) -> float:
 def rollout(obs_cls, guess, first_choice: list[int], me: int, turn: int) -> float:
     st = api.search_begin(obs_cls, *guess, [])
     st = api.search_step(st.searchId, first_choice)
+    if GENERIC and search_core is not None:
+        g = search_core.generic_choice
+        return score(search_core.rollout(st, me, turn + 2, (g, g)).observation, me)
     for _ in range(MAX_STEPS):
         o = st.observation
         if o.current.result >= 0 or o.select is None or o.current.turn >= turn + 2:
@@ -208,6 +219,8 @@ def choose(obs: dict, configuration=None) -> tuple[list[int], str]:
     single = sel["maxCount"] == 1 and sel["minCount"] <= 1
     if (api is None or not obs.get("search_begin_input") or obs["current"]["turn"] < 1
             or not single or len(sel["option"]) < 2):
+        if GENERIC and search_core is not None:
+            return search_core.generic_choice(obs), "generic policy"
         return safe_default(sel), "first option"
     return search(obs, configuration)
 

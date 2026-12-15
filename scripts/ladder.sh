@@ -24,6 +24,8 @@ for d in pool["decks"]:
     folder = tmp / Path(d["file"]).stem
     folder.mkdir()
     shutil.copy(src, folder / "main.py")
+    if pilot == "search":  # the pilot's rollouts use the v7 shared core
+        shutil.copy("agent/search_core.py", folder / "search_core.py")
     shutil.copy(Path("decks/pool") / d["file"], folder / "deck.csv")
     shutil.copy(agent / "deck.csv", folder / "opp_deck.csv")  # the search pilot's guess at our deck
     print(f"{folder.name}\t{'HELD-OUT' if d.get('held_out') else 'tuning'}\t{d['source']}\t{d.get('note', '')}")

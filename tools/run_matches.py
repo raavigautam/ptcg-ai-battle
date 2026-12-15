@@ -120,8 +120,11 @@ def obs_view(obs: dict) -> dict:
     return {k: v for k, v in obs.items() if k != "search_begin_input"}
 
 
-def play_game(game, agents, decks, reverse, log, seed=None):
-    """Play one game. Returns (winner index or 2 for draw, error_player or None, stats)."""
+def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
+    """Play one game. Returns (winner index or 2 for draw, error_player or None, stats).
+
+    `round_no` is added to every observation as `current.round`, as Kaggle does (1, 2, 3 in a
+    match): agents keep their module state across a match's games and can tell them apart."""
     if seed is not None:
         game.seed(seed)
     obs, start = game.battle_start(decks[0], decks[1], reverse)
@@ -132,6 +135,8 @@ def play_game(game, agents, decks, reverse, log, seed=None):
          **({"engine_seed": seed} if seed is not None else {})})
     try:
         while obs["current"]["result"] < 0:
+            if round_no is not None:
+                obs["current"].setdefault("round", round_no)
             p = obs["current"]["yourIndex"]
             t0 = time.perf_counter()
             try:
@@ -172,7 +177,7 @@ def play_match(game, agents, bo, log, seeds=None):
             break
         lines = []
         winner, err, stats = play_game(game, agents, decks, reverse=g % 2 != 0, log=lines.append,
-                                       seed=seeds(g) if seeds else None)
+                                       seed=seeds(g) if seeds else None, round_no=g + 1)
         games.append({"game": g, "winner": winner, "error_player": err, **stats})
         log(g, winner, lines)
         if err is not None:
