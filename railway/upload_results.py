@@ -114,6 +114,14 @@ def gemini_links(run_id: str, root: Path = ROOT) -> list[tuple[str, str]]:
             for p in sorted((root / "reports" / "gemini").glob("*.md"))]
 
 
+def artifact_links(run_id: str, root: Path = ROOT) -> list[tuple[str, str]]:
+    """Private links to files a run left in reports/artifacts/ (e.g. v8's value_weights.npz),
+    so a Claude session can download them exactly and commit what belongs in git."""
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    return [(p.name, private_link(s3, bucket, key_for(run_id, p, root)))
+            for p in sorted((root / "reports" / "artifacts").glob("*")) if p.is_file()]
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["check"] and len(sys.argv) == 2:
         try:
@@ -127,6 +135,8 @@ if __name__ == "__main__":
             print(f"Replay viewer (private link, valid 7 days): {url}", flush=True)
         for name, url in gemini_links(sys.argv[2]):
             print(f"Gemini record {name} (private link, valid 7 days): {url}", flush=True)
+        for name, url in artifact_links(sys.argv[2]):
+            print(f"Artifact {name} (private link, valid 7 days): {url}", flush=True)
     elif sys.argv[1:2] == ["gemini-links"] and len(sys.argv) == 3:
         # Links to an earlier run's Gemini records, straight from the bucket.
         s3, bucket = client(), os.environ["S3_BUCKET"]

@@ -331,6 +331,13 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-15: v8 step 2 tooling: the run image installs scikit-learn (`requirements.txt`; training
+  only, the submission stays numpy). `tools/train_value_model.py` trains the value model on an
+  extracted `.npz` (fetched with `fetch_runs.py get <run> logs`) and writes
+  `reports/artifacts/value_weights.npz` + a report. `upload_results.py` now prints a private
+  link for every file in `reports/artifacts/` (`Artifact <name> (private link, valid 7 days)`),
+  so the session downloads weights exactly and commits them (logs reorder lines).
+
 - 2026-12-15: v8 step 1: `tools/extract_value_features.py` (Railway: Kaggle token, bucket keys,
   `agent/card_table.json`) streams Kaggle's daily playground episodes (top `avg_score`) and
   bucket replays one file at a time (never stored, 8 processes), and writes the value model's
