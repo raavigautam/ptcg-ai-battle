@@ -308,7 +308,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PRs merged through 2026-12-15 (latest: PR #18, v7 steps 0–1: smoke test, seeded engine) |
+| Code on GitHub | On `main`: PRs merged through 2026-12-15 (latest: PR #19, v7 step 2: stateless v6 policy, shared rollouts) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
