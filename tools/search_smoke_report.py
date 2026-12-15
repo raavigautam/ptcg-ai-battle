@@ -12,6 +12,8 @@ Prints, for the smoke test in docs/strategy/v7.md:
 - v7 step 3 searches (records with "kind": "search"): searches, moves changed from v6's,
   worlds per search, ms per search and its budget, engine errors, rollout policy errors and
   invalid answers, and the game clock (our charged seconds) per game;
+- v8 step 3: learned-value leaves (count, microseconds each, errors) and how often the model
+  and v7's heuristic, scoring the same leaves, pick different moves;
 - v7 step 2 checks (each must be 0): the rules choosing a different move from the engine's
   rebuilt observation (root mismatches), searches that changed the live memory, and rollout
   policy errors and invalid answers, with the rollout decisions per side.
@@ -34,6 +36,35 @@ def line(name: str, xs: list[float]) -> str:
             f"  max {max(xs) if xs else float('nan'):8.3f}")
 
 
+def report_leaves(ran: list[dict]) -> None:
+    """v8 step 3: learned-value leaves (count, ms, errors) and, where the search also scored
+    the same leaves with v7's heuristic (chosen_h), how often the two picked different moves."""
+    ran = [r for r in ran if "leaf" in r]  # v8 records (an A/B vs v7 logs both agents' searches)
+    if not ran:
+        return
+    leaves = [r["leaf"] for r in ran]
+    n = sum(x.get("n", 0) for x in leaves)
+    errs: Counter = Counter()
+    for x in leaves:
+        errs.update(x.get("errors") or {})
+    ms = sum(x.get("ms", 0.0) for x in leaves)
+    with_model = sum(1 for x in leaves if x.get("n"))
+    print(f"  value model: {n} leaves in {with_model} of {len(ran)} v8 searches,"
+          f" {1000 * ms / max(n, 1):.1f} us per leaf; leaf errors {sum(errs.values())}")
+    for k, v in errs.most_common(5):
+        print(f"  {v:6d}  {k}")
+    both = [r for r in ran if "chosen_h" in r and "chosen" in r]
+    if both:
+        diff = [r for r in both if r["chosen"] != r["chosen_h"]]
+        model_moves = sum(1 for r in diff if r["chosen"] != r["v6"])
+        heur_moves = sum(1 for r in diff if r["chosen_h"] != r["v6"])
+        ctx = Counter(r.get("context") for r in diff)
+        print(f"  model vs heuristic on the same leaves: {len(diff)} of {len(both)} searches pick"
+              f" differently ({len(diff) / len(both):.1%}); of those the model leaves v6's move in"
+              f" {len(diff) - model_moves}, the heuristic in {len(diff) - heur_moves};"
+              f" by context {dict(ctx.most_common(6))}")
+
+
 def report_searches(recs: list[dict]) -> None:
     ran = [r for r in recs if "skipped" not in r]
     changed = sum(1 for r in ran if r.get("changed"))
@@ -51,6 +82,7 @@ def report_searches(recs: list[dict]) -> None:
     print(line("  budget s", [r["budget_s"] for r in ran]))
     print(f"  rollout policy errors {sum(x.get('policy_errors', 0) for x in stats)},"
           f" invalid answers {sum(x.get('invalid', 0) for x in stats)}")
+    report_leaves(ran)
     by_ctx = Counter((r.get("context"), bool(r.get("changed"))) for r in ran)
     print(f"  by context (context, changed): {dict(sorted(by_ctx.items()))}")
     # game clock: the largest clock seen per (instance, deck request, round) ~ one game

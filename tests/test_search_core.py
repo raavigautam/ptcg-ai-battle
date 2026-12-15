@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -201,7 +203,7 @@ def fake_core(values, refuse=()):
     core = load_core()
     core.api = FakeSearch(values, refuse)
     core.to_dict = lambda o: {"v": o.current.value}
-    core.evaluate = lambda d, me: d["v"]
+    core.evaluate = lambda d, me, leaf=None: d["v"]
     core.guesses = lambda *a: ()
     return core
 
@@ -265,3 +267,42 @@ def test_agent_off_value_model_switches_the_model_off(monkeypatch):
     monkeypatch.setenv("AGENT_OFF", "value_model")
     core = load_core()
     assert core.USE_VALUE is False and core.leaf_model() is None
+
+
+def test_evaluate_counts_model_leaves_and_errors(monkeypatch):
+    core = load_core()
+    leaf: dict = {}
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(0.75))
+    core.evaluate(two_player(), 0, leaf)
+    core.evaluate(two_player(), 0, leaf)
+    assert leaf["n"] == 2 and leaf["ms"] >= 0
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(fail=True))
+    core.evaluate(two_player(), 0, leaf)
+    assert leaf["errors"] == {"ValueError: bad leaf": 1} and leaf["n"] == 2
+
+
+def test_pick_keeps_v6_inside_the_margin():
+    core = load_core()
+    assert core.pick({0: 0.0, 1: 30.0}, 0, 40.0) == 0
+    assert core.pick({0: 0.0, 1: 50.0}, 0, 40.0) == 1
+    assert core.pick({0: 10.0, 1: 10.0}, 1, 40.0) == 1
+
+
+def test_shipped_weights_match_the_feature_code():
+    np = pytest.importorskip("numpy")
+    path = Path(__file__).resolve().parents[1] / "agent" / "value_weights.npz"
+    if not path.exists():
+        pytest.skip("no weights shipped")
+    sys.path.insert(0, str(path.parent))
+    import value_model
+
+    m = value_model.ValueModel.load(path)
+    assert len(m.names) == m.layers[0][0].shape[0] and np.isfinite(m.mean).all()
+
+
+def test_log_runs_also_record_what_the_heuristic_would_pick():
+    core = fake_core({0: 100, 1: 100 + core_margin() + 1, 2: 0})
+    core.LOG_PATH, core.leaf_model = "x", lambda: object()
+    core.heuristic = lambda d, me: -d["v"]  # the heuristic prefers option 2
+    idx, info = run(core)
+    assert idx == 1 and info["chosen"] == 1 and info["chosen_h"] == 2 and "means_h" in info

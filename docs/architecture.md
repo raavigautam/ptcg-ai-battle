@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (v8 step 2: compact boards + feature-group ablation in the trainer).
+Last updated: 2026-12-15 (v8 step 3: weights shipped, leaf diagnostics in search records).
 
 ## 1. Why it's built this way
 
@@ -330,6 +330,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v8 step 3: `agent/value_weights.npz` (base+g1+g4) is committed, so every run of
+  `agent/` must build `agent/card_table.json` first (`python tools/build_card_table.py && ...`),
+  or the agent silently falls back to v7's heuristic. Search records gain `leaf` (model leaves, ms,
+  errors) and, in log runs, `means_h`/`chosen_h` (v7's heuristic on the same leaves);
+  `search_smoke_report.py` summarizes them ([record](../evals/2026-12-15_v8-step3.md)).
 
 - 2026-12-15: `extract_value_features.py --whole-day` downloads each daily episode dataset in one
   request (kept zipped in the temp dir, replays read from it, at most two days on disk) instead of
