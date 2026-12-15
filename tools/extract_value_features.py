@@ -21,8 +21,10 @@ observation (value_features.extract never reads the opponent's hand). Label 1 if
 won the game, 0 if they lost; draws and games under 3 turns are dropped. Each sample also
 keeps v7's 6-term score (h7) so step 2 can compare on the same states.
 
-Writes logs/value_data/<name>.npz (X, y, h7, ep, game, player, turn, src, score, folder) and
-<name>.json (counts, folders dropped, timings); logs/ is uploaded with the run. A checkpoint
+Writes logs/value_data/<name>.npz (X: base features; y, h7, ep, game, player, turn, src, score,
+folder), <name>_boards.jsonl.gz (each row's compact board, value_features.compact, so new
+features are computed later without downloading replays again: tools/train_value_model.py
+--boards) and <name>.json (counts, folders dropped, timings); logs/ is uploaded with the run. A checkpoint
 is written every --checkpoint tasks, and --max-minutes stops new work in time.
 """
 
@@ -67,7 +69,8 @@ def turn_owner(cur: dict) -> int:
 
 
 def samples_from_game(lines: list[dict], winner) -> list[tuple]:
-    """(features, label, h7, player, turn) for the first owner decision of each turn."""
+    """(features, label, h7, player, turn, board) for the first owner decision of each turn;
+    board is the zlib-compressed JSON of value_features.compact(obs, player)."""
     if winner not in (0, 1):
         return []
     out, seen = [], set()
@@ -82,8 +85,9 @@ def samples_from_game(lines: list[dict], winner) -> list[tuple]:
         if not cur.get("players"):
             continue
         seen.add((t, p))
-        out.append((vf.extract(obs, p), int(winner == p), search_core.evaluate(obs, p), p, t))
-    turns = {t for _, _, _, _, t in out}
+        board = zlib.compress(json.dumps(vf.compact(obs, p), separators=(",", ":")).encode())
+        out.append((vf.extract(obs, p), int(winner == p), search_core.evaluate(obs, p), p, t, board))
+    turns = {r[4] for r in out}
     return out if len(turns) >= MIN_TURNS else []
 
 
@@ -217,6 +221,10 @@ def losses_only(folder_stats: dict) -> set[str]:
     return bad
 
 
+def boards_path(npz: Path) -> Path:
+    return npz.with_name(npz.stem + "_boards.jsonl.gz")
+
+
 def save(path: Path, rows: list[tuple], drop: set[str], folders: list[str], summary: dict):
     keep = [r for r in rows if r[-1] not in drop]
     fidx = {f: i for i, f in enumerate(folders)}
@@ -228,6 +236,9 @@ def save(path: Path, rows: list[tuple], drop: set[str], folders: list[str], summ
     arrays["folder"] = np.array([fidx.get(r[-1], -1) for r in keep], dtype=np.int32)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, X=X, names=np.array(vf.NAMES), folders=np.array(folders), **arrays)
+    with gzip.open(boards_path(path), "wt") as f:  # one compact board per row, same order
+        for r in keep:
+            f.write(zlib.decompress(r[9]).decode() + "\n")
     summary = {**summary, "samples": len(keep), "dropped_samples": len(rows) - len(keep)}
     path.with_suffix(".json").write_text(json.dumps(summary, indent=1))
     return summary
@@ -300,8 +311,8 @@ def main() -> int:
                     fs = folder_stats.setdefault(spec["folder"], [0, 0])
                     fs[0] += 1
                     fs[1] += int(r.get("a_lost"))
-                rows += [(np.asarray(x, dtype=np.float32), y, h, p, t, ep, g, spec["src"], spec["score"], spec["folder"])
-                         for x, y, h, p, t, ep, g in r["rows"]]
+                rows += [(np.asarray(x, dtype=np.float32), y, h, p, t, ep, g, spec["src"], spec["score"], bz,
+                          spec["folder"]) for x, y, h, p, t, bz, ep, g in r["rows"]]
                 if done % 100 == 0:
                     print(f"[{done}/{len(specs)}] samples {len(rows)} ok {stats['ok']} not_done {stats['not_done']} "
                           f"errors {stats['error']} {round((time.time() - t_start) / 60, 1)} min", flush=True)

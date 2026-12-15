@@ -1,8 +1,8 @@
 """v8 step 2: train the value model and compare it with v7's heuristic (docs/strategy/v8.md).
 
 Runs on Railway (scikit-learn is in the run image, never in the submission):
-  python tools/fetch_runs.py get <run id> logs && \
-  python tools/train_value_model.py runs/<run id>/logs/value_data/v8_train.npz
+  python tools/fetch_runs.py get <run id> logs && \\
+  python tools/train_value_model.py runs/<run id>/logs/value_data/v8_train.npz [--ablation]
 
 Split: by episode / match id (a stable hash, --val-frac held out), never by turn, so states of
 one match never sit on both sides. On the held-out set it reports AUC, log loss and Brier
@@ -11,16 +11,27 @@ score for:
   logreg logistic regression on the features
   gbdt   HistGradientBoosting (the tree ceiling the MLP is measured against)
   mlp    the MLP that ships (--hidden, default 64,32), pure-numpy exportable
-by game phase (turns 1-6, 7-14, 15+) and source (Kaggle, bucket). The MLP's weights go to
-reports/artifacts/value_weights.npz with a check that agent/value_model.py's numpy forward
-pass gives the same probabilities as scikit-learn; the report to
-reports/artifacts/value_model_report.md. Both get private links after upload, so a Claude
-session can download the weights and commit them to agent/.
+by game phase (turns 1-6, 7-14, 15+) and source (Kaggle, bucket).
+
+Features: without boards, the base set stored in the npz. With <name>_boards.jsonl.gz next to
+each npz (extract_value_features.py writes it), features are computed from the compact boards
+(needs agent/card_table.json), and --ablation runs the owner's one-pass ladder (2026-12-15):
+base, then +g1, +g2, +g3, each group kept only if the MLP's held-out AUC rises by at least
+--min-gain. --groups picks a set directly. The g3 vocabulary (the --vocab most common Pokémon
+in play) comes from the training split only.
+
+Writes reports/artifacts/value_weights.npz (MLP weights, feature names, groups, vocab; checked:
+agent/value_model.py's numpy forward pass gives the same probabilities as scikit-learn, and with
+boards also end to end from a raw board) and value_model_report.md / .json. Both get private
+links after upload, so a Claude session can download the weights and commit them to agent/.
 """
 
 import argparse
+import collections
+import gzip
 import json
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -49,14 +60,70 @@ def metrics(y: np.ndarray, p: np.ndarray, score: np.ndarray | None = None) -> di
             "logloss": round(float(log_loss(y, pc)), 4), "brier": round(float(brier_score_loss(y, pc)), 4)}
 
 
-def export_mlp(mlp, mean: np.ndarray, std: np.ndarray, path: Path) -> dict:
-    arrays = {"mean": mean.astype(np.float32), "std": std.astype(np.float32), "names": np.array(vf.NAMES)}
+def boards_path(npz: Path) -> Path:
+    return npz.with_name(npz.stem + "_boards.jsonl.gz")
+
+
+def load_boards(paths: list[Path]) -> list[dict] | None:
+    files = [boards_path(p) for p in paths]
+    if not all(f.exists() for f in files):
+        return None
+    out = []
+    for f in files:
+        with gzip.open(f, "rt") as fh:
+            out += [json.loads(ln) for ln in fh if ln.strip()]
+    return out
+
+
+def board_me(b: dict) -> int:
+    return int(b["current"]["yourIndex"])
+
+
+def make_vocab(boards: list[dict], mask: np.ndarray, n: int) -> list[int]:
+    """The n Pokémon ids seen in play most often in the masked (training) boards."""
+    c: collections.Counter = collections.Counter()
+    for b, use in zip(boards, mask, strict=True):
+        if use:
+            for pl in b["current"]["players"]:
+                c.update(m["id"] for m in (pl.get("active") or []) + (pl.get("bench") or [])
+                         if m and m.get("id") is not None)
+    return sorted(int(cid) for cid, _ in c.most_common(n))
+
+
+def featurize(boards: list[dict], vocab: list[int]) -> np.ndarray:
+    t0 = time.perf_counter()
+    X = np.array([vf.extract(b, board_me(b), vf.GROUPS, vocab) for b in boards], dtype=np.float64)
+    print(f"Computed {X.shape[1]} features for {len(boards)} boards in {time.perf_counter() - t0:.0f} s", flush=True)
+    return X
+
+
+def standardize(X: np.ndarray, tr: np.ndarray):
+    mean, std = X[tr].mean(0), X[tr].std(0)
+    std[std < 1e-6] = 1.0
+    return (X - mean) / std, mean, std
+
+
+def fit_mlp(Z, y, tr, w, args):
+    from sklearn.neural_network import MLPClassifier
+    hidden = tuple(int(h) for h in args.hidden.split(","))
+    mlp = MLPClassifier(hidden_layer_sizes=hidden, alpha=args.alpha, early_stopping=True, max_iter=300,
+                        n_iter_no_change=15, random_state=args.seed)
+    idx = np.flatnonzero(tr)
+    if args.bucket_weight != 1.0:  # MLPClassifier takes no sample weights: resample instead
+        rng = np.random.default_rng(args.seed)
+        idx = rng.choice(idx, size=len(idx), p=w[idx] / w[idx].sum())
+    return mlp.fit(Z[idx], y[idx])
+
+
+def export_mlp(mlp, mean, std, groups, vocab, path: Path) -> None:
+    arrays = {"mean": mean.astype(np.float32), "std": std.astype(np.float32),
+              "names": np.array(vf.names(groups, vocab)),
+              "groups": np.array(list(groups), dtype=str), "vocab": np.array(list(vocab), dtype=np.int64)}
     for i, (W, b) in enumerate(zip(mlp.coefs_, mlp.intercepts_, strict=True)):
         arrays[f"W{i}"] = W.astype(np.float32)
         arrays[f"b{i}"] = b.astype(np.float32)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **arrays)
-    return arrays
 
 
 def main() -> int:
@@ -66,30 +133,80 @@ def main() -> int:
     ap.add_argument("--hidden", default="64,32")
     ap.add_argument("--alpha", type=float, default=1e-4, help="MLP L2 penalty")
     ap.add_argument("--bucket-weight", type=float, default=1.0, help="sample weight for local (bucket) states")
+    ap.add_argument("--ablation", action="store_true", help="base, +g1, +g2, +g3: keep a group if AUC rises")
+    ap.add_argument("--groups", default="", help="comma-separated groups to train on directly (needs boards)")
+    ap.add_argument("--min-gain", type=float, default=0.002, help="held-out AUC a group must add to stay")
+    ap.add_argument("--vocab", type=int, default=64, help="g3: number of Pokémon ids")
     ap.add_argument("--seed", type=int, default=8)
     args = ap.parse_args()
 
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
-    from sklearn.neural_network import MLPClassifier
 
-    parts = [np.load(p) for p in args.data]
-    for d in parts:
-        if [str(n) for n in d["names"]] != vf.NAMES:
-            sys.exit("training data was extracted with other features than value_features.NAMES")
-    X = np.concatenate([d["X"] for d in parts]).astype(np.float64)
+    paths = [Path(p) for p in args.data]
+    parts = [np.load(p) for p in paths]
     cols = {c: np.concatenate([d[c] for d in parts]) for c in ("y", "h7", "turn", "ep", "src")}
     y, h7, turn, ep, src = (cols[c] for c in ("y", "h7", "turn", "ep", "src"))
     va = val_mask(ep, args.val_frac)
     tr = ~va
+    w = np.where(src == 1, args.bucket_weight, 1.0)
     print(f"{len(y)} samples ({int((src == 0).sum())} Kaggle, {int((src == 1).sum())} bucket), "
           f"{len(np.unique(ep))} episodes; train {int(tr.sum())}, held out {int(va.sum())} "
           f"({len(np.unique(ep[va]))} episodes); win rate {y.mean():.3f}", flush=True)
-    w = np.where(src == 1, args.bucket_weight, 1.0)
 
-    mean, std = X[tr].mean(0), X[tr].std(0)
-    std[std < 1e-6] = 1.0
-    Z = (X - mean) / std
+    want_boards = args.ablation or bool(args.groups)
+    boards = load_boards(paths) if want_boards else None
+    if want_boards and boards is None:
+        sys.exit("--ablation / --groups need <name>_boards.jsonl.gz next to each npz")
+    if boards is not None:
+        if len(boards) != len(y):
+            sys.exit(f"{len(boards)} boards for {len(y)} rows")
+        vocab = make_vocab(boards, tr, args.vocab)
+        X_all = featurize(boards, vocab)
+        all_names = vf.names(vf.GROUPS, vocab)
+        if "X" in parts[0]:  # the stored base features must match what the boards give
+            stored = np.concatenate([d["X"] for d in parts]).astype(np.float64)
+            gap = float(np.abs(stored - X_all[:, :len(vf.NAMES)]).max())
+            print(f"Base features from boards vs stored rows, max |dx|: {gap:.2e}", flush=True)
+    else:
+        for d in parts:
+            if [str(n) for n in d["names"]] != vf.NAMES:
+                sys.exit("training data was extracted with other base features than value_features.NAMES")
+        vocab, all_names = [], list(vf.NAMES)
+        X_all = np.concatenate([d["X"] for d in parts]).astype(np.float64)
+    col = {n: i for i, n in enumerate(all_names)}
+
+    def subset(groups):
+        return X_all[:, [col[n] for n in vf.names(groups, vocab if "g3" in groups else ())]]
+
+    def mlp_auc(groups) -> float:
+        Z, _, _ = standardize(subset(groups), tr)
+        return metrics(y[va], fit_mlp(Z, y, tr, w, args).predict_proba(Z[va])[:, 1])["auc"]
+
+    ladder = []
+    if args.ablation:
+        kept: tuple = ()
+        best = mlp_auc(kept)
+        ladder.append({"features": "base", "auc": best, "kept": True})
+        print(f"ablation base: MLP AUC {best}", flush=True)
+        for g in vf.GROUPS:
+            label = "+".join(("base", *kept, g))
+            auc = mlp_auc((*kept, g))
+            keep = auc >= best + args.min_gain
+            ladder.append({"features": label, "auc": auc, "gain": round(auc - best, 4), "kept": keep})
+            print(f"ablation {label}: MLP AUC {auc} ({auc - best:+.4f}) {'kept' if keep else 'dropped'}", flush=True)
+            if keep:
+                kept, best = (*kept, g), auc
+        groups = kept
+    else:
+        groups = tuple(g for g in args.groups.split(",") if g)
+        bad = [g for g in groups if g not in vf.GROUPS]
+        if bad:
+            sys.exit(f"unknown groups {bad}; known: {vf.GROUPS}")
+    vocab_out = vocab if "g3" in groups else []
+    X = subset(groups)
+    names = vf.names(groups, vocab_out)
+    Z, mean, std = standardize(X, tr)
 
     preds = {}
     cal = LogisticRegression().fit(h7[tr].reshape(-1, 1) / 1000, y[tr], sample_weight=w[tr])
@@ -99,28 +216,24 @@ def main() -> int:
     gb = HistGradientBoostingClassifier(max_iter=400, learning_rate=0.05, early_stopping=True,
                                         random_state=args.seed).fit(X[tr], y[tr], sample_weight=w[tr])
     preds["gbdt"] = (gb.predict_proba(X)[:, 1], None)
-    hidden = tuple(int(h) for h in args.hidden.split(","))
-    mlp = MLPClassifier(hidden_layer_sizes=hidden, alpha=args.alpha, early_stopping=True, max_iter=300,
-                        n_iter_no_change=15, random_state=args.seed)
-    if args.bucket_weight != 1.0:  # MLPClassifier takes no sample weights: repeat-sample instead
-        rng = np.random.default_rng(args.seed)
-        idx = np.flatnonzero(tr)
-        p_ = w[idx] / w[idx].sum()
-        idx = rng.choice(idx, size=len(idx), p=p_)
-        mlp.fit(Z[idx], y[idx])
-    else:
-        mlp.fit(Z[tr], y[tr])
+    mlp = fit_mlp(Z, y, tr, w, args)
     preds["mlp"] = (mlp.predict_proba(Z)[:, 1], None)
-    print(f"MLP {hidden}: {mlp.n_iter_} epochs, best validation score {mlp.best_validation_score_:.4f}", flush=True)
+    feat_label = "+".join(("base", *groups))
+    print(f"MLP {args.hidden} on {feat_label} ({len(names)} features): {mlp.n_iter_} epochs", flush=True)
 
     weights = OUT / "value_weights.npz"
-    export_mlp(mlp, mean, std, weights)
+    export_mlp(mlp, mean, std, groups, vocab_out, weights)
     model = value_model.ValueModel.load(weights)
     diff = float(np.abs(model.predict(X[va][:5000]) - preds["mlp"][0][va][:5000]).max())
-    print(f"numpy forward pass vs scikit-learn, max |dp| on 5,000 held-out states: {diff:.2e}", flush=True)
+    if boards is not None:  # end to end: the model's own extract on raw boards
+        sample = np.flatnonzero(va)[:300]
+        e2e = max((abs(model.value(boards[i], board_me(boards[i])) - preds["mlp"][0][i]) for i in sample), default=0.0)
+        diff = max(diff, float(e2e))
+    print(f"numpy forward pass vs scikit-learn, max |dp| on held-out states: {diff:.2e}", flush=True)
 
-    report = {"samples": len(y), "train": int(tr.sum()), "held_out": int(va.sum()), "hidden": hidden,
-              "alpha": args.alpha, "bucket_weight": args.bucket_weight, "numpy_vs_sklearn": diff,
+    report = {"samples": len(y), "train": int(tr.sum()), "held_out": int(va.sum()), "hidden": args.hidden,
+              "alpha": args.alpha, "bucket_weight": args.bucket_weight, "groups": list(groups),
+              "features": len(names), "vocab": len(vocab_out), "ablation": ladder, "numpy_vs_sklearn": diff,
               "weights_bytes": weights.stat().st_size, "data": args.data, "overall": {}, "phase": {}, "source": {}}
     for name, (p, score) in preds.items():
         report["overall"][name] = metrics(y[va], p[va], None if score is None else score[va])
@@ -133,9 +246,16 @@ def main() -> int:
 
     lines = ["# v8 value model: held-out results", "",
              (f"{report['samples']} states; train {report['train']}, held out {report['held_out']} "
-              f"(split by episode). MLP {hidden}, alpha {args.alpha}, bucket weight {args.bucket_weight}. "
-              f"Weights {report['weights_bytes']} bytes; numpy vs scikit-learn max |dp| {diff:.1e}."), "",
-             "| Model | AUC | Log loss | Brier |", "|---|---|---|---|"]
+              f"(split by episode). Features: {feat_label} ({len(names)}). MLP {args.hidden}, alpha {args.alpha}, "
+              f"bucket weight {args.bucket_weight}. Weights {report['weights_bytes']} bytes; "
+              f"numpy vs scikit-learn max |dp| {diff:.1e}."), ""]
+    if ladder:
+        lines += [f"Ablation (MLP held-out AUC; a group stays if it adds at least {args.min_gain}):", "",
+                  "| Features | AUC | Gain | Kept |", "|---|---|---|---|"]
+        lines += [f"| {r['features']} | {r['auc']} | {r.get('gain', '')} | {'yes' if r['kept'] else 'no'} |"
+                  for r in ladder]
+        lines.append("")
+    lines += ["| Model | AUC | Log loss | Brier |", "|---|---|---|---|"]
     lines += [f"| {k} | {v.get('auc')} | {v.get('logloss')} | {v.get('brier')} |" for k, v in report["overall"].items()]
     for group in ("phase", "source"):
         lines += ["", f"By {group} (AUC):", "", "| | " + " | ".join(preds) + " | n |",

@@ -57,3 +57,16 @@ def test_missing_weights_give_none(monkeypatch, tmp_path):
     monkeypatch.setattr(vm, "_model", None)
     monkeypatch.setattr(vm.ValueModel, "load", classmethod(lambda cls, path=tmp_path / "none.npz": cls(dict(np.load(path)))))
     assert vm.get() is None
+
+
+def test_groups_and_vocab_come_from_the_weights():
+    names = vf.names(("g2", "g3"), (7, 9))
+    rng = np.random.default_rng(2)
+    a = {"mean": np.zeros(len(names)), "std": np.ones(len(names)), "names": np.array(names),
+         "groups": np.array(["g2", "g3"]), "vocab": np.array([7, 9]),
+         "W0": rng.normal(size=(len(names), 3)), "b0": np.zeros(3), "W1": rng.normal(size=(3, 1)), "b1": np.zeros(1)}
+    m = vm.ValueModel(a)
+    assert m.groups == ("g2", "g3") and m.vocab == (7, 9) and m.names == names
+    a["vocab"] = np.array([7, 8])
+    with pytest.raises(ValueError):
+        vm.ValueModel(a)

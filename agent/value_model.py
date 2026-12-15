@@ -5,7 +5,8 @@ feature vector with the training mean and std, then a small MLP (ReLU hidden lay
 output). Weights come from tools/train_value_model.py as value_weights.npz:
   mean, std            (n_features,)
   W0, b0, W1, b1, ...  layer weights (in, out) and biases (out,), last layer has 1 output
-  names                feature names, checked against value_features.NAMES at load
+  names                feature names, checked against value_features.names(groups, vocab) at load
+  groups, vocab        the feature groups and the card-identity vocabulary it was trained with
 """
 
 from pathlib import Path
@@ -18,9 +19,12 @@ WEIGHTS_PATH = Path(__file__).with_name("value_weights.npz")
 
 class ValueModel:
     def __init__(self, arrays: dict):
+        self.groups = tuple(str(g) for g in arrays.get("groups", []))
+        self.vocab = tuple(int(v) for v in arrays.get("vocab", []))
+        self.names = vf.names(self.groups, self.vocab)
         names = [str(n) for n in arrays.get("names", [])]
-        if names and names != vf.NAMES:
-            raise ValueError("value_weights.npz was trained on other features than value_features.NAMES")
+        if names and names != self.names:
+            raise ValueError("value_weights.npz was trained on other features than value_features.names()")
         self.mean = np.asarray(arrays["mean"], dtype=np.float64)
         self.std = np.asarray(arrays["std"], dtype=np.float64)
         self.layers = []
@@ -29,7 +33,7 @@ class ValueModel:
             self.layers.append((np.asarray(arrays[f"W{i}"], dtype=np.float64),
                                 np.asarray(arrays[f"b{i}"], dtype=np.float64)))
             i += 1
-        if not self.layers or self.layers[0][0].shape[0] != vf.N_FEATURES or self.layers[-1][0].shape[1] != 1:
+        if not self.layers or self.layers[0][0].shape[0] != len(self.names) or self.layers[-1][0].shape[1] != 1:
             raise ValueError("value_weights.npz layer shapes don't match the features")
 
     @classmethod
@@ -47,7 +51,7 @@ class ValueModel:
         return (1.0 / (1.0 + np.exp(-z)))[:, 0]
 
     def value(self, obs: dict, me: int) -> float:
-        return float(self.predict(vf.extract(obs, me))[0])
+        return float(self.predict(vf.extract(obs, me, self.groups, self.vocab))[0])
 
 
 _model: ValueModel | None = None

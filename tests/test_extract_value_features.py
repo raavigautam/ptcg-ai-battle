@@ -29,8 +29,8 @@ def game(turns=4):
 
 def test_one_sample_per_turn_from_the_owner_with_its_label():
     rows = ev.samples_from_game(game(4), winner=1)
-    assert [(p, t) for _, _, _, p, t in rows] == [(0, 1), (1, 2), (0, 3), (1, 4)]
-    assert [y for _, y, _, _, _ in rows] == [0, 1, 0, 1]
+    assert [(r[3], r[4]) for r in rows] == [(0, 1), (1, 2), (0, 3), (1, 4)]
+    assert [r[1] for r in rows] == [0, 1, 0, 1]
     assert all(len(x) == ev.vf.N_FEATURES for x, *_ in rows)
 
 
@@ -51,10 +51,16 @@ def test_losses_only_folders():
 
 
 def test_save_drops_losses_only_folders(tmp_path):
-    rows = [(x, y, h, p, t, 5, 0, ev.SRC_BUCKET, 0.0, f) for (x, y, h, p, t), f in
+    rows = [(x, y, h, p, t, 5, 0, ev.SRC_BUCKET, 0.0, bz, f) for (x, y, h, p, t, bz), f in
             zip(ev.samples_from_game(game(4), winner=0), ["a", "a", "b", "b"], strict=True)]
     s = ev.save(tmp_path / "d.npz", rows, {"b"}, ["a", "b"], {"x": 1})
     d = np.load(tmp_path / "d.npz")
     assert s["samples"] == 2 and d["X"].shape == (2, ev.vf.N_FEATURES)
     assert d["y"].tolist() == [1, 0] and d["folder"].tolist() == [0, 0]
     assert list(d["names"]) == ev.vf.NAMES
+    import gzip
+    import json
+    with gzip.open(ev.boards_path(tmp_path / "d.npz"), "rt") as f:
+        boards = [json.loads(ln) for ln in f]
+    assert len(boards) == 2
+    assert np.allclose(ev.vf.extract(boards[0], boards[0]["current"]["yourIndex"]), d["X"][0])

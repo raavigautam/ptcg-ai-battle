@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (v8 step 1: training-set extractor `tools/extract_value_features.py`).
+Last updated: 2026-12-15 (v8 step 2: compact boards + feature-group ablation in the trainer).
 
 ## 1. Why it's built this way
 
@@ -330,6 +330,16 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v8 step 2, feature groups (owner's plan: one re-extraction, one ablation pass):
+  `extract_value_features.py` also writes `<name>_boards.jsonl.gz`, one compact board per row
+  (`value_features.compact`: only what the features read; the opponent's hand as a count), so new
+  features never need a re-download. `build_card_table.py` adds type, weakness, resistance, typed
+  attack costs and effect flags (numbers only; `agent/card_table.json` stays git-ignored and is
+  built on Railway). `train_value_model.py --ablation` computes groups g1 (typed energy, KO
+  reach), g2 (hand by kind, tools, abilities, stadium) and g3 (Pokémon-id counts) from the boards
+  and keeps each only if held-out MLP AUC rises by `--min-gain` (0.002); the weights file records
+  its groups and vocabulary.
 
 - 2026-12-15: v8 step 2 tooling: the run image installs scikit-learn (`requirements.txt`; training
   only, the submission stays numpy). `tools/train_value_model.py` trains the value model on an

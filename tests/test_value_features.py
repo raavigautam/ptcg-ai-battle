@@ -18,6 +18,7 @@ def setup_function():
 
 def teardown_function():
     vf._table = None
+    vf._attacks = None
 
 
 def board():
@@ -68,3 +69,86 @@ def test_fast_enough_for_search_leaves():
     for _ in range(2000):
         vf.extract(o, 0)
     assert (time.perf_counter() - t) / 2000 < 0.0005  # well under the 2-10 ms rollout per leaf
+
+
+# ---------- feature groups ----------
+# rows: [kind, hp, prizes, stage, retreat, max_dmg, min_cost, max_cost, type, weak, resist, ability,
+#        bench_atk, cond_atk, trainer, ace, energy_type]
+G_TABLE = {
+    10: [0, 120, 1, 0, 1, 70, 2, 2, 8, 2, -1, 0, 0, 0, 0, 0, -1],   # Metal attacker, weak to Fire
+    11: [0, 130, 1, 0, 1, 70, 1, 1, 2, 3, 8, 1, 1, 0, 0, 0, -1],    # Fire, resists Metal, Ability, bench attack
+    20: [1, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0, 1, 0, -1],    # Item
+    21: [1, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0, 2, 0, -1],    # Supporter
+    22: [1, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0, 4, 1, -1],    # ACE SPEC Stadium
+}
+G_ATTACKS = {10: [[70, [8, 0]]], 11: [[70, [2]]]}
+GROUPS = ("g1", "g2", "g3")
+
+
+def gboard(my_energy=(8, 0), op_hp=130, op_energy=(2,)):
+    me = player(hand=[20, 20, 21], active=mon(10, hp=120, energies=list(my_energy)), bench=[mon(11)])
+    op = opp_player(active=mon(11, hp=op_hp, player=1, energies=list(op_energy)))
+    o = obs(me, op, [])
+    o["current"]["stadium"] = [{"id": 22, "playerIndex": 1}]
+    return o
+
+
+def gnamed(o, groups=GROUPS, vocab=(10, 11)):
+    vf._table, vf._attacks = dict(G_TABLE), dict(G_ATTACKS)
+    return dict(zip(vf.names(groups, vocab), vf.extract(o, 0, groups, vocab), strict=True))
+
+
+def test_names_match_values_for_every_subset():
+    vf._table, vf._attacks = dict(G_TABLE), dict(G_ATTACKS)
+    for groups in [(), ("g1",), ("g2",), ("g1", "g2"), GROUPS]:
+        assert len(vf.extract(gboard(), 0, groups, (10, 11))) == len(vf.names(groups, (10, 11)))
+    full = vf.names(GROUPS, (10, 11))
+    assert len(set(full)) == len(full)
+    assert vf.names(("g2",), ()) == [n for n in full if not n.startswith(("g1_", "g3_"))]
+
+
+def test_g1_typed_energy_weakness_and_resistance():
+    f = gnamed(gboard())
+    assert f["g1_my_act_typed_ready"] == 1.0
+    assert f["g1_my_act_eff_dmg"] == 40 / 400  # Metal 70 into a Metal-resistant target: 70 - 30
+    assert f["g1_op_act_eff_dmg"] == 140 / 400  # Fire 70 into our Fire-weak Active: x2
+    assert f["g1_my_act_ko_threat"] == 1.0  # threat to our Active: 140 >= 120 HP
+    assert f["my_act_ko_threat"] == 0.0  # the base feature, on printed damage (70), misses it
+    assert f["g1_op_act_ko_threat"] == 0.0  # our 40 vs their 130
+    assert f["g1_my_act_weak_to_their_board"] == 1.0
+
+
+def test_g1_wrong_type_energy_is_not_ready():
+    f = gnamed(gboard(my_energy=(5, 5)))  # two Psychic on a {M}+C attack
+    assert f["g1_my_act_typed_ready"] == 0.0 and f["g1_my_act_energy_missing"] == 1 / 4
+    assert vf.missing([5, 5], [8, 0]) == 1 and vf.missing([8, 8], [8, 0]) == 0
+
+
+def test_g2_hand_by_kind_abilities_and_stadium():
+    f = gnamed(gboard())
+    assert f["g2_my_hand_items"] == 2 / 8 and f["g2_my_hand_supporters"] == 1 / 4
+    assert f["g2_my_bench_abilities"] == 1 / 5 and f["g2_op_act_ability"] == 1.0
+    assert f["g2_op_act_bench_attack"] == 1.0 and f["g2_op_ready_bench_attacker"] == 1.0
+    assert f["g2_stadium_theirs"] == 1.0 and f["g2_stadium_mine"] == 0.0
+
+
+def test_g3_counts_and_opponent_hand_still_ignored():
+    o = gboard()
+    f = gnamed(o)
+    assert (f["g3_my_10"], f["g3_my_11"], f["g3_op_11"], f["g3_op_10"]) == (1.0, 1.0, 1.0, 0.0)
+    b = copy.deepcopy(o)
+    b["current"]["players"][1]["hand"] = [{"id": 20}, {"id": 21}, {"id": 22}]
+    vf._table, vf._attacks = dict(G_TABLE), dict(G_ATTACKS)
+    assert vf.extract(o, 0, GROUPS, (10, 11)) == vf.extract(b, 0, GROUPS, (10, 11))
+
+
+def test_compact_board_gives_the_same_features_and_drops_their_hand():
+    o = gboard()
+    o["current"]["players"][1]["hand"] = [{"id": 21, "serial": 5}]
+    o["current"]["players"][0]["discard"] = [{"id": 20, "serial": 9, "playerIndex": 0}]
+    vf._table, vf._attacks = dict(G_TABLE), dict(G_ATTACKS)
+    c = vf.compact(o, 0)
+    assert vf.extract(c, 0, GROUPS, (10, 11)) == vf.extract(o, 0, GROUPS, (10, 11))
+    assert c["current"]["players"][1]["hand"] == [] and c["current"]["players"][0]["hand"]
+    import json
+    assert len(json.dumps(c)) < len(json.dumps(o))
