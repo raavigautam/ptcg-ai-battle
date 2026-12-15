@@ -182,6 +182,13 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-15 · Kaggle's daily episode datasets exist, and their index sorts first.** The v8 plan
+  named datasets we had never used; a probe found one playground dataset a day (~1,700 episodes,
+  ~21.5 GB raw, `manifest.csv` with `avg_score`) whose replays rebuild with our existing code. The
+  probe's first run opened `...-episodes-index` (newest, one manifest of the daily datasets) as if
+  it were a day. Now: filter `-index` out, and read a dataset's `manifest.csv` before its files.
+  ([record](../evals/2026-12-15_v8-step1-probe.md))
+
 - **2026-12-15 · The engine has a seed inside, but its API hides it; a shim reached it
   without a rebuild.** The source has a seeded `mt19937` and a `deviceRand` switch, but the
   only battle start the Python API exposes sets a random seed and `deviceRand = true`, and
