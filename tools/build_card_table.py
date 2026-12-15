@@ -37,27 +37,27 @@ def num(s: str) -> int | None:
     return int(m.group()) if m else None
 
 
+NA = {"", "-", "—", "n/a", "N/A"}
+
+
 def count_symbols(s: str) -> int:
-    """Energy symbols in a cost or retreat cell: {X} tokens, comma lists, digits or letters."""
+    """Energy symbols in a cost cell ({X} typed, ● Colorless) or a retreat cell (a number).
+    "n/a" and other text with no symbols count 0."""
     s = (s or "").strip()
-    if not s or s in {"-", "—", "0"}:
+    if s in NA:
         return 0
-    if "{" in s:
-        return s.count("{")
-    if "[" in s:
-        return s.count("[")
     if s.isdigit():
         return int(s)
-    if "," in s:
-        return len([p for p in s.split(",") if p.strip()])
-    return len(re.sub(r"\s", "", s))
+    return s.count("{") + s.count("●")
 
 
 def kind_of(rows: list[dict]) -> int:
-    text = " ".join((r.get("Category") or "") + " " + (r.get(STAGE_COL) or "") for r in rows).lower()
-    if "energy" in text and "pok" not in text:
+    """From the Stage/Type column: "Basic Pokémon", "Stage 1 Pokémon", ... vs "Item",
+    "Supporter", "Pokémon Tool", "Stadium", "Basic Energy", "Special Energy"."""
+    s = (rows[0].get(STAGE_COL) or "").lower()
+    if "energy" in s:
         return 2
-    if any((r.get("HP") or "").strip() for r in rows) or "pok" in text and "trainer" not in text:
+    if "pokémon" in s and "tool" not in s:
         return 0
     return 1
 
@@ -74,14 +74,19 @@ def stage_of(rows: list[dict]) -> int:
     return 2 if "stage 2" in s else 1 if "stage 1" in s else 0
 
 
+def is_attack(r: dict) -> bool:
+    """An attack row has an energy cost or printed damage; Ability rows have neither."""
+    return count_symbols(r.get("Cost") or "") > 0 or num(r.get("Damage") or "") is not None
+
+
 def card_row(rows: list[dict]) -> list[int]:
     kind = kind_of(rows)
     if kind != 0:
         return [kind, 0, 0, 0, 0, 0, 0, 0]
     first = rows[0]
-    attacks = [r for r in rows if (r.get("Move Name") or "").strip()]
+    attacks = [r for r in rows if is_attack(r)]
     dmg = [num(r.get("Damage") or "") or 0 for r in attacks]
-    cost = [count_symbols(r.get("Cost") or "") for r in attacks if (r.get("Cost") or "").strip() or r.get("Damage")]
+    cost = [count_symbols(r.get("Cost") or "") for r in attacks]
     return [0, num(first.get("HP") or "") or 0, prizes_of(rows), stage_of(rows),
             count_symbols(first.get("Retreat") or ""), max(dmg, default=0),
             min(cost, default=0), max(cost, default=0)]
