@@ -289,20 +289,25 @@ def seen_counts(cur: dict, p: int, me: int) -> dict:
 
 
 # ---------- v7 step 3: time budget ----------
-TARGET_S = 120.0  # aim to finish a game's searches by this much charged time
+# v7 step 4 (owner, 2026-12-15): ~60-90 s per game on Railway, leaving margin for Kaggle's
+# 2 vCPUs. Step 3's A/B measured ~56 searches per game (the step 3 formula assumed 30).
+TARGET_S = 75.0  # spread the game's searches over this much charged time
 HARD_STOP_S = 400.0  # from here on, no search: v6 plays instantly
-BASE_S, MIN_S, EST_SEARCHES = 2.0, 0.1, 30
+BASE_S, MIN_S = 3.0, 0.1  # one search gets at most BASE_S, at least MIN_S (until the hard stop)
+EST_SEARCHES, MIN_LEFT = 56, 12  # expected searches per game; never plan for fewer than MIN_LEFT more
 
 
-def decision_budget(used: float, scale: float = BUDGET_SCALE) -> float:
-    """Seconds for one search when `used` seconds of the game are spent; 0 = don't search."""
+def decision_budget(used: float, done: int = 0, scale: float = BUDGET_SCALE) -> float:
+    """Seconds for one search when `used` seconds of the game are spent and `done` searches
+    have run: what's left of TARGET_S over the searches expected to remain; 0 = don't search."""
     if used >= HARD_STOP_S:
         return 0.0
-    return scale * max(MIN_S, min(BASE_S, (TARGET_S - used) / EST_SEARCHES))
+    left = max(MIN_LEFT, EST_SEARCHES - done)
+    return scale * max(MIN_S, min(BASE_S, (TARGET_S - used) / left))
 
 
 # ---------- v7 step 3: 2-ply selective search ----------
-MAX_WORLDS = 24
+MAX_WORLDS = 64  # step 4: high enough that the time budget, not the cap, ends a search
 SEARCH_MARGIN = 40.0
 
 

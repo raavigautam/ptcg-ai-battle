@@ -145,7 +145,7 @@ ITEMS = {ULTRA_BALL, RARE_CANDY, POKE_PAD, POFFIN, ENERGY_RECYCLER, NIGHT_STRETC
 # so per-game facts reset on a new `current.round` (v7 `round_reset`); `walls` (their cards our
 # attacks can't damage) is about the opponent's deck and lasts the match.
 PER_GAME = {"turn": None, "opp_prizes": None, "ko_last_turn": False, "item_lock_turn": None,
-            "xboot": None, "hit": None, "clock": 0.0}  # clock: our seconds this game (v7 time budget)
+            "xboot": None, "hit": None, "clock": 0.0, "searches": 0}  # clock: our seconds this game; searches run
 _memory = {**PER_GAME, "walls": set(), "round": None}
 # v6 Fix 1 (`seen_wall`): an attack expected to do at least this much that leaves the target's
 # HP unchanged marks the target's card as a wall (smaller hits could be undone by a Potion).
@@ -1303,10 +1303,10 @@ def random_choice(select: dict) -> list[int]:
 # compares v6's move with v6's next-best options by 2-ply search over sampled worlds and keeps
 # v6's move unless another is clearly better. Any failure plays v6's move.
 SEARCH_CONTEXTS = {X_MAIN, X_SWITCH, X_TO_ACTIVE, X_TARGET, X_ATTACH_TARGET}
-SEARCH_K = 4
+SEARCH_K = 6  # step 4: more candidates with the recalibrated budget (2-ply depth unchanged)
 # Per match (reset on the deck request): the most of each opponent card seen at once, so games
 # 2-3 draw the opponent's hidden cards from decks matching everything seen in the match.
-_MATCH = {"opp_seen": {}, "instance": f"{random.getrandbits(32):08x}", "decks": 0}
+_MATCH = {"opp_seen": {}, "instance": f"{random.getrandbits(32):08x}", "decks": 0, "resets": 0}
 
 
 def note_seen(obs: dict) -> None:
@@ -1368,7 +1368,8 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
         return choice, reason
     cur = obs["current"]
     clock = _memory.get("clock", 0.0)
-    budget = search_core.decision_budget(clock)
+    budget = search_core.decision_budget(clock, _memory.get("searches", 0))
+    _memory["searches"] = _memory.get("searches", 0) + 1
     deck = read_deck(configuration)
     after = memory_copy()
     cands = search_candidates(obs, choice[0], memory_copy())
@@ -1378,7 +1379,8 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
     idx, info = search_core.search(
         obs, deck, cands, choice[0], lambda: rules_policy(memory_copy(after)), budget,
         lambda: search_core.opponent_deck(seen, deck, prior, rng))
-    search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"]},
+    search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"],
+                                    "resets": _MATCH["resets"], "walls": len(_memory.get("walls") or ())},
                             "turn": cur.get("turn"), "round": cur.get("round"),
                             "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
                             "clock_s": round(clock, 3), "changed": idx != choice[0], **info})
@@ -1391,7 +1393,7 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
 def agent(obs: dict, configuration=None) -> list[int]:
     global LAST_REASON
     if obs.get("select") is None:
-        _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1)
+        _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1, resets=0)
         _memory.update(PER_GAME, walls=set(), round=None)
         LAST_REASON = "deck"
         return read_deck(configuration)
@@ -1401,6 +1403,8 @@ def agent(obs: dict, configuration=None) -> list[int]:
     try:
         before = memory_copy()
         choice, reason = choose(obs)
+        if before.get("clock", 0.0) > 0 and _memory.get("clock") == 0.0:
+            _MATCH["resets"] += 1  # round_reset started a new game (it zeroes the clock)
         if is_valid(choice, select):
             LAST_REASON = reason
             try:
