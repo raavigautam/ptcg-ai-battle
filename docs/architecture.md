@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (seeded local engine: `run_matches.py --engine-seed`, paired matches; image has gcc).
+Last updated: 2026-12-15 (seeded local engine validated: `run_matches.py --engine-seed`, paired matches; image has gcc).
 
 ## 1. Why it's built this way
 
@@ -278,6 +278,11 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 
 ## 7. Cost
 
+- A search agent costs far more per match than a rule agent: `agent/` with search probes at
+  a fifth of their budget (22 ms per move) took 1,046 s for 2,000 matches on 8 CPUs, against
+  15 s for v6. Run search A/Bs with a small `SEARCH_BUDGET_SCALE` and `--engine-seed`, and
+  keep full-budget runs to a few hundred paired games.
+
 - `eval-runs` is billed for vCPU and memory only while a deployment runs. Cost ≈ vCPUs ×
   minutes. `--workers 0` uses all vCPUs given, so a bigger limit finishes sooner at about
   the same total cost.
@@ -308,7 +313,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
-| Seeded engine, paired matches | Built (`--engine-seed`, `tools/seeded_engine.py`, `tools/engine_seed/rd_shim.c`); validation run pending |
+| Seeded engine, paired matches | Done and validated (run `20261215-062553_5f9bc79c-3939-4d`): seeded runs reproduce exactly, searches don't shift the game's randomness; pairing narrows little with different decks (±2.0% vs ±2.1%), expected to pay for same-deck A/Bs. Linux only (not the Intel Mac build) ([record](../evals/2026-12-15_seeded-engine.md)) |
 | SPRT stopping rule | Not built |
 | Search in the submitted agent (v7) | Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
@@ -330,7 +335,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   `run_matches.py --engine-seed`. Test-only `SEARCH_BUDGET_SCALE` in `agent/search_core.py`
   scales search budgets for fast A/Bs. Engine facts behind it (source read on Railway):
   `ApiBattleStart` takes no seed and sets `deviceRand = true`; searches use the agent-side
-  engine state (`AgentStart`), not the battle's.
+  engine state (`AgentStart`), not the battle's. Validated in run
+  `20261215-062553_5f9bc79c-3939-4d` ([record](../evals/2026-12-15_seeded-engine.md)): v6 vs v5
+  seeded twice gave the same 1258–742, and `agent/` (v6 + searches) the same again.
 
 - 2026-12-15: v7 step 0 ([strategy](strategy/v7.md), [record](../evals/2026-12-15_v7-smoke.md)):
   `agent/search_core.py` probes the forward model after v6's move and, when `SEARCH_SMOKE_LOG`

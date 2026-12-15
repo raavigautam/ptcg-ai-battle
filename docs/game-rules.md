@@ -160,6 +160,14 @@ The agent never applies rules itself: at each decision the engine sends the lega
 
 Speed, determinism and whether a search can change the live game are measured by the probe; results are in [the search pilot record](../evals/2026-12-14_search-pilot.md).
 
+**Randomness** (engine source, checked 2026-12-15): each game has a seeded `std::mt19937`, but
+the battle start the Python API exposes (`BattleStart`) sets a random seed and `deviceRand`,
+so a real game's shuffles and coin flips come straight from `std::random_device`; nothing in
+the API sets a seed. Searches run on the agent's own engine state, with its own generator,
+so they never draw from the live game's randomness. Kaggle's environment loads the agent's
+`cg/libcg.so` as a separate copy from its own. Local evals seed games with
+`run_matches.py --engine-seed` ([record](../evals/2026-12-15_seeded-engine.md)).
+
 ## Sources
 
 Rules marked engine-checked were read from the competition's engine source (`ptcgProgram`, downloaded 2026-12-11). Weakness, resistance and special-condition numbers follow the standard Pokémon TCG rules and weren't traced in the engine code. Card effects can override any rule here.

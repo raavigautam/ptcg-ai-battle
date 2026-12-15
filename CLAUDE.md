@@ -103,9 +103,12 @@ one deck (`evals/2026-12-14_search-pilot.md`).
   `sys.path` only while the file loads, so all imports go at the top, never inside
   `agent()`; it calls `agent(obs, configuration)` with `configuration["__raw_path__"]`
   set to the file's path. `tests/test_agent.py` checks the first two.
-- The engine seeds its RNG from `std::random_device` and shuffles with it directly, so
-  games can't be reproduced yet. Paired games need a patched local build with a seed
-  argument, for local evals only and never submitted.
+- The engine's Python API takes no seed: every battle draws its shuffles and coin flips
+  from `std::random_device`. For local evals, `run_matches.py --engine-seed S` seeds them
+  anyway (a `random_device` shim loaded before the engine, `tools/seeded_engine.py`; Linux
+  only, never submitted) and pairs matches 2k/2k+1 with seats swapped. A seeded run
+  reproduces exactly, and agents' own searches don't shift the game's randomness
+  (`evals/2026-12-15_seeded-engine.md`).
 
 ## Log every game
 
@@ -140,9 +143,10 @@ earlier ones pass.
 1. **Saved-position tests** (`pytest`, seconds). Stored game states with a known correct
    move, taken mostly from diagnosed losses. Deterministic. Any regression blocks the change.
 2. **Paired SPRT against the previous best** (minutes). Both agents play the same shuffle
-   seeds with seats swapped, so luck mostly cancels out. (Until the seeded engine build
-   exists, use unpaired matches with seats alternated and report the 95% margin that
-   `run_matches.py` prints.) A sequential probability ratio
+   seeds with seats swapped, so luck mostly cancels out: `run_matches.py A B -n 2000
+   --workers 0 --seed S --engine-seed S` (even `-n`); report the paired rate and margin it
+   prints. Pairing pays most when both agents play the same deck (with different decks it
+   barely narrows the margin). A sequential probability ratio
    test (SPRT, as Stockfish's testing uses) stops once it is 95% confident either way.
    Default bounds: H0 = no improvement, H1 = +2–3% win rate; adjust as the agent matures.
 3. **Kaggle environment check** (minutes). Run the built archive through
