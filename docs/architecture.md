@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (seeded local engine validated: `run_matches.py --engine-seed`, paired matches; image has gcc).
+Last updated: 2026-12-15 (v8 step 3: weights shipped, leaf diagnostics in search records).
 
 ## 1. Why it's built this way
 
@@ -330,6 +330,68 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v8 step 3: `agent/value_weights.npz` (base+g1+g4) is committed, so every run of
+  `agent/` must build `agent/card_table.json` first (`python tools/build_card_table.py && ...`),
+  or the agent silently falls back to v7's heuristic. Search records gain `leaf` (model leaves, ms,
+  errors) and, in log runs, `means_h`/`chosen_h` (v7's heuristic on the same leaves);
+  `search_smoke_report.py` summarizes them ([record](../evals/2026-12-15_v8-step3.md)).
+  `tools/value_scale_report.py <search log>` compares the two scorers' score gaps (needs only the
+  log; on Railway, `fetch_runs.py get <run> logs` first).
+
+- 2026-12-15: `extract_value_features.py --whole-day` downloads each daily episode dataset in one
+  request (kept zipped in the temp dir, replays read from it, at most two days on disk) instead of
+  one request per episode, waiting 1-15 minutes on a 429. The first extraction hit Kaggle's rate
+  limit after ~850 per-file downloads; the run container has ~2 TB free. Baseline recorded in
+  [evals](../evals/2026-12-15_v8-step2-baseline.md).
+
+- 2026-12-15: `extract_value_features.py` prints error kinds with each progress line and stops
+  Kaggle downloads after `--kaggle-breaker` (25) failures in a row, retrying one in 100; the first
+  extraction lost most Kaggle downloads after ~850 (likely throttling, see lessons learned).
+
+- 2026-12-15: v8 step 2, feature groups (owner's plan: one re-extraction, one ablation pass):
+  `extract_value_features.py` also writes `<name>_boards.jsonl.gz`, one compact board per row
+  (`value_features.compact`: only what the features read; the opponent's hand as a count), so new
+  features never need a re-download. `build_card_table.py` adds type, weakness, resistance, typed
+  attack costs and effect flags (numbers only; `agent/card_table.json` stays git-ignored and is
+  built on Railway). `train_value_model.py --ablation` computes groups g1 (typed energy, KO
+  reach), g2 (hand by kind, tools, abilities, stadium) and g3 (Pokémon-id counts) from the boards
+  and keeps each only if held-out MLP AUC rises by `--min-gain` (0.002); the weights file records
+  its groups and vocabulary. Owner's addition: g4, deck archetypes. Each board also carries both
+  players' 60-card decks from the replay (training only); the trainer clusters the training split's
+  real decks into as many archetypes as are played (each by >= 0.3% of decks, cap 48; the log
+  prints the count and coverage) and g4 counts each side's *shown* cards (in play, tools,
+  discard) that match each archetype's core cards, so the hidden deck is never a feature. The
+  ablation's last step tries g3, g4 and g3+g4 and keeps the best if it clears the bar; the weights
+  file stores the archetype signatures (`arch`).
+- 2026-12-15: v8 step 3 wiring: `search_core.evaluate` scores non-terminal leaves with the learned
+  value when `agent/value_weights.npz` and `agent/card_table.json` are both present (else v7's six
+  terms, now `heuristic()`); `AGENT_OFF=value_model` switches it off for A/Bs.
+  `scripts/build_submission.sh` builds the card table into the archive whenever weights are
+  shipped, and fails without it, so it must run where `data/` is (Railway).
+
+- 2026-12-15: v8 step 2 tooling: the run image installs scikit-learn (`requirements.txt`; training
+  only, the submission stays numpy). `tools/train_value_model.py` trains the value model on an
+  extracted `.npz` (fetched with `fetch_runs.py get <run> logs`) and writes
+  `reports/artifacts/value_weights.npz` + a report. `upload_results.py` now prints a private
+  link for every file in `reports/artifacts/` (`Artifact <name> (private link, valid 7 days)`),
+  so the session downloads weights exactly and commits them (logs reorder lines).
+
+- 2026-12-15: v8 step 1: `tools/extract_value_features.py` (Railway: Kaggle token, bucket keys,
+  `agent/card_table.json`) streams Kaggle's daily playground episodes (top `avg_score`) and
+  bucket replays one file at a time (never stored, 8 processes), and writes the value model's
+  training set to `logs/value_data/<name>.npz` + `.json`, uploaded with the run. Bucket folders
+  saved as losses-only are detected and dropped. About 30–60 minutes for 3,000 episodes.
+
+- 2026-12-15: v8 step 1: `tools/build_card_table.py` (Railway, needs `data/`) writes the derived
+  numbers-only card table `agent/card_table.json` (git-ignored; owner's audit decision, §4 data
+  rules unchanged: no names or text). `--report` prints how the CSV columns parsed.
+
+- 2026-12-15: v8 step 1 ([strategy](strategy/v8.md)): `tools/value_data_probe.py` (Railway: Kaggle
+  token, card data, bucket keys) checks the training data for the value model: Kaggle's daily
+  episode datasets (manifest, one replay, downloaded to a temp folder and deleted), our own
+  episode counts, replays already in the bucket (keys only), card CSV columns. Read-only.
+  `agents/v7` freezes sub-v7.
 
 - 2026-12-15: sub-v7 (v7: v6 rules + 2-ply search, commit `46ec9f2`, PR #21) submitted from Railway
   with the stage 3 gate in the same `RUN_CMD` (run `20261215-153640_ac0e1a0e-851f-4e`), ref 59926371,

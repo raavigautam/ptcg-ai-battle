@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -123,18 +125,18 @@ def two_player(my_prizes=6, op_prizes=6, my_bench=1, op_bench=1, act_hp=100, han
 
 def test_evaluator_six_terms_have_the_right_signs():
     core = load_core()
-    base = core.evaluate(two_player(), 0)
+    base = core.heuristic(two_player(), 0)
     assert set(core.eval_terms(two_player(), 0)) == {"prize", "board", "bench", "hand", "deck", "ko_risk"}
-    assert core.evaluate(two_player(my_prizes=5), 0) - base == 300  # we took a prize
-    assert core.evaluate(two_player(my_bench=0), 0) < base - 80  # our bench emptied
-    assert core.evaluate(two_player(op_bench=0), 0) > base  # theirs emptied
-    assert core.evaluate(two_player(hand=8), 0) > base
-    assert core.evaluate(two_player(deck=2), 0) == base - 120
-    hurt = core.evaluate(two_player(act_hp=50), 0)
+    assert core.heuristic(two_player(my_prizes=5), 0) - base == 300  # we took a prize
+    assert core.heuristic(two_player(my_bench=0), 0) < base - 80  # our bench emptied
+    assert core.heuristic(two_player(op_bench=0), 0) > base  # theirs emptied
+    assert core.heuristic(two_player(hand=8), 0) > base
+    assert core.heuristic(two_player(deck=2), 0) == base - 120
+    hurt = core.heuristic(two_player(act_hp=50), 0)
     assert hurt == base - 0.5 * 50 - 120 * 0.5  # less HP on the board, and KO risk
     won = two_player()
     won["current"]["result"] = 0
-    assert core.evaluate(won, 0) == core.WIN and core.evaluate(won, 1) == -core.WIN
+    assert core.heuristic(won, 0) == core.WIN and core.heuristic(won, 1) == -core.WIN
     t0, t1 = core.eval_terms(two_player(my_prizes=5), 0), core.eval_terms(two_player(my_prizes=5), 1)
     assert t0["prize"] == -t1["prize"] == 300 and t0["board"] == -t1["board"]  # each side's view
 
@@ -201,7 +203,7 @@ def fake_core(values, refuse=()):
     core = load_core()
     core.api = FakeSearch(values, refuse)
     core.to_dict = lambda o: {"v": o.current.value}
-    core.evaluate = lambda d, me: d["v"]
+    core.evaluate = lambda d, me, leaf=None: d["v"]
     core.guesses = lambda *a: ()
     return core
 
@@ -235,3 +237,72 @@ def test_search_drops_refused_lines_and_never_raises():
     assert idx == 0 and info["errors"]
     core = fake_core({0: 0, 1: 900})
     assert run(core, budget=0)[0] == 0  # out of game time: v6 instantly
+
+
+# ---------- v8 step 3: learned leaf value ----------
+class FakeModel:
+    def __init__(self, v=0.75, fail=False):
+        self.v, self.fail = v, fail
+
+    def value(self, obs, me):
+        if self.fail:
+            raise ValueError("bad leaf")
+        return self.v if me == 0 else 1 - self.v
+
+
+def test_evaluate_uses_the_learned_value_and_keeps_terminal_scores(monkeypatch):
+    core = load_core()
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(0.75))
+    assert core.evaluate(two_player(), 0) == 500.0 and core.evaluate(two_player(), 1) == -500.0
+    won = two_player()
+    won["current"]["result"] = 1
+    assert core.evaluate(won, 1) == core.WIN  # decided games stay +/-WIN
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(fail=True))
+    assert core.evaluate(two_player(), 0) == core.heuristic(two_player(), 0)  # a failing model falls back
+    monkeypatch.setattr(core, "leaf_model", lambda: None)
+    assert core.evaluate(two_player(), 0) == core.heuristic(two_player(), 0)
+
+
+def test_agent_off_value_model_switches_the_model_off(monkeypatch):
+    monkeypatch.setenv("AGENT_OFF", "value_model")
+    core = load_core()
+    assert core.USE_VALUE is False and core.leaf_model() is None
+
+
+def test_evaluate_counts_model_leaves_and_errors(monkeypatch):
+    core = load_core()
+    leaf: dict = {}
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(0.75))
+    core.evaluate(two_player(), 0, leaf)
+    core.evaluate(two_player(), 0, leaf)
+    assert leaf["n"] == 2 and leaf["ms"] >= 0
+    monkeypatch.setattr(core, "leaf_model", lambda: FakeModel(fail=True))
+    core.evaluate(two_player(), 0, leaf)
+    assert leaf["errors"] == {"ValueError: bad leaf": 1} and leaf["n"] == 2
+
+
+def test_pick_keeps_v6_inside_the_margin():
+    core = load_core()
+    assert core.pick({0: 0.0, 1: 30.0}, 0, 40.0) == 0
+    assert core.pick({0: 0.0, 1: 50.0}, 0, 40.0) == 1
+    assert core.pick({0: 10.0, 1: 10.0}, 1, 40.0) == 1
+
+
+def test_shipped_weights_match_the_feature_code():
+    np = pytest.importorskip("numpy")
+    path = Path(__file__).resolve().parents[1] / "agent" / "value_weights.npz"
+    if not path.exists():
+        pytest.skip("no weights shipped")
+    sys.path.insert(0, str(path.parent))
+    import value_model
+
+    m = value_model.ValueModel.load(path)
+    assert len(m.names) == m.layers[0][0].shape[0] and np.isfinite(m.mean).all()
+
+
+def test_log_runs_also_record_what_the_heuristic_would_pick():
+    core = fake_core({0: 100, 1: 100 + core_margin() + 1, 2: 0})
+    core.LOG_PATH, core.leaf_model = "x", lambda: object()
+    core.heuristic = lambda d, me: -d["v"]  # the heuristic prefers option 2
+    idx, info = run(core)
+    assert idx == 1 and info["chosen"] == 1 and info["chosen_h"] == 2 and "means_h" in info

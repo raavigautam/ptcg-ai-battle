@@ -12,6 +12,13 @@ for f in agent/main.py agent/deck.csv; do
 done
 [[ -d "$SAMPLE/cg" ]] || { echo "Missing $SAMPLE/cg. Run ./scripts/download_data.sh first."; exit 1; }
 
+# v8: the value model's features read the numbers-only card table (git-ignored, built from the
+# card data here). Weights without the table would score leaves on wrong features.
+if [[ -f agent/value_weights.npz ]]; then
+  python tools/build_card_table.py
+  [[ -s agent/card_table.json ]] || { echo "agent/card_table.json missing: the value model can't run"; exit 1; }
+fi
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 

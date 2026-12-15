@@ -11,6 +11,30 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · A mirror A/B can't judge a change meant for other decks.** The v8 ship gate
+  (2,000 paired v8-vs-v7 matches, ~4 hours) tested a value model trained on 11 deck types only in
+  our own mirror, where it rarely meets the positions it knows best. The owner stopped it at 100
+  matches and submitted. Now: before booking a long A/B, ask whether the games it plays can show
+  the change at all; for deck-general changes, play the real pool decks or let the leaderboard
+  judge. ([record](../evals/2026-12-15_v8-step4.md))
+
+- **2026-12-15 · The learned value model beats v7's heuristic everywhere, and features, not model
+  size, are its limit.** On 4,612 held-out states (175 unseen games) a 61-feature MLP scored AUC
+  0.800 against 0.734 for v7's six-term `evaluate()`, ahead in every phase. A tree model, as a
+  ceiling, scored only 0.807, and turns 1-6 stay hard for every model (0.61-0.67). Now: improve the
+  inputs (hand, typed energy, deck archetype), not the network; judge early-game features on the
+  turns 1-6 column. ([record](../evals/2026-12-15_v8-step2-baseline.md))
+
+- **2026-12-15 · Save a compact board, not just features, when extracting training data.** The
+  first extraction stored only the 61 base features, so every new feature idea (typed energy,
+  hand, archetypes) needed the replays downloaded again, and Kaggle limits downloads. Now: each
+  sample keeps a compact board (and both decks, training only), so new features are computed from
+  saved boards in minutes.
+
+- **2026-12-15 · Dropping losses-only folders removed most of the bucket.** 79 folders saved with
+  `--replays losses` held 7,244 of 9,296 bucket samples (78%), leaving 2,052; keeping them would have
+  pulled the labels toward losses. Now: eval runs that may feed training save `--replays all`.
+
 - **2026-12-15 · A time budget designed on a guessed decision count left most of the time
   unused.** v7 step 3 split 120 s over an assumed 30 searches per game; the A/B counted ~56,
   and a 24-world cap ended each search in ~0.5 s of its 2 s, so full-budget games used 5–36 s.
@@ -181,6 +205,24 @@ Don't paste licensed card data here.
   Now: every error analysis reads games with `tools/narrate.py`, not just counts tags.
 
 ## Engine and Kaggle
+
+- **2026-12-15 · Kaggle rate-limits per-file dataset downloads: ~850 in ~28 minutes, then 429.**
+  In run `20261215-163122_1152d3c2-5ff6-49` the success rate fell from ~99% to ~36% after ~28
+  minutes. 36% was exactly the bucket's share of the shuffled tasks, which pointed at Kaggle before
+  any message did. The run kept only its first 10 errors (all from before), so the cause, `429 Too
+  Many Requests` on `api.kaggle.com/v1/datasets.Data`, only showed in the final summary, and each
+  failure had spent ~65 s retrying. Two minutes later even one `ListDatasets` call got 429 ("You
+  have been rate limited"). Cost: 2,392 of 4,286 tasks never ran. Now: pull Kaggle data in bulk
+  (`--whole-day`: one request per daily dataset, read from the zip), wait minutes, not seconds,
+  on a 429, stop a source after 25 failures in a row, and print error kinds while a run is going,
+  not only at the end. Before any pull of 1,000+ files, count the requests it makes.
+
+- **2026-12-15 · Kaggle's daily episode datasets exist, and their index sorts first.** The v8 plan
+  named datasets we had never used; a probe found one playground dataset a day (~1,700 episodes,
+  ~21.5 GB raw, `manifest.csv` with `avg_score`) whose replays rebuild with our existing code. The
+  probe's first run opened `...-episodes-index` (newest, one manifest of the daily datasets) as if
+  it were a day. Now: filter `-index` out, and read a dataset's `manifest.csv` before its files.
+  ([record](../evals/2026-12-15_v8-step1-probe.md))
 
 - **2026-12-15 · The engine has a seed inside, but its API hides it; a shim reached it
   without a rebuild.** The source has a seeded `mt19937` and a `deviceRand` switch, but the

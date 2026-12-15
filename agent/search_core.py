@@ -39,6 +39,10 @@ try:  # the engine package: on sys.path in run_matches workers and in a Kaggle a
     from cg import api
 except ImportError:  # CI without data/: probes do nothing
     api = None
+try:  # v8 learned leaf value (numpy); without it evaluate() falls back to the six terms
+    import value_model
+except ImportError:
+    value_model = None
 
 LOG_PATH = os.environ.get("SEARCH_SMOKE_LOG")
 # Test-only: scales every search time budget (e.g. 0.1 for fast A/Bs; v7.md, step 1).
@@ -239,12 +243,51 @@ def eval_terms(obs: dict, me: int) -> dict:
     return t
 
 
-def evaluate(obs: dict, me: int) -> float:
-    """Leaf score for player `me`: +/-WIN for a decided game, else the sum of the six terms."""
+# v8 (docs/strategy/v8.md, step 3): a non-terminal leaf scores (V - 0.5) * 2 * VALUE_SCALE, V the
+# learned P(win) for `me`; decided games stay +/-WIN. AGENT_OFF=value_model (test-only) keeps v7's
+# six terms, as does a missing weights file or card table (value_model.get() is None).
+VALUE_SCALE = 1000.0
+USE_VALUE = "value_model" not in set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
+
+
+def heuristic(obs: dict, me: int) -> float:
+    """v7's leaf score: +/-WIN for a decided game, else the sum of the six terms."""
     res = obs["current"].get("result", -1)
     if res is not None and res >= 0:
         return 0.0 if res == 2 else (WIN if res == me else -WIN)
     return sum(eval_terms(obs, me).values())
+
+
+def leaf_model():
+    return value_model.get() if value_model is not None and USE_VALUE else None
+
+
+def evaluate(obs: dict, me: int, leaf: dict | None = None) -> float:
+    """Leaf score for player `me`: +/-WIN for a decided game, else the learned value (v8) or,
+    without a model, the six terms. `leaf` (optional) counts model leaves, their ms and errors."""
+    res = obs["current"].get("result", -1)
+    if res is not None and res >= 0:
+        return 0.0 if res == 2 else (WIN if res == me else -WIN)
+    model = leaf_model()
+    if model is not None:
+        t = time.perf_counter()
+        try:
+            v = (model.value(obs, me) - 0.5) * 2 * VALUE_SCALE
+            if leaf is not None:
+                leaf["n"] = leaf.get("n", 0) + 1
+                leaf["ms"] = leaf.get("ms", 0.0) + 1000 * (time.perf_counter() - t)
+            return v
+        except Exception as e:  # noqa: BLE001 - a bad leaf must never break a move
+            if leaf is not None:
+                key = f"{type(e).__name__}: {str(e)[:60]}"
+                leaf.setdefault("errors", {})[key] = leaf.setdefault("errors", {}).get(key, 0) + 1
+    return sum(eval_terms(obs, me).values())
+
+
+def pick(means: dict, v6_index: int, margin: float) -> int:
+    """The best candidate by mean score, v6's move unless another beats it by `margin`."""
+    best = max(means, key=lambda i: (means[i], i == v6_index))
+    return v6_index if means[best] - means[v6_index] < margin else best
 
 
 # ---------- v7 step 3: opponent deck prior ----------
@@ -331,13 +374,18 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
     cur = obs["current"]
     me, turn = cur["yourIndex"], cur["turn"]
     totals = dict.fromkeys(candidates, 0.0)
+    # v8 step 3 check (log runs only): the same leaves scored by v7's heuristic too
+    shadow = LOG_PATH is not None and leaf_model() is not None
+    totals_h = dict.fromkeys(candidates, 0.0)
+    leaf: dict = {}
+    info["leaf"] = leaf
     refused: set = set()
     try:
         obs_cls = api.to_observation_class(obs)
         while info["worlds"] < MAX_WORLDS and time.perf_counter() - t0 < budget:
             guess = guesses(obs, my_deck, theirs_fn(), rng)
             root = api.search_begin(obs_cls, *guess, [])
-            vals = {}
+            vals, vals_h = {}, {}
             try:
                 for i in candidates:
                     if i in refused:
@@ -350,7 +398,10 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
                         refused.add(i)
                         continue
                     st = rollout(st, me, turn + 2, (ours_factory(), generic_choice), info["stats"])
-                    vals[i] = evaluate(to_dict(st.observation), me)
+                    leaf_obs = to_dict(st.observation)
+                    vals[i] = evaluate(leaf_obs, me, leaf)
+                    if shadow:
+                        vals_h[i] = heuristic(leaf_obs, me)
             finally:
                 api.search_end()
             live = [i for i in candidates if i not in refused]
@@ -358,6 +409,7 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
                 info["worlds"] += 1
                 for i in live:
                     totals[i] += vals[i]
+                    totals_h[i] += vals_h.get(i, 0.0)
             else:
                 break  # out of time mid-world
     except Exception as e:  # noqa: BLE001 - search must never cost a game
@@ -376,10 +428,12 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
         return v6_index, info
     means = {i: totals[i] / n for i in live}
     info["means"] = {str(i): round(v, 1) for i, v in means.items()}
-    best = max(live, key=lambda i: (means[i], i == v6_index))
-    if means[best] - means[v6_index] < SEARCH_MARGIN:
-        best = v6_index
+    best = pick(means, v6_index, SEARCH_MARGIN)
     info["chosen"] = best
+    if shadow:
+        means_h = {i: totals_h[i] / n for i in live}
+        info["means_h"] = {str(i): round(v, 1) for i, v in means_h.items()}
+        info["chosen_h"] = pick(means_h, v6_index, SEARCH_MARGIN)
     return best, info
 
 

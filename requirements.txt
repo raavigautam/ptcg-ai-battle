@@ -5,3 +5,4 @@ pandas
 pytest
 ruff
 boto3
+scikit-learn  # v8 value-model training on Railway only; the submission uses numpy alone
