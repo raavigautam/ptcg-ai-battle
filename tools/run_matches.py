@@ -21,7 +21,13 @@ Writes gzipped replays (.jsonl.gz) to replays/<run>/ and one summary line per ru
 worker loads its own engine and agents, because the engine keeps one game in global state.
 With --seed S, match m reseeds Python's `random` with S*1_000_003 + m, so the starter bots'
 choices don't depend on the worker count. (The engine shuffles with std::random_device, so
-games still aren't fully reproducible.)
+games still aren't fully reproducible without --engine-seed.)
+
+--engine-seed S seeds the engine's own randomness (shuffles, coin flips) through
+tools/engine_seed/rd_shim.c (local evals only; see tools/seeded_engine.py), and pairs the
+matches: 2k and 2k+1 get the same seeds with seats swapped. Each worker first checks that
+the same seed replays the same game, and stops the run if not. The summary adds the paired
+win rate and its pair-based 95% margin. Use an even -n.
 
 Needs the engine built for this machine in data/local/cg: run ./scripts/build_engine.sh.
 """
@@ -38,6 +44,8 @@ import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+
+import seeded_engine  # tools/ is on sys.path when run as a script
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE_DIR = ROOT / "data" / "local"
@@ -112,13 +120,16 @@ def obs_view(obs: dict) -> dict:
     return {k: v for k, v in obs.items() if k != "search_begin_input"}
 
 
-def play_game(game, agents, decks, reverse, log):
+def play_game(game, agents, decks, reverse, log, seed=None):
     """Play one game. Returns (winner index or 2 for draw, error_player or None, stats)."""
+    if seed is not None:
+        game.seed(seed)
     obs, start = game.battle_start(decks[0], decks[1], reverse)
     if obs is None:
         return None, start.errorPlayer, {"deck_error": start.errorType}
     stats = {"decisions": [0, 0], "time": [0.0, 0.0], "max_time": [0.0, 0.0], "fallbacks": [0, 0]}
-    log({"event": "start", "decks": [list(decks[0]), list(decks[1])], "reverse": reverse})
+    log({"event": "start", "decks": [list(decks[0]), list(decks[1])], "reverse": reverse,
+         **({"engine_seed": seed} if seed is not None else {})})
     try:
         while obs["current"]["result"] < 0:
             p = obs["current"]["yourIndex"]
@@ -149,8 +160,10 @@ def play_game(game, agents, decks, reverse, log):
         game.battle_finish()
 
 
-def play_match(game, agents, bo, log):
-    """Best-of-`bo` match. Returns (wins per player, draws, error_player, per-game stats)."""
+def play_match(game, agents, bo, log, seeds=None):
+    """Best-of-`bo` match. Returns (wins per player, draws, error_player, per-game stats).
+
+    `seeds(g)` gives game g's engine seed when the engine is seeded (--engine-seed)."""
     wins, draws, games = [0, 0], 0, []
     decks = [agents[0].deck(), agents[1].deck()]
     for g in range(bo):
@@ -158,7 +171,8 @@ def play_match(game, agents, bo, log):
         if wins[0] > wins[1] + remain or wins[1] > wins[0] + remain:
             break
         lines = []
-        winner, err, stats = play_game(game, agents, decks, reverse=g % 2 != 0, log=lines.append)
+        winner, err, stats = play_game(game, agents, decks, reverse=g % 2 != 0, log=lines.append,
+                                       seed=seeds(g) if seeds else None)
         games.append({"game": g, "winner": winner, "error_player": err, **stats})
         log(g, winner, lines)
         if err is not None:
@@ -192,11 +206,20 @@ def available_cpus() -> int:
 _W: dict = {}
 
 
-def init_worker(a: str, b: str, bo: int, replays: str, replay_dir: Path, seed: int | None):
+def init_worker(a: str, b: str, bo: int, replays: str, replay_dir: Path, seed: int | None,
+                engine_seed: int | None = None):
     if seed is None:
         random.seed()  # fresh entropy: forked workers would otherwise share one random state
-    _W.update(game=load_engine(), agents=[Agent(a, 0), Agent(b, 1)], bo=bo, replays=replays,
-              replay_dir=replay_dir, seed=seed)
+    if engine_seed is not None:
+        shim = seeded_engine.load_shim()  # before the engine loads, so it takes random_device
+        game = seeded_engine.SeededGame(load_engine(), shim)
+        msg = seeded_engine.check_seeding(game, (STARTER_DECK, STARTER_DECK))
+        if not _W.get("seed_checked"):
+            print(msg, flush=True)
+    else:
+        game = load_engine()
+    _W.update(game=game, agents=[Agent(a, 0), Agent(b, 1)], bo=bo, replays=replays,
+              replay_dir=replay_dir, seed=seed, engine_seed=engine_seed, seed_checked=True)
 
 
 def run_match(m: int) -> dict:
@@ -217,13 +240,15 @@ def run_match(m: int) -> dict:
                 f.write(json.dumps({"event": "result", "winner": winner, "a_seat": a_seat,
                                     "agents": [s.spec for s in seated]}) + "\n")
 
-    wins, draws, err, games = play_match(_W["game"], seated, _W["bo"], log)
+    es = _W.get("engine_seed")
+    seeds = (lambda g: seeded_engine.game_seed(es, m // 2, g)) if es is not None else None
+    wins, draws, err, games = play_match(_W["game"], seated, _W["bo"], log, seeds)
     return {"m": m, "a_seat": a_seat, "wins": wins, "draws": draws, "err": err, "games": games}
 
 
 def run_all(args, replay_dir: Path, workers: int):
     """Yield each match's result as it finishes (in order when workers == 1)."""
-    init_args = (args.a, args.b, args.bo, args.replays, replay_dir, args.seed)
+    init_args = (args.a, args.b, args.bo, args.replays, replay_dir, args.seed, args.engine_seed)
     if workers == 1:
         init_worker(*init_args)
         for m in range(args.matches):
@@ -245,6 +270,8 @@ def main():
                     help="which of A's games to save in full (default: losses)")
     ap.add_argument("--seed", type=int, default=None,
                     help="seed for the starter bots' random choices (match m uses seed*1_000_003 + m)")
+    ap.add_argument("--engine-seed", type=int, default=None,
+                    help="seed the engine (local evals only) and pair matches 2k/2k+1 with seats swapped")
     ap.add_argument("--workers", type=int, default=1,
                     help="processes to play matches in (default 1; 0 = all available CPUs)")
     args = ap.parse_args()
@@ -253,7 +280,7 @@ def main():
     workers = min(args.workers or available_cpus(), max(args.matches, 1))
 
     names = [spec.rstrip("/").split("/")[-1] for spec in (args.a, args.b)]
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     run = f"{stamp}_{names[0]}-vs-{names[1]}"
     replay_dir = ROOT / "replays" / run
     if args.replays != "none":
@@ -263,6 +290,7 @@ def main():
            "errors_a": 0, "errors_b": 0, "fallbacks_a": 0, "decisions_a": 0, "time_a": 0.0,
            "max_ms_a": 0.0, "turns": 0, "games": 0,
            "fallbacks_b": 0, "decisions_b": 0, "time_b": 0.0, "max_ms_b": 0.0}
+    scores: dict[int, float] = {}  # A's match score per match, for paired stats
     t_start = time.time()
     n = args.matches
     step = max(1, math.ceil(n / 20))  # progress about every 5%
@@ -272,12 +300,16 @@ def main():
         if err is not None:
             res["errors_a" if err == a_seat else "errors_b"] += 1
             res["match_l" if err == a_seat else "match_w"] += 1
+            scores[r["m"]] = 0.0 if err == a_seat else 1.0
         elif a_w > b_w:
             res["match_w"] += 1
+            scores[r["m"]] = 1.0
         elif b_w > a_w:
             res["match_l"] += 1
+            scores[r["m"]] = 0.0
         else:
             res["match_d"] += 1
+            scores[r["m"]] = 0.5
         res["game_w"] += a_w
         res["game_l"] += b_w
         res["game_d"] += r["draws"]
@@ -316,6 +348,9 @@ def main():
         "seconds": round(time.time() - t_start, 1),
         "replays": str(replay_dir.relative_to(ROOT)) if args.replays != "none" else None,
     }
+    if args.engine_seed is not None:
+        summary["engine_seed"] = args.engine_seed
+        summary["paired"] = seeded_engine.paired_stats(scores)
     (ROOT / "logs").mkdir(exist_ok=True)
     with open(ROOT / "logs" / "runs.jsonl", "a") as f:
         f.write(json.dumps(summary) + "\n")
@@ -326,6 +361,11 @@ def main():
     print(f"games {res['game_w']}-{res['game_l']}-{res['game_d']}  errors A/B {res['errors_a']}/{res['errors_b']}"
           f"  fallbacks A {res['fallbacks_a']}  avg {summary['avg_ms_a']} ms/move (max {summary['max_ms_a']})"
           f"  avg turns {summary['avg_turns']}  [{summary['seconds']}s]")
+    if summary.get("paired"):
+        p = summary["paired"]
+        print(f"paired (engine seed {args.engine_seed}): {p['rate']:.1%} ± {p['margin95']:.1%} (95%) over"
+              f" {p['pairs']} seat-swapped pairs; A won both {p['a_both']}, B won both {p['b_both']},"
+              f" split {p['split']}")
     if summary["replays"]:
         print(f"replays: {summary['replays']}")
 

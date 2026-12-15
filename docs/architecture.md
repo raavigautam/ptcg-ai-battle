@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (v7 step 0: search smoke test; `agents/v6` frozen; `kaggle_env_match.py` reports time per game).
+Last updated: 2026-12-15 (seeded local engine: `run_matches.py --engine-seed`, paired matches; image has gcc).
 
 ## 1. Why it's built this way
 
@@ -65,7 +65,9 @@ Last updated: 2026-12-15 (v7 step 0: search smoke test; `agents/v6` frozen; `kag
       `REFRESH_DATA=1`, it wipes `data/` and downloads again with `KAGGLE_API_TOKEN`
       (`scripts/download_data.sh`), then stamps the time in `data/.downloaded_at`.
       Credentials are checked for presence only, never printed.
-   3. `scripts/build_engine.sh` copies the official Linux `libcg.so` into `data/local/cg`.
+   3. `scripts/build_engine.sh` copies the official Linux `libcg.so` into `data/local/cg`,
+      and compiles the engine seed shim `data/local/rd_shim.so` (`tools/engine_seed/rd_shim.c`,
+      local evals only) with the image's gcc.
    4. If `S3_BUCKET` is set, checks the bucket (`upload_results.py check`): prints bucket
       name, endpoint host and whether the keys are set (never their values), and exits 3 if
       it can't reach it, so a long run can't fail only at the end.
@@ -87,7 +89,14 @@ Inside the run, `tools/run_matches.py --workers 0` plays one match per task acro
 CPUs the container may use (cgroup quota respected). Each worker process loads its own
 engine, because the engine keeps one game in global state. With `--seed S`, match `m`
 reseeds `random` with `S*1_000_003 + m`, so results don't depend on the worker count. The
-engine's own shuffles use `std::random_device`, so games aren't reproducible yet.
+engine's own shuffles and coin flips use `std::random_device`, and its Python API takes no
+seed; `--engine-seed E` seeds them anyway (local evals only, never in a submission):
+`tools/engine_seed/rd_shim.c`, loaded before the engine, replaces
+`std::random_device::_M_getval()`, and `tools/seeded_engine.py` feeds it a seed only around
+`battle_start` / `battle_select` (agents' own searches keep real entropy). Matches 2k and
+2k+1 get the same seeds with seats swapped, and the summary adds the paired win rate with
+a pair-based margin. Each worker first checks that the same seed replays the same game and
+stops the run if not.
 
 ## 4. Where data and secrets live
 
@@ -116,7 +125,7 @@ it runs on Railway or a machine that has them.
 | CLAUDE.md stage | Where | How |
 |---|---|---|
 | 1. Saved-position tests | Cloud session + CI | `pytest -q` (engine tests skip without `data/`) |
-| 2. Paired SPRT vs previous best | Railway | `run_matches.py --workers 0`. SPRT stopping rule: **not built yet** |
+| 2. Paired SPRT vs previous best | Railway | `run_matches.py A B -n 2000 --workers 0 --seed S --engine-seed S` (paired, seeded; even `-n`). SPRT stopping rule: **not built yet** |
 | 3. Kaggle environment check | Railway (or laptop Docker) | `./scripts/build_submission.sh && python tools/kaggle_env_match.py first -n 200`, then `random`. Plays the built archive through Kaggle's `kaggle_environments` `cabt` (its own bundled engine). One process, about 0.4 s per match. Writes replays in the runner's format (`--replays all`), so the viewer and `analyze_losses.py` work on Kaggle's games too (no move reasons: Kaggle runs the agent itself). Gate before submitting, not for A/B |
 | 4. Ladder before submitting | Railway | First version: `./scripts/ladder.sh` plays the agent against every deck in `decks/pool/` (real leaderboard decks + Gemini-built ones, see §6.8), each piloted by `agents/pilot` (first options) or, with `PILOT=search`, `agents/search_pilot`; `SET=real` for the real decks only. It ends with `tools/ladder_calibration.py` (v2's ladder vs Kaggle results). Run it for the candidate and for the previous best (`AGENT=agents/v2`). Not trusted until a pilot passes calibration; no TrueSkill rating yet |
 | 5. Kaggle leaderboard | Kaggle | From Railway: `RUN_CMD` = `./scripts/submit.sh '<message>' && kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground \| head -6`, on the merged `main` commit, only with the owner's go-ahead. Record it in `evals/submissions.md` |
@@ -299,7 +308,8 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
-| SPRT stopping rule, seeded engine | Not built |
+| Seeded engine, paired matches | Built (`--engine-seed`, `tools/seeded_engine.py`, `tools/engine_seed/rd_shim.c`); validation run pending |
+| SPRT stopping rule | Not built |
 | Search in the submitted agent (v7) | Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
@@ -313,6 +323,14 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: Seeded local engine for paired evals (v7 step 1): `tools/engine_seed/rd_shim.c`
+  (a `std::random_device` replacement, built by `scripts/build_engine.sh`; the run image now
+  installs `gcc libc6-dev`), `tools/seeded_engine.py` (gate, self-check, paired stats),
+  `run_matches.py --engine-seed`. Test-only `SEARCH_BUDGET_SCALE` in `agent/search_core.py`
+  scales search budgets for fast A/Bs. Engine facts behind it (source read on Railway):
+  `ApiBattleStart` takes no seed and sets `deviceRand = true`; searches use the agent-side
+  engine state (`AgentStart`), not the battle's.
 
 - 2026-12-15: v7 step 0 ([strategy](strategy/v7.md), [record](../evals/2026-12-15_v7-smoke.md)):
   `agent/search_core.py` probes the forward model after v6's move and, when `SEARCH_SMOKE_LOG`

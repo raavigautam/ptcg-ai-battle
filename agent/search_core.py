@@ -33,7 +33,10 @@ except ImportError:  # CI without data/: probes do nothing
     api = None
 
 LOG_PATH = os.environ.get("SEARCH_SMOKE_LOG")
-BUDGET = float(os.environ.get("SEARCH_SMOKE_BUDGET", "0.25"))  # seconds per probe
+# Test-only: scales every search time budget (e.g. 0.1 for fast A/Bs; v7.md, step 1).
+# Kaggle never sets it, so a submission always searches with the full budget.
+BUDGET_SCALE = float(os.environ.get("SEARCH_BUDGET_SCALE", "1"))
+BUDGET = float(os.environ.get("SEARCH_SMOKE_BUDGET", "0.25")) * BUDGET_SCALE  # seconds per probe
 MAX_STEPS = 300
 
 _rng = random.Random()
