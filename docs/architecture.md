@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-14 (eval-system check: mirrors and Kaggle env agree; Gemini analyst + manager reviews, §6.6; search pilot calibrated once; sub-v3 submitted; opponent pool §6.8).
+Last updated: 2026-12-15 (sub-v6 submitted, ref 59901904; `agents/v5` baseline; v6 switches in `rule_buildup.sh`).
 
 ## 1. Why it's built this way
 
@@ -294,14 +294,14 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Railway project, service, bucket, variables | Created. `KAGGLE_API_TOKEN` set by owner |
 | Data volume `kaggle-data` + `REFRESH_DATA` | Created; script paths tested locally with a stand-in engine |
 | Bucket variable names | Confirmed by the bucket check: `BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY` |
-| Code on GitHub | On `main`: PRs merged through 2026-12-14 (latest: v4 / v4.1, strategy docs, sub-v3 record, eval-system check) |
+| Code on GitHub | On `main`: PRs merged through 2026-12-15 (latest: PR #16, v6 and the sub-v5 analysis) |
 | First real run | 2026-12-14: second attempt passed end to end (see change log); first attempt's upload hung, fixed |
 | Rule switches + build-up A/B | Done: `AGENT_OFF` (test-only) switches each v3 rule; `scripts/rule_buildup.sh` plays each alone vs `agents/v2`. First run on `c8e8400` |
 | Opponent pool + ladder (first version) | Built and run: 29 decks committed in `decks/pool/` (23 real, 6 Gemini; 2 held out). The first-option pilot is too weak to match the leaderboard; no TrueSkill rating |
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`) and calibrated once: v2 averages 72.9% on the real decks (first-option pilot about 82%, Kaggle 26%), ranking score 0.61; not passing yet. Next: better rollouts, search multi-card picks ([record](../evals/2026-12-14_search-pilot.md)) |
 | SPRT stopping rule, seeded engine | Not built |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -312,6 +312,9 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: sub-v6 (v6, `main` `02fd536`, PR #16) submitted from Railway with the stage 3 gate in
+  the same `RUN_CMD` (run `20261215-043946_dda57311-b2b3-4f`), ref 59901904, §8.
 
 - 2026-12-15: `scripts/rule_buildup.sh` lists v6's switches (`seen_wall`, `keep_nonex`,
   `recycler_type`, `attack_lock`); `agents/v5` freezes sub-v5 as an A/B baseline (`OPP=agents/v5`).
