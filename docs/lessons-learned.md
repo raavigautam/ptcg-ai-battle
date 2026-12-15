@@ -315,7 +315,8 @@ Don't paste licensed card data here.
 - **2026-12-14 · Railway can't build a commit it hasn't seen yet.** Calling `redeploy`
   with a commit SHA in the same batch as the commit and push gave "No commit found for
   SHA" twice. Now: commit, push, read `git rev-parse HEAD`, then redeploy. Typing a SHA
-  from memory failed the same way two more times (2026-12-14) and once more (2026-12-15):
+  from memory failed the same way two more times (2026-12-14) and twice more (2026-12-15, the second
+  time on the sub-v7 submit):
   always paste the output of `git rev-parse HEAD`, never a remembered or shortened one.
 
 - **2026-12-14 · Private links let a keyless session read the bucket.** S3 needs keys,
