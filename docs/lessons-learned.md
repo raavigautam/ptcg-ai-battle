@@ -162,6 +162,15 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-15 · Kaggle asks for the deck once per match, and agent state lasts all three
+  games.** The v7 smoke test logged 30 agent instances in Kaggle's env: each got one deck
+  request and saw 2+ rounds. Our docstring said "first call of each game", and v6 resets its
+  per-game memory only on the deck request, so v1–v6 carried walls, item-lock and KO
+  tracking from game 1 into games 2–3. Also: the env loads the agent's own `libcg.so` as a
+  separate copy, so searches don't touch the live game. Now: per-game state resets on a new
+  `current.round`; per-match facts (opponent cards seen) are kept on purpose.
+  ([record](../evals/2026-12-15_v7-smoke.md))
+
 - **2026-12-14 · Read an API's signature before writing experiments against it.** The first
   search probe guessed that `search_begin` takes the observation's input string; it needs
   the observation dataclass plus our guesses for every hidden zone, so the whole Railway
