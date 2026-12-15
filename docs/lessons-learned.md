@@ -11,6 +11,14 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · The smallest fix in the analysis was the biggest one in the A/B.** Latias ex's
+  locked turn looked minor (8 turns in sub-v5's losses, 6 in wins), but reading the lock from
+  the engine's options (a ready Active with no attack offered) was worth +4.5 points vs sub-v5,
+  more than the three rules aimed at the top loss causes together (≈0 in the mirror). Counting
+  turns in losses only showed how often it hit leaderboard games, not how often it hits all
+  games. Now: rank fixes by an A/B, not only by loss counts; and prefer reading a game state
+  from the engine's options over tracking it ourselves. ([record](../evals/2026-12-15_v6-run.md))
+
 - **2026-12-15 · A fix that fires is not a fix that wins.** v5's `paid_retreat` did what its
   test asks: 3 paid retreats into Deoxys, which hit Crustle from 150 to 30. Crustle stayed at
   20% (2–8; sub-v4 4–16), because nothing finished a 30-HP Crustle. Deoxys was knocked out,
