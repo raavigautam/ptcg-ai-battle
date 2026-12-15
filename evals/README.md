@@ -56,9 +56,10 @@ Decks in `decks/pool/pool.json`: real leaderboard decks and Gemini-projected one
 | sub-v2 (agent v3, v3 deck; ref 59860137) | [submissions.md](submissions.md), [v3 record](2026-12-14_v3-run.md#decision-submit-v3-with-the-v3-deck-as-sub-v2-owner-2026-12-14) |
 | sub-v3 (v3 + `mega_pivot`; ref 59878555) | [submissions.md](submissions.md), [analysis and A/B](error_analysis/2026-12-14_ladder-losses-hand-read.md) |
 | sub-v4 (v4.1 + `drilling`; ref 59885345) | [submissions.md](submissions.md), [leaderboard analysis](error_analysis/2026-12-14_sub-v3-sub-v4-leaderboard.md) |
-| sub-v5 (v5; ref 59888393) | [submissions.md](submissions.md), [v5 record](2026-12-14_v5-run.md) |
+| sub-v5 (v5; ref 59888393) | [submissions.md](submissions.md), [v5 record](2026-12-14_v5-run.md), [leaderboard analysis](error_analysis/2026-12-15_sub-v5-leaderboard.md) |
 | Both, 12:40 UTC check | [ladder check](error_analysis/2026-12-14_sub-v1-v2-ladder-check.md): sub-v1 449.1, 33–42; sub-v2 394.6, 18–28; 0 errors; by archetype |
 | sub-v3 + sub-v4, 20:24 UTC | [leaderboard analysis](error_analysis/2026-12-14_sub-v3-sub-v4-leaderboard.md) (run `20261214-202436_2c06ad8e-fb33-4f`, read by Claude, no Gemini): sub-v3 420.3 (33–27), sub-v4 416.6 (3–5). Both 0–8 vs Crustle (52 ex attacks for 0); sub-v4's Deoxys and Mega Excadrill ex never attacked in a loss (X-Boot ignores energy type); retreat never paid to reach a bench attacker; one-hit-KO prize trades |
+| sub-v5 + sub-v4, 2026-12-15 01:28 UTC | [leaderboard analysis](error_analysis/2026-12-15_sub-v5-leaderboard.md) (run `20261215-012831_fc94e278-325a-48`, read by Claude, no Gemini): sub-v5 417.6 (30–33), sub-v4 426.6 (33–41), within noise. `xboot_type` and `low_deck` work; `paid_retreat` fires but Crustle is still 2–8; top loss cause is stalling with no attack possible (31 of 80 losses); unknown walls (Sylveon, Cornerstone Mask Ogerpon ex) take 36 attacks for 0 |
 | Both, 50 losses read by hand | [hand-read analysis](error_analysis/2026-12-14_ladder-losses-hand-read.md): top cause is an unready Mega ex we put Active and lose for 3 prizes (Kangaskhan in sub-v1, Skarmory in sub-v2: 15 losses vs 0 wins); 4 saved-position tests (xfail until fixed) |
 
 ## Gemini answers

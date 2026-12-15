@@ -11,6 +11,25 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · A fix that fires is not a fix that wins.** v5's `paid_retreat` did what its
+  test asks: 3 paid retreats into Deoxys, which hit Crustle from 150 to 30. Crustle stayed at
+  20% (2–8; sub-v4 4–16), because nothing finished a 30-HP Crustle. Deoxys was knocked out,
+  a powered Metang was evolved into an ex, and Beldum sat unpowered. Now: a fix is checked
+  through to the end of the game it came from, not only the decision it targets.
+  ([analysis](../evals/error_analysis/2026-12-15_sub-v5-leaderboard.md))
+
+- **2026-12-15 · The agent knows walls by card id, and the ladder has more walls.**
+  `damage()` returns 0 only for Crustle. sub-v5 attacked a Sylveon for 0 on 19 turns in a
+  row and lost at 6–6 on prizes by running out of cards, holding Boss's Orders; Cornerstone
+  Mask Ogerpon ex took 7 more attacks for 0. Now: proposed rule (v6) to treat any Pokémon our
+  attack did 0 to as a wall, from what the board shows, whatever its id.
+
+- **2026-12-15 · A leaderboard finding reversed on new games.** sub-v4's "a bench of 2-prize
+  ex loses to Dragapult ex" (4 losses) didn't hold in sub-v5's 20 Dragapult games: 9 of 10
+  wins had 2+ support ex benched, against 3 of 10 losses. Holding that fix (v5 Fix 5) for data
+  was right. Now: a finding from fewer than ~10 games is re-counted on the next submission's
+  games before it becomes a rule.
+
 - **2026-12-14 · A "prefer the right energy type" bonus lost 11 points; "never the wrong
   type" gained 6.** v5's X-Boot fix had both. Measured apart, the penalty for energy a
   Pokémon can't use helped (+5.8 vs v2), and the +200 for filling a typed slot pulled energy
