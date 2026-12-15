@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-15 · A mirror A/B can't judge a change meant for other decks.** The v8 ship gate
+  (2,000 paired v8-vs-v7 matches, ~4 hours) tested a value model trained on 11 deck types only in
+  our own mirror, where it rarely meets the positions it knows best. The owner stopped it at 100
+  matches and submitted. Now: before booking a long A/B, ask whether the games it plays can show
+  the change at all; for deck-general changes, play the real pool decks or let the leaderboard
+  judge. ([record](../evals/2026-12-15_v8-step4.md))
+
 - **2026-12-15 · The learned value model beats v7's heuristic everywhere, and features, not model
   size, are its limit.** On 4,612 held-out states (175 unseen games) a 61-feature MLP scored AUC
   0.800 against 0.734 for v7's six-term `evaluate()`, ahead in every phase. A tree model, as a
