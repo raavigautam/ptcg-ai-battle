@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-15 (seeded local engine validated: `run_matches.py --engine-seed`, paired matches; image has gcc).
+Last updated: 2026-12-15 (v8 step 1: training-data probe `tools/value_data_probe.py`; `agents/v7` frozen).
 
 ## 1. Why it's built this way
 
@@ -330,6 +330,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-15: v8 step 1 ([strategy](strategy/v8.md)): `tools/value_data_probe.py` (Railway: Kaggle
+  token, card data, bucket keys) checks the training data for the value model: Kaggle's daily
+  episode datasets (manifest, one replay, downloaded to a temp folder and deleted), our own
+  episode counts, replays already in the bucket (keys only), card CSV columns. Read-only.
+  `agents/v7` freezes sub-v7.
 
 - 2026-12-15: v7 step 4 ([record](../evals/2026-12-15_v7-step4.md)): a full-budget v7 game now
   plans ~70–76 s of search, so a full-budget A/B of 400 matches takes ~2–3 hours on 8 CPUs
