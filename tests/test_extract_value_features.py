@@ -64,3 +64,14 @@ def test_save_drops_losses_only_folders(tmp_path):
         boards = [json.loads(ln) for ln in f]
     assert len(boards) == 2
     assert np.allclose(ev.vf.extract(boards[0], boards[0]["current"]["yourIndex"]), d["X"][0])
+
+
+def test_boards_carry_both_decks_from_the_players_side():
+    import json
+    import zlib
+    lines = [{"event": "start", "decks": [[1] * 60, [2] * 60]}, *game(4)]
+    rows = ev.samples_from_game(lines, winner=0)
+    for _x, _y, _h, p, _t, bz in rows:
+        b = json.loads(zlib.decompress(bz))
+        assert b["decks"] == [[1 + p] * 60, [2 - p] * 60]  # [the player's, the opponent's]
+        assert len(ev.vf.extract(b, p)) == ev.vf.N_FEATURES  # features ignore the decks

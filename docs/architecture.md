@@ -339,7 +339,12 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   built on Railway). `train_value_model.py --ablation` computes groups g1 (typed energy, KO
   reach), g2 (hand by kind, tools, abilities, stadium) and g3 (Pokémon-id counts) from the boards
   and keeps each only if held-out MLP AUC rises by `--min-gain` (0.002); the weights file records
-  its groups and vocabulary.
+  its groups and vocabulary. Owner's addition: g4, deck archetypes. Each board also carries both
+  players' 60-card decks from the replay (training only); the trainer clusters the training split's
+  real decks into up to 12 archetypes and g4 counts each side's *shown* cards (in play, tools,
+  discard) that match each archetype's core cards, so the hidden deck is never a feature. The
+  ablation's last step tries g3, g4 and g3+g4 and keeps the best if it clears the bar; the weights
+  file stores the archetype signatures (`arch`).
 - 2026-12-15: v8 step 3 wiring: `search_core.evaluate` scores non-terminal leaves with the learned
   value when `agent/value_weights.npz` and `agent/card_table.json` are both present (else v7's six
   terms, now `heuristic()`); `AGENT_OFF=value_model` switches it off for A/Bs.

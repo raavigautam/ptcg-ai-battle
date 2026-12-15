@@ -70,10 +70,13 @@ def turn_owner(cur: dict) -> int:
 
 def samples_from_game(lines: list[dict], winner) -> list[tuple]:
     """(features, label, h7, player, turn, board) for the first owner decision of each turn;
-    board is the zlib-compressed JSON of value_features.compact(obs, player)."""
+    board is the zlib-compressed JSON of value_features.compact(obs, player), plus both 60-card
+    decks from the replay's start line as "decks": [the player's, the opponent's] (the trainer
+    clusters real decks into g4's archetypes; features never read them)."""
     if winner not in (0, 1):
         return []
     out, seen = [], set()
+    decks = next((ln.get("decks") for ln in lines if ln.get("event") == "start"), None)
     for ln in lines:
         if ln.get("event") != "decision":
             continue
@@ -85,7 +88,10 @@ def samples_from_game(lines: list[dict], winner) -> list[tuple]:
         if not cur.get("players"):
             continue
         seen.add((t, p))
-        board = zlib.compress(json.dumps(vf.compact(obs, p), separators=(",", ":")).encode())
+        b = vf.compact(obs, p)
+        if decks and len(decks) == 2:  # training only (archetype clusters): never a feature input
+            b["decks"] = [list(decks[p]), list(decks[1 - p])]
+        board = zlib.compress(json.dumps(b, separators=(",", ":")).encode())
         out.append((vf.extract(obs, p), int(winner == p), search_core.heuristic(obs, p), p, t, board))
     turns = {r[4] for r in out}
     return out if len(turns) >= MIN_TURNS else []

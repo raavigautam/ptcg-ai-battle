@@ -17,6 +17,9 @@ subset's columns are a sub-selection of the full set and an ablation can train o
         attached, Abilities, bench-damage and condition attacks, whose Stadium is in play
   g3    card identity: per id in `vocab` (common Pokémon, chosen in training), copies in play
         on our side and on theirs
+  g4    deck archetype: per archetype in `arch` (clusters of the shipped leaderboard decks,
+        archetypes()), how many of each side's visible cards (in play, tools, discard) are
+        that archetype's distinctive cards; plus how many cards each side has shown
 """
 
 import json
@@ -30,7 +33,8 @@ _attacks: dict | None = None
 (K_KIND, K_HP, K_PRIZES, K_STAGE, K_RETREAT, K_DMG, K_MINCOST, K_MAXCOST, K_TYPE, K_WEAK, K_RESIST, K_ABILITY,
  K_BENCH_ATK, K_COND_ATK, K_TRAINER, K_ACE, K_ETYPE) = range(17)
 ENERGY = 2
-GROUPS = ("g1", "g2", "g3")
+GROUPS = ("g1", "g2", "g3", "g4")
+ARCH_EVIDENCE = 6  # matched cards at which an archetype reads 1.0
 
 
 def table() -> dict:
@@ -267,6 +271,52 @@ def _g2(cur: dict, me: int) -> list[float]:
 
 # ---------- g3: card identity ----------
 
+def archetypes(decks: list[list[int]], threshold: float = 0.3, max_share: int = 2) -> list[tuple[int, ...]]:
+    """Archetype signatures from decks of card ids: decks whose card sets overlap (Jaccard) by at
+    least `threshold` join one cluster (single linkage); a cluster's signature is its cards that
+    appear in at most `max_share` clusters, so staples every deck plays drop out. Deterministic:
+    clusters in order of their first deck, ids sorted."""
+    sets = [set(d) for d in decks]
+    parent = list(range(len(sets)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i in range(len(sets)):
+        for j in range(i + 1, len(sets)):
+            if sets[i] and len(sets[i] & sets[j]) / len(sets[i] | sets[j]) >= threshold:
+                parent[root(j)] = root(i)
+    clusters: dict = {}
+    for i in range(len(sets)):
+        clusters.setdefault(root(i), set()).update(sets[i])
+    cards = list(clusters.values())
+    share: dict = {}
+    for c in cards:
+        for cid in c:
+            share[cid] = share.get(cid, 0) + 1
+    sigs = [tuple(sorted(cid for cid in c if share[cid] <= max_share)) for c in cards]
+    return [sig for sig in sigs if sig]
+
+
+def visible_ids(pl: dict) -> list:
+    """Card ids a player has shown: Pokémon in play, their tools, and the discard pile."""
+    mons = _mons(pl.get("active")) + _mons(pl.get("bench"))
+    out = [m.get("id") for m in mons]
+    out += [t.get("id") for m in mons for t in (m.get("tools") or []) if t]
+    return out + [c.get("id") for c in pl.get("discard") or [] if c]
+
+
+def _g4(cur: dict, me: int, arch) -> list[float]:
+    out = []
+    for p in (me, 1 - me):
+        ids = visible_ids(cur["players"][p])
+        out += [min(sum(1 for c in ids if c in sig), ARCH_EVIDENCE) / ARCH_EVIDENCE for sig in arch]
+        out.append(min(len(ids), 20) / 20)
+    return out
+
+
 def _g3(cur: dict, me: int, vocab) -> list[float]:
     out = []
     for p in (me, 1 - me):
@@ -309,7 +359,7 @@ def compact(obs: dict, me: int) -> dict:
                         "players": players, "stadium": stadium}}
 
 
-def names(groups=(), vocab=()) -> list[str]:
+def names(groups=(), vocab=(), arch=()) -> list[str]:
     """Feature names for `groups` (any of GROUPS), in extract()'s order."""
     out = list(NAMES)
     if "g1" in groups:
@@ -320,11 +370,15 @@ def names(groups=(), vocab=()) -> list[str]:
         out += ["g2_stadium_mine", "g2_stadium_theirs"]
     if "g3" in groups:
         out += [f"g3_my_{v}" for v in vocab] + [f"g3_op_{v}" for v in vocab]
+    if "g4" in groups:
+        for side in ("my", "op"):
+            out += [f"g4_{side}_arch{i}" for i in range(len(arch))] + [f"g4_{side}_seen"]
     return out
 
 
-def extract(obs: dict, me: int, groups=(), vocab=()) -> list[float]:
-    """The feature vector of `obs` from player `me`'s side; names(groups, vocab) names it.
+def extract(obs: dict, me: int, groups=(), vocab=(), arch=()) -> list[float]:
+    """The feature vector of `obs` from player `me`'s side; names(groups, vocab, arch) names it.
+    `arch` holds archetype signatures (archetypes()); sets make g4 faster.
     With no groups it is the base set (len N_FEATURES, names in NAMES)."""
     f = _base(obs, me)
     cur = obs["current"]
@@ -334,4 +388,6 @@ def extract(obs: dict, me: int, groups=(), vocab=()) -> list[float]:
         f += _g2(cur, me)
     if "g3" in groups:
         f += _g3(cur, me, vocab)
+    if "g4" in groups:
+        f += _g4(cur, me, arch)
     return f

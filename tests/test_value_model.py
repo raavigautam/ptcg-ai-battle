@@ -81,3 +81,15 @@ def test_shipped_model_needs_the_card_table(monkeypatch, tmp_path):
         monkeypatch.setattr(vf, "_table", table)
         assert (vm.get() is not None) is expect_model
     vf._table = None
+
+
+def test_archetypes_roundtrip_through_the_weights():
+    arch = (frozenset({3, 1}), frozenset({7}))
+    assert vm.unpack_arch(vm.pack_arch([sorted(a) for a in arch])) == arch
+    names = vf.names(("g4",), (), arch)
+    rng = np.random.default_rng(3)
+    a = {"mean": np.zeros(len(names)), "std": np.ones(len(names)), "names": np.array(names),
+         "groups": np.array(["g4"]), "arch": vm.pack_arch([sorted(x) for x in arch]),
+         "W0": rng.normal(size=(len(names), 1)), "b0": np.zeros(1)}
+    m = vm.ValueModel(a)
+    assert m.arch == arch and m.names == names

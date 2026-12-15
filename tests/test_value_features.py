@@ -152,3 +152,24 @@ def test_compact_board_gives_the_same_features_and_drops_their_hand():
     assert c["current"]["players"][1]["hand"] == [] and c["current"]["players"][0]["hand"]
     import json
     assert len(json.dumps(c)) < len(json.dumps(o))
+
+
+def test_archetypes_cluster_decks_and_drop_shared_staples():
+    staple = [900, 901]
+    a1, a2 = [1, 2, 3, 4, *staple], [1, 2, 3, 5, *staple]
+    b1, c1 = [10, 11, 12, *staple], [20, 21, 22, *staple]
+    sigs = vf.archetypes([a1, b1, a2, c1], threshold=0.5, max_share=2)
+    assert sigs == [(1, 2, 3, 4, 5), (10, 11, 12), (20, 21, 22)]  # staples are in all 3 clusters
+
+
+def test_g4_counts_shown_cards_per_archetype_and_ignores_their_hand():
+    vf._table, vf._attacks = dict(G_TABLE), dict(G_ATTACKS)
+    o = gboard()
+    o["current"]["players"][1]["discard"] = [{"id": 30}, {"id": 31}]
+    o["current"]["players"][1]["hand"] = [{"id": 30}] * 5  # hidden: never counted
+    arch = [frozenset({10, 21}), frozenset({11, 30, 31})]
+    f = dict(zip(vf.names(("g4",), (), arch), vf.extract(o, 0, ("g4",), (), arch), strict=True))
+    assert f["g4_my_arch0"] == 1 / vf.ARCH_EVIDENCE   # our Active 10 (hand card 21 isn't shown)
+    assert f["g4_op_arch1"] == 3 / vf.ARCH_EVIDENCE   # their Active 11 + two discards
+    assert f["g4_op_arch0"] == 0.0 and f["g4_op_seen"] == 3 / 20
+    assert vf.extract(vf.compact(o, 0), 0, vf.GROUPS, (10,), arch) == vf.extract(o, 0, vf.GROUPS, (10,), arch)

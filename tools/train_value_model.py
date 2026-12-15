@@ -16,9 +16,14 @@ by game phase (turns 1-6, 7-14, 15+) and source (Kaggle, bucket).
 Features: without boards, the base set stored in the npz. With <name>_boards.jsonl.gz next to
 each npz (extract_value_features.py writes it), features are computed from the compact boards
 (needs agent/card_table.json), and --ablation runs the owner's one-pass ladder (2026-12-15):
-base, then +g1, +g2, +g3, each group kept only if the MLP's held-out AUC rises by at least
---min-gain. --groups picks a set directly. The g3 vocabulary (the --vocab most common Pokémon
-in play) comes from the training split only.
+base, then +g1, +g2, each kept only if the MLP's held-out AUC rises by at least --min-gain;
+then the card-identity slot: g3 (Pokémon counts), g4 (deck archetypes) and g3+g4 are tried on
+top and the best one kept if it clears --min-gain. --groups picks a set directly. The g3
+vocabulary (the --vocab most common Pokémon in play) comes from the training split only; g4's
+archetypes are clusters of the real 60-card decks in the training split's replays
+(deck_archetypes: decks leading clusters by frequency, signatures = each cluster's core cards
+that few clusters share), or of agent/deck_prior.json if the boards carry no decks. The decks
+only define the archetypes: features read the cards a player has shown, never the hidden deck.
 
 Writes reports/artifacts/value_weights.npz (MLP weights, feature names, groups, vocab; checked:
 agent/value_model.py's numpy forward pass gives the same probabilities as scikit-learn, and with
@@ -90,9 +95,64 @@ def make_vocab(boards: list[dict], mask: np.ndarray, n: int) -> list[int]:
     return sorted(int(cid) for cid, _ in c.most_common(n))
 
 
-def featurize(boards: list[dict], vocab: list[int]) -> np.ndarray:
+def deck_archetypes(decks: list[list[int]], k: int = 12, threshold: float = 0.4, core: float = 0.5,
+                    max_share: int = 2, min_decks: int = 10) -> list[tuple[int, ...]]:
+    """Archetype signatures from real decks. Distinct decks, most played first, each join the
+    first cluster leader they overlap (Jaccard of card sets) by `threshold`, else lead a new one
+    (no single-linkage chaining). The k biggest clusters (at least `min_decks` decks) keep
+    their core cards (in at least `core` of their decks), minus cards in more than `max_share`
+    of those clusters' cores."""
+    counts = collections.Counter(tuple(sorted(d)) for d in decks if d)
+    leaders: list[dict] = []
+    for deck, n in counts.most_common():
+        s = set(deck)
+        for lead in leaders:
+            if len(lead["set"] & s) / len(lead["set"] | s) >= threshold:
+                lead["members"].append((s, n))
+                lead["n"] += n
+                break
+        else:
+            leaders.append({"set": s, "members": [(s, n)], "n": n})
+    top = [lead for lead in sorted(leaders, key=lambda x: -x["n"]) if lead["n"] >= min_decks][:k]
+    cores = []
+    for lead in top:
+        frac: collections.Counter = collections.Counter()
+        for s, n in lead["members"]:
+            frac.update({c: n for c in s})
+        cores.append({c for c, w in frac.items() if w >= core * lead["n"]})
+    share = collections.Counter(c for cr in cores for c in cr)
+    sigs = [tuple(sorted(c for c in cr if share[c] <= max_share)) for cr in cores]
+    return [sig for sig in sigs if sig]
+
+
+def board_decks(boards: list[dict], mask: np.ndarray, ep: np.ndarray, game: np.ndarray) -> list[list[int]]:
+    """Each masked game's two decks once (not once per sampled turn)."""
+    out, seen = [], set()
+    for b, use, e, g in zip(boards, mask, ep, game, strict=True):
+        if use and b.get("decks") and (int(e), int(g)) not in seen:
+            seen.add((int(e), int(g)))
+            out += [list(d) for d in b["decks"]]
+    return out
+
+
+def decks_match_board(boards: list[dict], n: int = 2000) -> float:
+    """Share of boards whose shown cards all sit in the player's logged deck (checks decks[p] is
+    player p's deck)."""
+    got = [b for b in boards if b.get("decks")][:n]
+    ok = sum(all(c in set(b["decks"][0]) for c in vf.visible_ids(b["current"]["players"][board_me(b)])
+                 if c is not None) for b in got)
+    return ok / len(got) if got else float("nan")
+
+
+def prior_archetypes() -> list[tuple[int, ...]]:
+    decks = json.loads((ROOT / "agent" / "deck_prior.json").read_text())["decks"]
+    return vf.archetypes([d["ids"] for d in decks])
+
+
+def featurize(boards: list[dict], vocab: list[int], arch) -> np.ndarray:
     t0 = time.perf_counter()
-    X = np.array([vf.extract(b, board_me(b), vf.GROUPS, vocab) for b in boards], dtype=np.float64)
+    sets = [frozenset(a) for a in arch]
+    X = np.array([vf.extract(b, board_me(b), vf.GROUPS, vocab, sets) for b in boards], dtype=np.float64)
     print(f"Computed {X.shape[1]} features for {len(boards)} boards in {time.perf_counter() - t0:.0f} s", flush=True)
     return X
 
@@ -115,10 +175,11 @@ def fit_mlp(Z, y, tr, w, args):
     return mlp.fit(Z[idx], y[idx])
 
 
-def export_mlp(mlp, mean, std, groups, vocab, path: Path) -> None:
+def export_mlp(mlp, mean, std, groups, vocab, arch, path: Path) -> None:
     arrays = {"mean": mean.astype(np.float32), "std": std.astype(np.float32),
-              "names": np.array(vf.names(groups, vocab)),
-              "groups": np.array(list(groups), dtype=str), "vocab": np.array(list(vocab), dtype=np.int64)}
+              "names": np.array(vf.names(groups, vocab, arch)),
+              "groups": np.array(list(groups), dtype=str), "vocab": np.array(list(vocab), dtype=np.int64),
+              "arch": value_model.pack_arch(arch)}
     for i, (W, b) in enumerate(zip(mlp.coefs_, mlp.intercepts_, strict=True)):
         arrays[f"W{i}"] = W.astype(np.float32)
         arrays[f"b{i}"] = b.astype(np.float32)
@@ -137,6 +198,7 @@ def main() -> int:
     ap.add_argument("--groups", default="", help="comma-separated groups to train on directly (needs boards)")
     ap.add_argument("--min-gain", type=float, default=0.002, help="held-out AUC a group must add to stay")
     ap.add_argument("--vocab", type=int, default=64, help="g3: number of Pokémon ids")
+    ap.add_argument("--archetypes", type=int, default=12, help="g4: most archetypes from the real decks")
     ap.add_argument("--seed", type=int, default=8)
     args = ap.parse_args()
 
@@ -145,8 +207,8 @@ def main() -> int:
 
     paths = [Path(p) for p in args.data]
     parts = [np.load(p) for p in paths]
-    cols = {c: np.concatenate([d[c] for d in parts]) for c in ("y", "h7", "turn", "ep", "src")}
-    y, h7, turn, ep, src = (cols[c] for c in ("y", "h7", "turn", "ep", "src"))
+    cols = {c: np.concatenate([d[c] for d in parts]) for c in ("y", "h7", "turn", "ep", "src", "game")}
+    y, h7, turn, ep, src, game = (cols[c] for c in ("y", "h7", "turn", "ep", "src", "game"))
     va = val_mask(ep, args.val_frac)
     tr = ~va
     w = np.where(src == 1, args.bucket_weight, 1.0)
@@ -161,9 +223,16 @@ def main() -> int:
     if boards is not None:
         if len(boards) != len(y):
             sys.exit(f"{len(boards)} boards for {len(y)} rows")
+        real = board_decks(boards, tr, ep, game)
+        if real:
+            print(f"{len(real)} real decks in the training split; shown cards inside the player's own "
+                  f"logged deck on {decks_match_board(boards):.1%} of boards", flush=True)
         vocab = make_vocab(boards, tr, args.vocab)
-        X_all = featurize(boards, vocab)
-        all_names = vf.names(vf.GROUPS, vocab)
+        arch = deck_archetypes(real, k=args.archetypes) if real else prior_archetypes()
+        print(f"g3 vocabulary {len(vocab)} Pokémon; g4 {len(arch)} archetypes "
+              f"(signature sizes {[len(a) for a in arch]})", flush=True)
+        X_all = featurize(boards, vocab, arch)
+        all_names = vf.names(vf.GROUPS, vocab, arch)
         if "X" in parts[0]:  # the stored base features must match what the boards give
             stored = np.concatenate([d["X"] for d in parts]).astype(np.float64)
             gap = float(np.abs(stored - X_all[:, :len(vf.NAMES)]).max())
@@ -172,12 +241,15 @@ def main() -> int:
         for d in parts:
             if [str(n) for n in d["names"]] != vf.NAMES:
                 sys.exit("training data was extracted with other base features than value_features.NAMES")
-        vocab, all_names = [], list(vf.NAMES)
+        vocab, arch, all_names = [], [], list(vf.NAMES)
         X_all = np.concatenate([d["X"] for d in parts]).astype(np.float64)
     col = {n: i for i, n in enumerate(all_names)}
 
+    def used(groups):
+        return (vocab if "g3" in groups else []), (arch if "g4" in groups else [])
+
     def subset(groups):
-        return X_all[:, [col[n] for n in vf.names(groups, vocab if "g3" in groups else ())]]
+        return X_all[:, [col[n] for n in vf.names(groups, *used(groups))]]
 
     def mlp_auc(groups) -> float:
         Z, _, _ = standardize(subset(groups), tr)
@@ -189,7 +261,7 @@ def main() -> int:
         best = mlp_auc(kept)
         ladder.append({"features": "base", "auc": best, "kept": True})
         print(f"ablation base: MLP AUC {best}", flush=True)
-        for g in vf.GROUPS:
+        for g in ("g1", "g2"):
             label = "+".join(("base", *kept, g))
             auc = mlp_auc((*kept, g))
             keep = auc >= best + args.min_gain
@@ -197,15 +269,25 @@ def main() -> int:
             print(f"ablation {label}: MLP AUC {auc} ({auc - best:+.4f}) {'kept' if keep else 'dropped'}", flush=True)
             if keep:
                 kept, best = (*kept, g), auc
+        # card identity: Pokémon counts vs deck archetypes vs both, the best one if it clears the bar
+        tries = [(opt, mlp_auc((*kept, *opt))) for opt in (("g3",), ("g4",), ("g3", "g4"))]
+        win, win_auc = max(tries, key=lambda t: t[1])
+        for opt, auc in tries:
+            keep = opt == win and auc >= best + args.min_gain
+            label = "+".join(("base", *kept, *opt))
+            ladder.append({"features": label, "auc": auc, "gain": round(auc - best, 4), "kept": keep})
+            print(f"ablation {label}: MLP AUC {auc} ({auc - best:+.4f}) {'kept' if keep else 'dropped'}", flush=True)
+        if win_auc >= best + args.min_gain:
+            kept = (*kept, *win)
         groups = kept
     else:
         groups = tuple(g for g in args.groups.split(",") if g)
         bad = [g for g in groups if g not in vf.GROUPS]
         if bad:
             sys.exit(f"unknown groups {bad}; known: {vf.GROUPS}")
-    vocab_out = vocab if "g3" in groups else []
+    vocab_out, arch_out = used(groups)
     X = subset(groups)
-    names = vf.names(groups, vocab_out)
+    names = vf.names(groups, vocab_out, arch_out)
     Z, mean, std = standardize(X, tr)
 
     preds = {}
@@ -222,7 +304,7 @@ def main() -> int:
     print(f"MLP {args.hidden} on {feat_label} ({len(names)} features): {mlp.n_iter_} epochs", flush=True)
 
     weights = OUT / "value_weights.npz"
-    export_mlp(mlp, mean, std, groups, vocab_out, weights)
+    export_mlp(mlp, mean, std, groups, vocab_out, arch_out, weights)
     model = value_model.ValueModel.load(weights)
     diff = float(np.abs(model.predict(X[va][:5000]) - preds["mlp"][0][va][:5000]).max())
     if boards is not None:  # end to end: the model's own extract on raw boards
@@ -233,7 +315,7 @@ def main() -> int:
 
     report = {"samples": len(y), "train": int(tr.sum()), "held_out": int(va.sum()), "hidden": args.hidden,
               "alpha": args.alpha, "bucket_weight": args.bucket_weight, "groups": list(groups),
-              "features": len(names), "vocab": len(vocab_out), "ablation": ladder, "numpy_vs_sklearn": diff,
+              "features": len(names), "vocab": len(vocab_out), "archetypes": len(arch_out), "ablation": ladder, "numpy_vs_sklearn": diff,
               "weights_bytes": weights.stat().st_size, "data": args.data, "overall": {}, "phase": {}, "source": {}}
     for name, (p, score) in preds.items():
         report["overall"][name] = metrics(y[va], p[va], None if score is None else score[va])
