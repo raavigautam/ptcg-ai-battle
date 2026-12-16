@@ -529,6 +529,24 @@ def export(net, norms, deck: list[int]) -> dict:
     return a
 
 
+# Decision contexts by name (agent/policy_features.CONTEXTS), and the multi-card picks where the
+# generic fallback takes as many as allowed (search_core.TAKE_ALL); every other one takes as few.
+CTX_NAMES = {0: "main", 1: "setup Active", 2: "setup Bench", 3: "switch", 4: "promote", 5: "to Bench",
+             7: "to hand", 8: "discard", 9: "from discard", 15: "target", 21: "attach target",
+             22: "pick from deck", 30: "pay energy", 37: "evolve target", 38: "count", 41: "go first"}
+TAKE_MANY = {2, 5, 7, 22}
+I_PRIZES, I_POKEMON = pf.OPT_NAMES.index("src_prizes"), pf.OPT_NAMES.index("src_pokemon")
+
+
+def ctx_name(c) -> str:
+    return f"{int(c)} {CTX_NAMES.get(int(c), 'other')}"
+
+
+def big_mons(opts: np.ndarray) -> np.ndarray:
+    """Per option: is the card a Pokémon worth 2+ prizes (a Pokémon ex)? From raw option features."""
+    return (opts[:, I_POKEMON] > 0.5) & (opts[:, I_PRIZES] > 0.5)
+
+
 def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
     """Top-1 / top-3 agreement on decisions `decs`, the fallback's and the first option's top-1, by group."""
     groups: dict = collections.defaultdict(lambda: collections.Counter())
@@ -538,11 +556,21 @@ def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
         z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
         rank = list(np.argsort(-z, kind="stable"))
         picks = meta["picks"][d] if "picks" in meta else None
-        if picks:  # multi-card pick: exact set agreement
+        if picks:  # multi-card pick: exact set agreement, and how many Pokémon ex each side picks
             bp = meta["base_picks"][d] or []
-            for g in ("multi all", f"multi ctx {meta['ctx'][d]}"):
+            big = big_mons(O[starts[d]:starts[d] + lens[d]])
+            play = rank[:len(bp)] if bp else []
+            ctx = int(meta["ctx"][d])
+            kind = "take-many (bench, search)" if ctx in TAKE_MANY else "take-few (discards, costs)"
+            for g in ("multi all", f"multi {kind}", f"multi ctx {ctx_name(ctx)}"):
                 c = groups[g]
                 c["n"] += 1
+                c["ex_player"] += int(big[picks].sum())
+                c["ex_policy"] += int(big[play].sum()) if play else 0
+                c["ex_base"] += int(big[bp].sum()) if bp else 0
+                c["cards_player"] += len(picks)
+                c["cards_policy"] += len(play)
+                c["cards_base"] += len(bp)
                 c["set_true_k"] += sorted(rank[:len(picks)]) == picks
                 c["set_play"] += bool(bp) and sorted(rank[:len(bp)]) == picks
                 c["base_set"] += bp == picks
@@ -564,7 +592,9 @@ def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
     for g, c in groups.items():
         n = c["n"]
         if g.startswith("multi"):
-            out[g] = {"n": n, **{k: round(c[k] / n, 4) for k in ("set_true_k", "set_play", "base_set", "k_same", "hit")}}
+            out[g] = {"n": n, **{k: round(c[k] / n, 4) for k in ("set_true_k", "set_play", "base_set", "k_same", "hit")},
+                      **{f"ex_{w}": round(c[f"ex_{w}"] / c[f"cards_{w}"], 4) if c[f"cards_{w}"] else None
+                         for w in ("player", "policy", "base")}}
             continue
         out[g] = {"n": n, "top1": round(c["top1"] / n, 4), "top3": round(c["top3"] / n, 4), "first": round(c["first"] / n, 4),
                   "base_n": c["base_n"], "base_top1": round(c["base"] / c["base_n"], 4) if c["base_n"] else None,
@@ -588,11 +618,15 @@ def report(res: dict, summary: dict) -> str:
         lines += ["", ("Multi-card picks (discards, bench, search targets), exact set agreement with the player. "
                        "policy (true k): the policy's top k with the player's k; policy as played: top k with the "
                        "fallback's k; fallback: the generic fallback's set; same k: the fallback's count matches; "
-                       "hit: share of the player's cards in the policy's top k (true k)."),
-                  "", "| group | n | policy (true k) | policy as played | fallback | same k | hit |", "|---|---|---|---|---|---|---|"]
-        for g in sorted(multis, key=lambda k: (k != "multi all", k)):
+                       "hit: share of the player's cards in the policy's top k (true k). ex picked: share of the cards "
+                       "picked that are Pokémon worth 2+ prizes, by the player / the policy as played / the fallback "
+                       "(on discards, lower is better and the player's share is the reference)."),
+                  "", "| group | n | policy (true k) | policy as played | fallback | same k | hit | ex picked: player / policy / fallback |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for g in sorted(multis, key=lambda k: (k != "multi all", not k.startswith("multi take"), k)):
             r = res[g]
-            lines.append(f"| {g} | {r['n']} | {r['set_true_k']} | {r['set_play']} | {r['base_set']} | {r['k_same']} | {r['hit']} |")
+            lines.append(f"| {g} | {r['n']} | {r['set_true_k']} | {r['set_play']} | {r['base_set']} | {r['k_same']} | {r['hit']} | "
+                         f"{r['ex_player']} / {r['ex_policy']} / {r['ex_base']} |")
     return "\n".join(lines) + "\n"
 
 
@@ -629,6 +663,10 @@ def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
         ok = m["set_play"] > m["base_set"]
         print(f"OFFLINE GATE multi (policy as played > fallback, exact sets, n={m['n']}): {'PASS' if ok else 'FAIL'} "
               f"({m['set_play']} vs {m['base_set']})", flush=True)
+    for g in sorted(k for k in res if k.startswith(("multi take", "multi ctx 8 "))):
+        r = res[g]
+        print(f"{g}: n={r['n']}, exact set {r['set_play']} (fallback {r['base_set']}), "
+              f"Pokémon ex among picks: player {r['ex_player']}, policy {r['ex_policy']}, fallback {r['ex_base']}", flush=True)
     return path
 
 

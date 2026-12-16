@@ -191,5 +191,28 @@ def test_multi_card_picks_are_scored_as_sets():
     res = tdp.evaluate(Model(), S, O, seg, meta, [0])
     m = res["multi all"]
     assert m["n"] == 1 and m["set_true_k"] == 1.0 and m["set_play"] == 1.0 and m["base_set"] == 0.0
+    assert res["multi take-many (bench, search)"]["n"] == 1 and "multi ctx 5 to Bench" in res
+    for w in ("player", "policy", "base"):
+        assert 0.0 <= m[f"ex_{w}"] <= 1.0
     assert "all" not in res  # single-pick metrics skip multi-card picks
     assert "Multi-card picks" in tdp.report(res, {})
+
+
+def test_discard_report_counts_pokemon_ex_picked():
+    o = tpm.position()
+    # options: a 2-prize Pokémon, a 1-prize Pokémon and an Item from hand (cards 1, 2, 3)
+    o["select"].update(maxCount=2, minCount=1, context=8,
+                       option=[{"type": pf.T_CARD, "area": pf.A_HAND, "index": i} for i in range(3)])
+    o["current"]["players"][0]["hand"] = [{"id": 1}, {"id": 2}, {"id": 3}]
+    rows = [tdp.compact({**tdp.record(o, 2, [0.0, 0.0, 1.0], None, tdp.SRC_KAGGLE, 1),
+                         "picks": [2], "base_picks": [0]})]
+    S, O, seg, _T, meta = tdp.featurize(rows)
+    assert list(tdp.big_mons(O)) == [True, False, False]
+
+    class Model:  # keeps the Pokémon ex, throws the Item
+        def logits(self, s, opts):
+            return np.array([0.0, 1.0, 2.0])
+
+    m = tdp.evaluate(Model(), S, O, seg, meta, [0])["multi ctx 8 discard"]
+    assert m["set_play"] == 1.0 and m["base_set"] == 0.0
+    assert m["ex_player"] == 0.0 and m["ex_policy"] == 0.0 and m["ex_base"] == 1.0
