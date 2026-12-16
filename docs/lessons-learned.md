@@ -11,6 +11,14 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-16 · "Throws away Pokémon ex" was the wrong measure; top players do it too.** I tagged the
+  generic fallback's discards as a loss cause: 2.1 Pokémon ex discarded per loss against 0.95 per win.
+  Losses are longer and discard more (6.4 cards against 3.9), and on held-out Kaggle decisions Pokémon
+  ex were 44% of top players' discards, 53% of the cloned policy's and only 26% of the fallback's.
+  Learning the picks still won 14 points, through which cards go, not how many. Now: a per-game count
+  is normalised (per discard, per turn) and checked against strong players' decisions before it is
+  called a mistake. ([record](../evals/2026-12-16_v9-build.md))
+
 - **2026-12-16 · More search overrides in losses did not mean the search lost the games.** In v9's
   losses to `first` the search overrode the learned policy on 46% of its picks (30% in wins), and one
   game showed it retreating a powered attacker twice, so I called the search the leak and wrote it up.
