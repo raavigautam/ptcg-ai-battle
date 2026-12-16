@@ -196,6 +196,19 @@ def export_mlp(mlp, mean, std, groups, vocab, arch, path: Path) -> None:
     np.savez_compressed(path, **arrays)
 
 
+def anchor_masks(spec: str, boards: list[dict] | None) -> dict[str, np.ndarray]:
+    """'metagross=639,641;excadrill=1387,1406' -> one mask per name over the rows: the player's
+    logged deck (boards' decks[0]) holds every id."""
+    if boards is None:
+        sys.exit("--report-anchors needs <name>_boards.jsonl.gz next to each npz")
+    out = {}
+    for part in spec.split(";"):
+        name, _, ids = part.partition("=")
+        want = {int(a) for a in ids.split(",") if a.strip()}
+        out[name.strip()] = np.array([want <= set((b.get("decks") or [[]])[0]) for b in boards], dtype=bool)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("data", nargs="+", help="npz files from tools/extract_value_features.py")
@@ -209,6 +222,9 @@ def main() -> int:
     ap.add_argument("--vocab", type=int, default=64, help="g3: number of Pokémon ids")
     ap.add_argument("--archetypes", type=int, default=48,
                     help="g4: cap on archetypes; every cluster played by >= 0.3%% of decks (and 10) is kept up to it")
+    ap.add_argument("--report-anchors", default="",
+                    help="also report held-out metrics per deck: 'name=id,id;name=id' (states whose player's "
+                         "deck holds every id), e.g. 'metagross=639,641;excadrill=1387,1406' (needs boards)")
     ap.add_argument("--baseline", default="", help="weights file to score on the same held-out states (e.g. agent/value_weights.npz)")
     ap.add_argument("--seed", type=int, default=8)
     args = ap.parse_args()
@@ -338,10 +354,11 @@ def main() -> int:
         diff = max(diff, float(e2e))
     print(f"numpy forward pass vs scikit-learn, max |dp| on held-out states: {diff:.2e}", flush=True)
 
+    deck_masks = anchor_masks(args.report_anchors, boards) if args.report_anchors else {}
     report = {"samples": len(y), "train": int(tr.sum()), "held_out": int(va.sum()), "hidden": args.hidden,
               "alpha": args.alpha, "bucket_weight": args.bucket_weight, "groups": list(groups),
               "features": len(names), "vocab": len(vocab_out), "archetypes": len(arch_out), "archetype_clusters": arch_info, "ablation": ladder, "numpy_vs_sklearn": diff,
-              "weights_bytes": weights.stat().st_size, "data": args.data, "overall": {}, "phase": {}, "source": {}}
+              "weights_bytes": weights.stat().st_size, "data": args.data, "overall": {}, "phase": {}, "source": {}, "deck": {}}
     for name, (p, score) in preds.items():
         report["overall"][name] = metrics(y[va], p[va], None if score is None else score[va])
         for label, lo, hi in PHASES:
@@ -350,6 +367,8 @@ def main() -> int:
         for label, code in (("kaggle", 0), ("bucket", 1)):
             m = va & (src == code)
             report["source"].setdefault(label, {})[name] = metrics(y[m], p[m], None if score is None else score[m])
+        for label, m in deck_masks.items():
+            report["deck"].setdefault(label, {})[name] = metrics(y[va & m], p[va & m], None if score is None else score[va & m])
 
     lines = ["# v8 value model: held-out results", "",
              (f"{report['samples']} states; train {report['train']}, held out {report['held_out']} "
@@ -364,7 +383,9 @@ def main() -> int:
         lines.append("")
     lines += ["| Model | AUC | Log loss | Brier |", "|---|---|---|---|"]
     lines += [f"| {k} | {v.get('auc')} | {v.get('logloss')} | {v.get('brier')} |" for k, v in report["overall"].items()]
-    for group in ("phase", "source"):
+    for group in ("phase", "source", "deck"):
+        if not report[group]:
+            continue
         lines += ["", f"By {group} (AUC):", "", "| | " + " | ".join(preds) + " | n |",
                   "|---|" + "---|" * (len(preds) + 1)]
         for label, row in report[group].items():

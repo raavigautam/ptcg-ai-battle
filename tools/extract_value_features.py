@@ -74,8 +74,9 @@ def samples_from_game(lines: list[dict], winner, anchors=()) -> list[tuple]:
     """(features, label, h7, player, turn, board) for the first owner decision of each turn;
     board is the zlib-compressed JSON of value_features.compact(obs, player), plus both 60-card
     decks from the replay's start line as "decks": [the player's, the opponent's] (the trainer
-    clusters real decks into g4's archetypes; features never read them). With anchors, only the
-    seats whose deck holds every anchor card id (a deck-specific model: our deck's states only)."""
+    clusters real decks into g4's archetypes; features never read them). With anchors (groups of
+    card ids), only the seats whose deck holds every id of at least one group (a deck-specific
+    model: our deck's states only)."""
     if winner not in (0, 1):
         return []
     out, seen = [], set()
@@ -90,7 +91,7 @@ def samples_from_game(lines: list[dict], winner, anchors=()) -> list[tuple]:
             continue
         if not cur.get("players"):
             continue
-        if anchors and not (decks and len(decks) == 2 and set(anchors) <= set(decks[p])):
+        if anchors and not (decks and len(decks) == 2 and any(set(g) <= set(decks[p]) for g in anchors)):
             continue
         seen.add((t, p))
         b = vf.compact(obs, p)
@@ -100,6 +101,23 @@ def samples_from_game(lines: list[dict], winner, anchors=()) -> list[tuple]:
         out.append((vf.extract(obs, p), int(winner == p), search_core.heuristic(obs, p), p, t, board))
     turns = {r[4] for r in out}
     return out if len(turns) >= MIN_TURNS else []
+
+
+def parse_anchors(text: str) -> tuple[tuple[int, ...], ...]:
+    """'639,641|1387,1406' -> ((639, 641), (1387, 1406)); '' -> ()."""
+    groups = (tuple(int(a) for a in g.split(",") if a.strip()) for g in text.split("|"))
+    return tuple(g for g in groups if g)
+
+
+def anchor_counts(boards_file: Path, anchors) -> dict[str, int]:
+    """Samples per anchor group, by the player's logged deck (a sample can count in several)."""
+    counts = {",".join(map(str, g)): 0 for g in anchors}
+    with gzip.open(boards_file, "rt") as f:
+        for line in f:
+            decks = json.loads(line).get("decks") or [[]]
+            for g in anchors:
+                counts[",".join(map(str, g))] += set(g) <= set(decks[0])
+    return counts
 
 
 # ---------- workers ----------
@@ -338,7 +356,8 @@ def main() -> int:
                     help="one Kaggle request per day: download each daily dataset whole, read replays from it")
     ap.add_argument("--anchors", default="",
                     help="comma-separated card ids: keep only seats whose deck holds all of them "
-                         "(e.g. 96,756 for a model of our deck's positions)")
+                         "(e.g. 96,756 for a model of our deck's positions); '|' separates groups, a "
+                         "seat is kept if its deck holds every id of any group (639,641|1387,1406)")
     ap.add_argument("--kaggle-breaker", type=int, default=25,
                     help="stop Kaggle downloads after this many fail in a row (throttling)")
     args = ap.parse_args()
@@ -350,7 +369,7 @@ def main() -> int:
     print("Listing tasks", flush=True)
     specs = (kaggle_tasks(args.days, args.episodes, args.top_frac) if args.episodes else [])
     specs += bucket_tasks(args.bucket_games, args.seed) if args.bucket_games else []
-    anchors = tuple(int(a) for a in args.anchors.split(",") if a.strip())
+    anchors = parse_anchors(args.anchors)
     for s in specs:
         s["anchors"] = anchors
     random.Random(args.seed).shuffle(specs)  # mix sources so a time stop keeps both
@@ -460,6 +479,8 @@ def main() -> int:
           f"{len(set(data['ep'].tolist()))} episodes/matches; dropped {s['dropped_samples']} samples from "
           f"{len(s['folders_dropped'])} losses-only folders; {s['error']} errors, {s['not_done']} not DONE; "
           f"{s['minutes']} min", flush=True)
+    if len(anchors) > 1:
+        print(f"Samples per anchor group: {anchor_counts(boards_path(out), anchors)}", flush=True)
     for e in errors[:5]:
         print(f"  error: {e}")
     for k, n in kinds.most_common(5):
