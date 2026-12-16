@@ -334,6 +334,11 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-16: `tools/compare_top_players.py --agent agents/v9 --days 1 --ours replays/<run>` (Railway: Kaggle token,
+  card data): the model's pick vs top players' moves on held-out daily-dataset games with our deck (by
+  context, and at the main step as "they did X, we would do Y"), and on our own games the search's overrides;
+  report with card names to `reports/artifacts/compare_top_players.md` (private link, never committed).
+
 - 2026-12-16: sub-v9 (v9: learned policy prior + v8 search, Ogerpon / Kangaskhan deck, `44beee6`, PR #25)
   submitted from Railway with the stage 3 gate in the same `RUN_CMD` (run `20261216-150817_bd62b14f-01e0-41`),
   ref 59971994. The command lacked sub-v8's Kaggle-env leaf check; v10's submit adds it back.
