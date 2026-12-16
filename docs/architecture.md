@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (v10: learned pick count in the trainer; runner isolates agents' helper modules; sub-v9).
+Last updated: 2026-12-16 (deck-specific value model retrain script; v10 on hold; sub-v9).
 
 ## 1. Why it's built this way
 
@@ -333,6 +333,13 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: `scripts/deck_value_retrain.sh` (Railway: Kaggle token, bucket keys, card data) retrains the
+  search's leaf value model on our deck's positions only: `extract_value_features.py --anchors 96,756` keeps
+  only seats whose deck holds every anchor card, `train_value_model.py --baseline agents/v9/value_weights.npz`
+  scores the shipped model on the same held-out states, then a paired seeded A/B (v9 + new weights vs
+  `agents/v9`, `SEARCH_BUDGET_SCALE=0.3`) and 100 matches vs `first`. Weights come back as an artifact link.
+  Cost: extraction up to 90 minutes (7 daily datasets), training minutes, A/B ~20-30 minutes on 8 CPUs.
 
 - 2026-12-16: `tools/compare_top_players.py --agent agents/v9 --days 1 --ours replays/<run>` (Railway: Kaggle token,
   card data): the model's pick vs top players' moves on held-out daily-dataset games with our deck (by

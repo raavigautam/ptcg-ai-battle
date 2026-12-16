@@ -209,6 +209,7 @@ def main() -> int:
     ap.add_argument("--vocab", type=int, default=64, help="g3: number of Pokémon ids")
     ap.add_argument("--archetypes", type=int, default=48,
                     help="g4: cap on archetypes; every cluster played by >= 0.3%% of decks (and 10) is kept up to it")
+    ap.add_argument("--baseline", default="", help="weights file to score on the same held-out states (e.g. agent/value_weights.npz)")
     ap.add_argument("--seed", type=int, default=8)
     args = ap.parse_args()
 
@@ -313,6 +314,15 @@ def main() -> int:
     gb = HistGradientBoostingClassifier(max_iter=400, learning_rate=0.05, early_stopping=True,
                                         random_state=args.seed).fit(X[tr], y[tr], sample_weight=w[tr])
     preds["gbdt"] = (gb.predict_proba(X)[:, 1], None)
+    if args.baseline:  # an existing weights file on the same held-out states (needs boards)
+        if boards is None:
+            sys.exit("--baseline needs <name>_boards.jsonl.gz next to each npz")
+        base = value_model.ValueModel.load(Path(args.baseline))
+        pb = np.full(len(y), 0.5)
+        for i in np.flatnonzero(va):
+            pb[i] = base.value(boards[i], board_me(boards[i]))
+        preds["baseline"] = (pb, None)
+        print(f"Baseline {args.baseline} scored on {int(va.sum())} held-out states", flush=True)
     mlp = fit_mlp(Z, y, tr, w, args)
     preds["mlp"] = (mlp.predict_proba(Z)[:, 1], None)
     feat_label = "+".join(("base", *groups))
