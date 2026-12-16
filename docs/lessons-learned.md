@@ -11,13 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
-- **2026-12-16 · A search tuned to protect a weak default overrides a strong one.** v7's search keeps
-  the default move unless another beats it by 40 points; with v6 as the default, overrides were rare.
-  With v9's learned policy as the default (57% agreement with top players) the search, at 0.3 of its
-  budget and with a value model trained mostly on other decks, overrode it on 46% of searched picks in
-  losses to `first` (30% in wins), often retreating a powered attacker. Now: when the default policy
-  changes, re-measure how often the search overrides it, and test the policy alone before trusting the
-  combination. ([record](../evals/2026-12-16_v9-build.md))
+- **2026-12-16 · More search overrides in losses did not mean the search lost the games.** In v9's
+  losses to `first` the search overrode the learned policy on 46% of its picks (30% in wins), and one
+  game showed it retreating a powered attacker twice, so I called the search the leak and wrote it up.
+  The test said otherwise: the policy alone went 49–51 against `first`, the policy with search 66–34.
+  Losing positions draw more overrides. Now: a pattern counted in losses is a lead; switch the part off
+  and measure before calling it the cause (the 2026-12-14 lesson, again).
+  ([record](../evals/2026-12-16_v9-build.md))
 
 - **2026-12-15 · A mirror A/B can't judge a change meant for other decks.** The v8 ship gate
   (2,000 paired v8-vs-v7 matches, ~4 hours) tested a value model trained on 11 deck types only in
