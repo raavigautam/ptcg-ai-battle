@@ -327,6 +327,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-16 · `GROUPS` is a bash builtin.** `scripts/deck_value_retrain.sh` read
+  `GROUPS=${GROUPS:-g1,g4}`; bash's own `GROUPS` array (the user's group ids) was already set, so the
+  trainer got `--groups 0` and the run stopped after a 12-minute extraction. Now: script variables get
+  specific names (`FEATURE_GROUPS`), and a run can reuse an earlier run's data (`FROM_RUN`). Other names
+  bash sets: `HOSTNAME`, `RANDOM`, `SECONDS`, `PPID`, `UID`.
+
 - **2026-12-16 · Two agents in one process shared helper modules by name.** `run_matches.py` loads
   both agents into one Python process; the second agent's `import policy_features` (or `search_core`)
   got the first agent's module from `sys.modules`. It hadn't mattered (v8 and v9 ship identical
