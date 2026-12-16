@@ -10,6 +10,52 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
+**The Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox** (`decks/ogerpon_kangaskhan.csv`, names
+in [`decks/ogerpon_kangaskhan.txt`](../decks/ogerpon_kangaskhan.txt)), since 2026-12-16, for agent
+v9 (strategy: [docs/strategy/v9.md](strategy/v9.md), owner's decision). 17 Pokémon / 28 Trainers /
+15 Energy. It is the most common exact list of the ladder's best archetype: 3,728 of 6,370 seats,
+57.3% ± 1.2% Bo3 match wins over 2026-12-09..15, 54.5% in the top half of episodes, 15 teams
+([meta report](../evals/2026-12-16_meta-report.md); win rate mixes deck and pilot strength). The
+card ids come straight from those replays (meta-756), so the engine has played the list thousands
+of times. Mega Lopunny ex (meta-849) is the second candidate.
+
+| Count | Card |
+|---|---|
+| **Pokémon (17)** |  |
+| 4 | Teal Mask Ogerpon ex |
+| 2 | Mega Kangaskhan ex |
+| 2 | Latias ex |
+| 2 | Lillie's Clefairy ex |
+| 2 | Meowth ex |
+| 1 | Wellspring Mask Ogerpon ex |
+| 1 | Chi-Yu |
+| 1 | Munkidori |
+| 1 | Fezandipiti ex |
+| 1 | Pecharunt |
+| **Trainers (28)** |  |
+| 4 | Lillie's Determination |
+| 3 | Boss's Orders |
+| 1 | Ciphermaniac's Codebreaking |
+| 1 | N's Plan |
+| 4 | Energy Switch |
+| 4 | Ultra Ball |
+| 3 | Bug Catching Set |
+| 2 | Night Stretcher |
+| 2 | Tera Orb |
+| 1 | Unfair Stamp |
+| 3 | Area Zero Underdepths |
+| **Energy (15)** |  |
+| 11 | Basic {G} Energy |
+| 4 | Prism Energy |
+
+**How it plays (v9):** no card-specific rules. The policy prior learns this deck's play from the
+top-half Kaggle players who piloted it (Mode A, anchors Teal Mask Ogerpon ex + Mega Kangaskhan ex),
+the v8 2-ply search may override it at high-leverage picks, and a generic fallback plays
+multi-card picks (bench and search picks take all allowed). The cards' text has not been read
+against the card data yet (no rules depend on it).
+
+## Previous deck: the v6 Metal toolbox (v6, v7, v8; sub-v6 to sub-v8; kept in `agents/v6`..`agents/v8`)
+
 **The v6 Metal toolbox** (`decks/metal_toolbox_v6.csv`, list in
 [`decks/metal_toolbox_v6.txt`](../decks/metal_toolbox_v6.txt)), since 2026-12-15, for agent v6
 (strategy: [docs/strategy/v6.md](strategy/v6.md)). 18 Pokémon / 28 Trainers / 14 Energy. Changes
@@ -316,6 +362,9 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- 2026-12-16: `agent/deck.csv` is now the Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox (meta-756,
+  owner's decision after the meta report), for v9; the v6 Metal toolbox stays in `agents/v8`, and v6's
+  rules no longer run in `agent/` (docs/strategy/v9.md).
 - 2026-12-14: v4.1 deck is now `agent/deck.csv` (docs/strategy/v4.1.md), replacing the v4 deck,
   which lost stage 2.
 - 2026-12-14: v4 deck is now `agent/deck.csv` (docs/strategy/v4.md; Deoxys CRI 32 by the owner's

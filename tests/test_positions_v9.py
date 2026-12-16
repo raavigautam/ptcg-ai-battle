@@ -1,15 +1,24 @@
-"""v9 step 3 (docs/strategy/v9.md): the policy prior picks the search's candidates and plays our
-single picks in its rollouts; switched off, missing or failing, the agent is v8."""
+"""v9 (docs/strategy/v9.md, owner 2026-12-16): the Ogerpon / Kangaskhan deck with no card rules.
+The policy prior plays every single pick; the search may replace its move at high-leverage
+picks; a tiny generic fallback plays everything else and every pick without a policy."""
 
+import importlib.util
 import sys
 
 import pytest
-from test_positions import END, ROOT, mon, obs, player, v1
-from test_positions_v7 import FakeCore, attack_position, fresh, gross
+from test_positions import ATTACK, END, ROOT, mon, obs, player
 
 pytest.importorskip("numpy")
 sys.path.insert(0, str(ROOT / "agent"))
 import policy_features
+import search_core as real_core
+
+spec = importlib.util.spec_from_file_location("agent_v9", ROOT / "agent" / "main.py")
+v9 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(v9)
+
+PLAY = {"type": 7, "index": 0, "area": 2}
+OGERPON, KANGASKHAN = 96, 756
 
 
 class FakePolicy:
@@ -23,74 +32,138 @@ class FakePolicy:
         return list(self.order) if self.order is not None else list(range(n))[::-1]
 
 
+class FakeCore:
+    """Stand-in search_core: real generic_choice, `pick` is what search() returns (or raises)."""
+
+    api = True
+    generic_choice = staticmethod(real_core.generic_choice)
+
+    def __init__(self, pick):
+        import random
+        self.pick, self.calls, self.logs, self._rng = pick, [], [], random.Random(0)
+
+    def decision_budget(self, used, done=0):
+        return 1.0
+
+    def load_prior(self):
+        return []
+
+    def opponent_deck(self, *_a):
+        return []
+
+    def seen_counts(self, cur, p, me):
+        return {}
+
+    def log_search(self, rec):
+        self.logs.append(rec)
+
+    def search(self, obs_, deck, cands, base, ours_factory, budget, theirs_fn):
+        self.calls.append((list(cands), base))
+        if isinstance(self.pick, Exception):
+            raise self.pick
+        self.ours = ours_factory()
+        return self.pick, {"worlds": 3, "means": {str(i): float(i) for i in cands}}
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    monkeypatch.setattr(v9, "OFF", set())
+    monkeypatch.setattr(v9, "search_core", real_core)
+    monkeypatch.setattr(v9, "policy_features", policy_features)
+    monkeypatch.setattr(v9, "read_deck", lambda _c=None: [1] * 60)
+    v9._memory.update(v9.PER_GAME, round=None)
+    with_policy(monkeypatch, None)
+
+
 def with_policy(monkeypatch, model):
     class PM:
         @staticmethod
         def get():
             return model
-    monkeypatch.setattr(v1, "policy_model", PM)
-    monkeypatch.setattr(v1, "policy_features", policy_features)
-    monkeypatch.setattr(v1, "OFF", set())
+    monkeypatch.setattr(v9, "policy_model", PM)
 
 
-def main_position(n=4):
-    me = player(active=gross(), bench=[mon(v1.BELDUM)])
+def main_position(live=False):
+    me = player(active=mon(OGERPON, hp=210), bench=[mon(KANGASKHAN, hp=300)])
     them = player(active=mon(9002, hp=110, player=1), idx=1)
-    opts = [{"type": v1.T_PLAY, "index": 0}] * (n - 2) + [{"type": v1.T_ATTACK, "attackId": 1}, END]
-    return obs(me, them, opts, turn=20)
+    o = obs(me, them, [PLAY, PLAY, ATTACK, END], turn=20)
+    return {**o, "search_begin_input": "x"} if live else o
 
 
-def test_candidates_follow_the_policy_with_v6s_move_first(monkeypatch):
-    with_policy(monkeypatch, FakePolicy(order=[3, 1, 0, 2]))
-    assert v1.search_candidates(main_position(), 2, v1.memory_copy()) == [2, 3, 1, 0]
+def test_no_card_rules_are_left():
+    for name in ("POKEMON", "score_main", "Board", "decide", "METAGROSS", "choose_other"):
+        assert not hasattr(v9, name), name
 
 
-def test_without_policy_or_switched_off_candidates_are_v8s(monkeypatch):
-    with_policy(monkeypatch, None)
-    v8 = v1.search_candidates(main_position(), 2, v1.memory_copy())
-    with_policy(monkeypatch, FakePolicy(order=[3, 1, 0, 2]))
-    monkeypatch.setattr(v1, "OFF", {"policy_model"})
-    assert v1.search_candidates(main_position(), 2, v1.memory_copy()) == v8
+def test_the_policy_plays_single_picks(monkeypatch):
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    assert v9.agent(main_position(), {}) == [2] and v9.LAST_REASON == "policy"
+
+
+def test_without_a_policy_the_generic_fallback_plays(monkeypatch):
+    generic = real_core.generic_choice(main_position())
+    assert v9.agent(main_position(), {}) == generic and v9.LAST_REASON == "generic"
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    monkeypatch.setattr(v9, "OFF", {"policy_model"})
+    assert v9.agent(main_position(), {}) == generic
+    monkeypatch.setattr(v9, "OFF", set())
     with_policy(monkeypatch, FakePolicy(boom=True))
-    assert v1.search_candidates(main_position(), 2, v1.memory_copy()) == v8
+    assert v9.agent(main_position(), {}) == generic
+    with_policy(monkeypatch, FakePolicy(order=[0, 0, 1]))  # not a ranking: ignored
+    assert v9.agent(main_position(), {}) == generic
 
 
-def test_a_bad_ranking_is_ignored(monkeypatch):
-    with_policy(monkeypatch, FakePolicy(order=[0, 0, 1]))
-    assert v1.policy_rank(main_position()) is None
+def test_multi_card_picks_use_the_fallback(monkeypatch):
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    o = main_position()
+    o["select"].update(maxCount=2, context=5)  # a bench pick: take all allowed
+    assert v9.agent(o, {}) == real_core.generic_choice(o) == [0, 1]
 
 
-def test_rollout_policy_uses_the_prior_at_single_picks_only(monkeypatch):
-    with_policy(monkeypatch, FakePolicy(order=[3, 1, 0, 2]))
-    play = v1.rules_policy(v1.memory_copy())
-    assert play(main_position()) == [3]
-    multi = main_position()
-    multi["select"]["maxCount"] = 2
-    assert play(multi) == v1.decide(multi, v1.memory_copy())[0]
-    monkeypatch.setattr(v1, "OFF", {"policy_rollout"})
-    assert v1.rules_policy(v1.memory_copy())(main_position()) == v1.decide(main_position(), v1.memory_copy())[0]
+def test_goes_first():
+    me, them = player(active=mon(OGERPON)), player(active=mon(9002, player=1), idx=1)
+    o = obs(me, them, [{"type": v9.T_NO}, {"type": v9.T_YES}], turn=0)
+    o["select"]["context"] = v9.X_GO_FIRST
+    assert v9.agent(o, {}) == [1]
 
 
-def test_search_record_is_kept_for_the_replay_and_cleared_each_move(monkeypatch):
-    core = fresh(monkeypatch, 1)
-    core.search = lambda o, deck, cands, v6, f, b, t: (1, {"worlds": 3, "means": {"0": 1.0, "1": 50.0}})
-    with_policy(monkeypatch, None)
-    v1.agent(attack_position(), {})
-    assert v1.LAST_SEARCH == {"cands": [0, 1], "means": {"0": 1.0, "1": 50.0}, "v6": 0, "chosen": 1, "worlds": 3,
-                              "policy": False}
-    pos = attack_position()
-    del pos["search_begin_input"]
-    v1.agent(pos, {})
-    assert v1.LAST_SEARCH is None
+def test_search_compares_the_policy_move_with_its_next_options(monkeypatch):
+    core = FakeCore(3)
+    monkeypatch.setattr(v9, "search_core", core)
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    assert v9.agent(main_position(live=True), {}) == [3]
+    assert core.calls == [([2, 0, 1, 3], 2)]
+    assert v9.LAST_REASON == "search: option 3 over policy's 2"
+    assert v9.LAST_SEARCH["base"] == 2 and v9.LAST_SEARCH["chosen"] == 3 and v9.LAST_SEARCH["policy"]
+    assert core.ours(main_position()) == [2]  # rollouts: the policy plays our single picks
+    monkeypatch.setattr(v9, "OFF", {"policy_rollout"})
+    assert core.ours(main_position()) == real_core.generic_choice(main_position())
 
 
-def test_policy_play_switch_replaces_v6s_move(monkeypatch):
-    fresh(monkeypatch, 0)
-    monkeypatch.setattr(v1, "search_core", FakeCore(0))
-    monkeypatch.setattr(v1, "searchable", lambda o: False)
-    with_policy(monkeypatch, FakePolicy(order=[1, 0]))
-    assert v1.agent(attack_position(), {}) == [0]  # switch off: v6 attacks
-    monkeypatch.setattr(v1, "POLICY_PLAY", True)
-    assert v1.agent(attack_position(), {}) == [1] and v1.LAST_REASON.startswith("policy: option 1")
-    with_policy(monkeypatch, FakePolicy(boom=True))
-    assert v1.agent(attack_position(), {}) == [0]
+def test_search_failure_keeps_the_default_move(monkeypatch):
+    monkeypatch.setattr(v9, "search_core", FakeCore(RuntimeError("boom")))
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    assert v9.agent(main_position(live=True), {}) == [2] and "search failed" in v9.LAST_REASON
+
+
+def test_search_record_is_cleared_each_move(monkeypatch):
+    monkeypatch.setattr(v9, "search_core", FakeCore(0))
+    v9.agent(main_position(live=True), {})
+    assert v9.LAST_SEARCH is not None
+    v9.agent(main_position(), {})
+    assert v9.LAST_SEARCH is None
+
+
+def test_a_new_game_restarts_the_search_clock():
+    v9.agent(main_position(), {})
+    v9._memory["clock"] = 50.0
+    o = main_position()
+    o["current"]["turn"] = 2
+    v9.agent(o, {})
+    assert v9._memory["clock"] < 1.0
+
+
+def test_deck_is_the_ogerpon_kangaskhan_toolbox():
+    ids = [int(x) for x in (ROOT / "agent" / "deck.csv").read_text().split()]
+    assert len(ids) == 60 and ids.count(OGERPON) == 4 and ids.count(KANGASKHAN) == 2
+    assert ids == [int(x) for x in (ROOT / "decks" / "ogerpon_kangaskhan.csv").read_text().split()]

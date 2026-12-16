@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-spec = importlib.util.spec_from_file_location("agent_v1", ROOT / "agent" / "main.py")
+spec = importlib.util.spec_from_file_location("agent_v1", ROOT / "agents" / "v8" / "main.py")
 v1 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v1)
 

@@ -51,7 +51,7 @@ def test_trainer_learns_a_simple_expert_and_the_export_matches_the_shipped_model
     monkeypatch.setattr(tdp, "OUT", tmp_path)
     path = tdp.fit(synthetic(), args(), [1] * 60, "test")
     rep = json.loads((tmp_path / "policy_report.json").read_text())["held_out"]["all"]
-    assert rep["top1"] > 0.9 and rep["v6_n"] == rep["n"]
+    assert rep["top1"] > 0.9 and rep["base_n"] == rep["n"]
     m = pm.PolicyModel.load(path)
     o = tpm.position()
     assert m.ranking(o)[0] == 0  # attach to the Active
@@ -78,7 +78,7 @@ def test_mode_b_reads_search_records_from_replays(tmp_path):
         for ln in lines:
             f.write(json.dumps(ln) + "\n")
     rows = tdp.mode_b_replays([d], 100.0, 2)
-    assert len(rows) == 1 and rows[0]["label"] == 0 and rows[0]["v6"] == 6 and rows[0]["src"] == tdp.SRC_SELFPLAY
+    assert len(rows) == 1 and rows[0]["label"] == 0 and rows[0]["base"] == 6 and rows[0]["src"] == tdp.SRC_SELFPLAY
 
 
 def kaggle_replay(our_deck, other_deck, names=("Them", "Other")):
@@ -95,11 +95,11 @@ def kaggle_replay(our_deck, other_deck, names=("Them", "Other")):
 
 
 def test_mode_a_keeps_only_seats_piloting_our_deck_and_not_our_team(monkeypatch):
-    monkeypatch.setattr(tdp, "v6_choice", lambda obs, deck: 3)
+    monkeypatch.setattr(tdp, "base_choice", lambda obs, deck: 3)
     ours, other = [1] * 50 + [2] * 10, [9] * 60
     rows, info = tdp.kaggle_decisions(kaggle_replay(ours, other), ours, 45, set(), 7)
     assert info["overlaps"] == [60, 0] and len(rows) == 1
-    assert rows[0]["label"] == 0 and rows[0]["v6"] == 3 and rows[0]["ep"] == 7
+    assert rows[0]["label"] == 0 and rows[0]["base"] == 3 and rows[0]["ep"] == 7
     rows, _ = tdp.kaggle_decisions(kaggle_replay(ours, other, names=("Bridgerunners", "x")), ours, 45, {"Bridgerunners"}, 7)
     assert rows == []
     rows, _ = tdp.kaggle_decisions(kaggle_replay(other, ours), ours, 45, set(), 7)
@@ -139,11 +139,23 @@ def test_listwise_gradient_matches_finite_differences():
 
 
 def test_anchors_match_our_line_without_the_whole_list():
-    ours = [6] * 3 + [1] * 2 + [3] * 55  # card 1: evolved 2-prize Pokémon? (stage 0 in TABLE), 6: Stage 1
-    assert tdp.auto_anchors(ours) == []  # card 6 is worth 1 prize, card 1 is a Basic
+    ours = [6] * 3 + [1] * 2 + [3] * 55  # card 1: a 2-prize Basic (stage 0 in TABLE), 6: a 1-prize Stage 1
+    assert tdp.auto_anchors(ours) == [1]  # no evolved 2-prize line: the deck's Basic ex anchor it
     vf.table()[7] = [0, 280, 2, 2, 2, 250, 3, 3, 8, -1, -1, 0, 0, 0, 0, 0, -1]  # a Stage 2 ex
     ours = [7, 7] + ours[2:]
     assert tdp.auto_anchors(ours) == [7]
     variant = [7, 7] + [4] * 58  # same attacker, different everything else
     assert tdp.pilots(variant, ours, [7], 0) and not tdp.pilots([4] * 60, ours, [7], 0)
     assert not tdp.pilots(variant, ours, [7], 45)
+
+
+def test_mode_a_records_are_compact_and_round_trip(tmp_path, monkeypatch):
+    full = synthetic(20)
+    small = [c for c in map(tdp.compact, full) if c is not None]
+    assert small and all("obs" not in c and c["s"].dtype == np.float32 for c in small)
+    a, b = tdp.featurize(full), tdp.featurize(small)
+    assert np.allclose(a[0], b[0]) and np.allclose(a[1], b[1]) and (a[2] == b[2]).all()
+    monkeypatch.setattr(tdp, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(tdp, "ROOT", tmp_path)
+    back = tdp.load([tdp.save(small, "x")])
+    assert len(back) == len(small) and np.allclose(back[0]["o"], small[0]["o"])

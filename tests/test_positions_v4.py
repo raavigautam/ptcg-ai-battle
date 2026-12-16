@@ -36,7 +36,7 @@ def lucario(hp=340):
 
 def test_every_pokemon_in_the_deck_has_a_rules_entry():
     # The Meowth ex lesson (docs/lessons-learned.md): a card the rules don't know can't be played well.
-    ids = [int(x) for x in (Path(__file__).resolve().parents[1] / "agent" / "deck.csv").read_text().split()]
+    ids = [int(x) for x in (Path(__file__).resolve().parents[1] / "agents" / "v8" / "deck.csv").read_text().split()]
     energy = {v1.E_METAL, v1.E_PSYCHIC}
     trainers = v1.ITEMS | {v1.LILLIE, v1.PETREL, v1.BOSS, v1.JUDGE, v1.FULL_METAL_LAB}
     unknown = sorted({c for c in ids if c not in v1.POKEMON and c not in energy and c not in trainers})

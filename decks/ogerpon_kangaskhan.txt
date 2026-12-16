@@ -1,0 +1,32 @@
+# v9 deck (owner 2026-12-16): the Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox, the most
+# common list of the ladder's best archetype (evals/2026-12-16_meta-report.md, meta-756: 3,728 of
+# 6,370 seats, 57.3% match wins over 7 days). Card ids: decks/ogerpon_kangaskhan.csv (from the replays).
+
+# Pokémon (17)
+4 Teal Mask Ogerpon ex
+2 Mega Kangaskhan ex
+2 Latias ex
+2 Lillie's Clefairy ex
+2 Meowth ex
+1 Wellspring Mask Ogerpon ex
+1 Chi-Yu
+1 Munkidori
+1 Fezandipiti ex
+1 Pecharunt
+
+# Trainers (28)
+4 Lillie's Determination
+3 Boss's Orders
+1 Ciphermaniac's Codebreaking
+1 N's Plan
+4 Energy Switch
+4 Ultra Ball
+3 Bug Catching Set
+2 Night Stretcher
+2 Tera Orb
+1 Unfair Stamp
+3 Area Zero Underdepths
+
+# Energy (15)
+11 Basic {G} Energy
+4 Prism Energy

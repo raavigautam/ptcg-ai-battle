@@ -14,9 +14,9 @@ observation without logs, so features can change without collecting again):
           attacker line) and share >= --min-overlap cards with --deck (default 0: no two players
           build the same list, so whole-deck matching finds nobody; owner, 2026-12-16);
           our own team (--exclude-team) is skipped, so we never clone v6-v8 back.
-          Label: the option they chose. v6's choice is recomputed for the report.
+          Label: the option they chose. The generic fallback's choice is recomputed for the report.
   Mode B  --replays DIR... or --selfplay-per-deck N: replays of agent/ (--replays all) whose
-          decision lines carry the search record (`search`: candidates, mean leaf scores, v6's
+          decision lines carry the search record (`search`: candidates, mean leaf scores, the default
           move; tools/run_matches.py logs the agent's LAST_SEARCH). Target: a softmax of the
           candidates' means / --temp, zero on unsearched options. Self-play plays agent/ against
           every tuning deck of decks/pool/ (held-out decks never), piloted by agents/search_pilot,
@@ -32,7 +32,7 @@ Split by episode (Mode A) / match (Mode B), --val-frac held out.
 
 Report (reports/artifacts/policy_report.md and .json, next to policy_weights.npz; private links
 after upload): on held-out decisions, top-1 and top-3 agreement of the policy with the label,
-against v6's top-1 and the engine's first option, overall, per source and per context.
+against the generic fallback's top-1 and the engine's first option, overall, per source and per context.
 Only single picks are learned (policy_features.learnable).
 """
 
@@ -43,6 +43,8 @@ import importlib.util
 import itertools
 import json
 import os
+import pickle
+import random
 import shutil
 import subprocess
 import sys
@@ -84,35 +86,50 @@ def read_deck(path: Path) -> list[int]:
     return ids
 
 
-_v6 = None
+_agent = None
 
 
-def v6_choice(obs: dict, deck: list[int]) -> int | None:
-    """v6's single pick from the observation, with fresh per-game memory (agent/main.py loaded
-    as a module, its deck set to `deck`); None if it fails."""
-    global _v6
+def base_choice(obs: dict, deck: list[int]) -> int | None:
+    """The agent's move without a policy (agent/main.py's generic fallback, the baseline the
+    policy must beat); None if it fails."""
+    global _agent
     try:
-        if _v6 is None:
-            spec = importlib.util.spec_from_file_location("v6_rules", ROOT / "agent" / "main.py")
-            _v6 = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(_v6)
-            _v6.OFF = set(_v6.OFF) | {"policy_model"}
-        _v6._deck_cache = list(deck)
-        mem = {**_v6.PER_GAME, "walls": set(), "round": None}
-        choice, _ = _v6.decide(obs, mem)
+        if _agent is None:
+            spec = importlib.util.spec_from_file_location("v9_agent", ROOT / "agent" / "main.py")
+            _agent = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(_agent)
+        choice = _agent.fallback(obs)
         return int(choice[0]) if choice else None
     except Exception:  # noqa: BLE001 - a baseline that fails is just missing
         return None
 
 
-def record(obs, label, target, v6, src, ep, weight=1.0) -> dict:
+def record(obs, label, target, base, src, ep, weight=1.0) -> dict:
     cur = obs["current"]
-    return {"obs": keep_obs(obs), "label": label, "target": target, "v6": v6, "src": src, "ep": ep, "w": weight,
+    return {"obs": keep_obs(obs), "label": label, "target": target, "base": base, "src": src, "ep": ep, "w": weight,
             "ctx": obs["select"].get("context"), "turn": cur.get("turn")}
+
+
+def compact(r: dict) -> dict | None:
+    """A record with its features in place of the observation (float32), so hundreds of
+    thousands of Mode A decisions fit in memory; None if the features fail."""
+    try:
+        s, opts = pf.features(r["obs"])
+    except Exception:  # noqa: BLE001 - a malformed record is dropped
+        return None
+    out = {k: v for k, v in r.items() if k != "obs"}
+    out["s"], out["o"] = np.asarray(s, dtype=np.float32), np.asarray(opts, dtype=np.float32)
+    return out
 
 
 def save(rows: list[dict], name: str) -> Path:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if rows and "s" in rows[0]:  # compact records (numpy features): pickled, our own data only
+        path = DATA_DIR / f"{name}.pkl.gz"
+        with gzip.open(path, "wb") as f:
+            pickle.dump(rows, f, protocol=pickle.HIGHEST_PROTOCOL)
+        print(f"Saved {len(rows)} decisions to {path.relative_to(ROOT)}", flush=True)
+        return path
     path = DATA_DIR / f"{name}.jsonl.gz"
     with gzip.open(path, "wt") as f:
         for r in rows:
@@ -124,6 +141,10 @@ def save(rows: list[dict], name: str) -> Path:
 def load(paths: list[Path]) -> list[dict]:
     out = []
     for p in paths:
+        if p.name.endswith(".pkl.gz"):
+            with gzip.open(p, "rb") as f:
+                out += pickle.load(f)  # our own training files
+            continue
         with gzip.open(p, "rt") as f:
             out += [json.loads(ln) for ln in f if ln.strip()]
     return out
@@ -138,12 +159,16 @@ def team_names(replay: dict) -> list[str]:
 
 
 def auto_anchors(deck: list[int]) -> list[int]:
-    """Our evolved Pokémon worth 2+ prizes that the deck plays 2+ copies of (the attacker line)."""
+    """Our evolved Pokémon worth 2+ prizes that the deck plays 2+ copies of (the attacker line);
+    a deck of Basic ex (no such line) uses its two 2+-prize Pokémon with most copies, then prizes."""
     tab = pf.vf.table()
     c = collections.Counter(deck)
-    out = [cid for cid, n in c.items() if n >= 2 and (row := tab.get(cid)) and row[pf.vf.K_KIND] == 0
-           and row[pf.vf.K_STAGE] >= 1 and row[pf.vf.K_PRIZES] >= 2]
-    return sorted(out)
+    big = [cid for cid, n in c.items() if n >= 2 and (row := tab.get(cid)) and row[pf.vf.K_KIND] == 0
+           and row[pf.vf.K_PRIZES] >= 2]
+    evolved = [cid for cid in big if tab[cid][pf.vf.K_STAGE] >= 1]
+    if evolved:
+        return sorted(evolved)
+    return sorted(sorted(big, key=lambda cid: (-c[cid], -tab[cid][pf.vf.K_PRIZES], cid))[:2])
 
 
 def pilots(seat_deck: list[int], deck: list[int], anchors: list[int], min_overlap: int) -> bool:
@@ -151,7 +176,7 @@ def pilots(seat_deck: list[int], deck: list[int], anchors: list[int], min_overla
 
 
 def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: set[str], ep: int,
-                     anchors: list[int] = ()) -> tuple[list[dict], dict]:
+                     anchors: list[int] = (), keep_frac: float = 1.0) -> tuple[list[dict], dict]:
     """Decision records of every seat in one Kaggle episode that pilots `deck`."""
     from kaggle_env_match import games_from_env
     from kaggle_episodes import AgentState
@@ -175,6 +200,7 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
     rows = []
     if not seats:
         return rows, info
+    rng = random.Random(ep)  # --keep-frac: the same decisions on every run
     for g, game in enumerate(games_from_env(SimpleNamespace(steps=steps))):
         for ln in game["lines"]:
             if ln.get("event") != "decision" or ln.get("player") not in seats:
@@ -182,9 +208,9 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
             obs, choice = ln.get("obs") or {}, ln.get("choice")
             if not pf.learnable(obs) or not isinstance(choice, list) or len(choice) != 1:
                 continue
-            if not 0 <= choice[0] < len(obs["select"]["option"]):
+            if not 0 <= choice[0] < len(obs["select"]["option"]) or rng.random() >= keep_frac:
                 continue
-            rows.append(record(obs, int(choice[0]), None, v6_choice(obs, deck), SRC_KAGGLE, ep))
+            rows.append(record(obs, int(choice[0]), None, base_choice(obs, deck), SRC_KAGGLE, ep))
     return rows, info
 
 
@@ -194,7 +220,8 @@ def kaggle_task(spec: dict) -> dict:
     try:
         replay = json.loads(zip_member(spec["zip"], spec["file"]))
         rows, info = kaggle_decisions(replay, spec["deck"], spec["min_overlap"], set(spec["exclude"]), spec["ep"],
-                                      spec.get("anchors", []))
+                                      spec.get("anchors", []), spec.get("keep_frac", 1.0))
+        rows = [c for c in map(compact, rows) if c is not None]
         return {"rows": rows, **info, "status": "ok", "s": time.perf_counter() - t0}
     except Exception as e:  # noqa: BLE001 - one bad file is counted, the run goes on
         return {"rows": [], "status": f"error: {type(e).__name__}: {str(e)[:120]}", "overlaps": []}
@@ -215,7 +242,8 @@ def mode_a(args, deck: list[int]) -> list[dict]:
         top = manifest[: max(1, int(len(manifest) * args.top_frac))]
         z = day_zip(ref)
         specs = [{"zip": str(z), "file": f"{r['episode_id']}.json", "ep": int(r["episode_id"]), "deck": deck,
-                  "min_overlap": args.min_overlap, "exclude": exclude, "anchors": anchors} for r in top]
+                  "min_overlap": args.min_overlap, "exclude": exclude, "anchors": anchors,
+                  "keep_frac": args.keep_frac} for r in top]
         t0, seats, anchored, errors = time.time(), 0, 0, collections.Counter()
         with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
             for res in ex.map(kaggle_task, specs, chunksize=4):
@@ -264,7 +292,7 @@ def replay_decisions(path: Path, temp: float, min_worlds: int) -> list[dict]:
         t = softmax_target(s.get("cands") or [], s.get("means") or {}, n, temp)
         if t is None:
             continue
-        rows.append(record(obs, int(np.argmax(t)), t, s.get("v6"), SRC_SELFPLAY, ep))
+        rows.append(record(obs, int(np.argmax(t)), t, s.get("base", s.get("v6")), SRC_SELFPLAY, ep))
     return rows
 
 
@@ -326,26 +354,28 @@ def selfplay(args, deck_path: Path) -> list[Path]:
 
 def featurize(rows: list[dict]):
     """Arrays for training: S (decisions, ns), O (options, no), seg (option -> decision), T (option
-    targets), plus per-decision label, v6, weight, source, context, episode."""
+    targets), plus per-decision label, baseline move, weight, source, context, episode."""
     S, O, seg, T = [], [], [], []
     keep = []
     for r in rows:
-        obs = r["obs"]
-        try:
-            s, opts = pf.features(obs)
-        except Exception:  # noqa: BLE001, S112 - a malformed record is dropped
-            continue
+        if "s" in r:  # compact record (Mode A): features already computed
+            s, opts = r["s"], r["o"]
+        else:
+            try:
+                s, opts = pf.features(r["obs"])
+            except Exception:  # noqa: BLE001, S112 - a malformed record is dropped
+                continue
         n = len(opts)
         t = r["target"] if r.get("target") else [float(i == r["label"]) for i in range(n)]
         if len(t) != n or not 0 <= r["label"] < n:
             continue
         d = len(keep)
         S.append(s)
-        O += opts
+        O.extend(opts)
         seg += [d] * n
         T += t
         keep.append(r)
-    meta = {k: np.array([r.get(k) if r.get(k) is not None else -1 for r in keep]) for k in ("label", "v6", "ctx", "ep")}
+    meta = {k: np.array([r.get(k) if r.get(k) is not None else -1 for r in keep]) for k in ("label", "base", "ctx", "ep")}
     meta["w"] = np.array([float(r.get("w") or 1.0) for r in keep])
     meta["src"] = np.array([r["src"] for r in keep])
     return (np.asarray(S, dtype=np.float32), np.asarray(O, dtype=np.float32), np.asarray(seg, dtype=np.int64),
@@ -476,43 +506,43 @@ def export(net, norms, deck: list[int]) -> dict:
 
 
 def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
-    """Top-1 / top-3 agreement on decisions `decs`, v6's and the first option's top-1, by group."""
+    """Top-1 / top-3 agreement on decisions `decs`, the fallback's and the first option's top-1, by group."""
     groups: dict = collections.defaultdict(lambda: collections.Counter())
     lens = np.bincount(seg, minlength=len(S))
     starts = np.r_[0, np.cumsum(lens)[:-1]]
     for d in decs:
         z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
         rank = list(np.argsort(-z, kind="stable"))
-        lab, v6 = int(meta["label"][d]), int(meta["v6"][d])
+        lab, base = int(meta["label"][d]), int(meta["base"][d])
         for g in ("all", f"src {meta['src'][d]}", f"ctx {meta['ctx'][d]}"):
             c = groups[g]
             c["n"] += 1
             c["top1"] += rank[0] == lab
             c["top3"] += lab in rank[:3]
             c["first"] += lab == 0
-            if v6 >= 0:
-                c["v6_n"] += 1
-                c["v6"] += v6 == lab
-                c["pol_on_v6"] += rank[0] == lab
+            if base >= 0:
+                c["base_n"] += 1
+                c["base"] += base == lab
+                c["pol_on_base"] += rank[0] == lab
     out = {}
     for g, c in groups.items():
         n = c["n"]
         out[g] = {"n": n, "top1": round(c["top1"] / n, 4), "top3": round(c["top3"] / n, 4), "first": round(c["first"] / n, 4),
-                  "v6_n": c["v6_n"], "v6_top1": round(c["v6"] / c["v6_n"], 4) if c["v6_n"] else None,
-                  "policy_top1_where_v6": round(c["pol_on_v6"] / c["v6_n"], 4) if c["v6_n"] else None}
+                  "base_n": c["base_n"], "base_top1": round(c["base"] / c["base_n"], 4) if c["base_n"] else None,
+                  "policy_top1_where_base": round(c["pol_on_base"] / c["base_n"], 4) if c["base_n"] else None}
     return out
 
 
 def report(res: dict, summary: dict) -> str:
     lines = ["# v9 policy training report", "", "```", json.dumps(summary, indent=1), "```", "",
-             ("Held-out decisions. top1/top3: policy agrees with the label; v6_top1: v6's move does (on the decisions "
-              "where v6's move is known), next to the policy's top-1 on the same decisions; first: the engine's first option."),
-             "", "| group | n | policy top-1 | policy top-3 | v6 top-1 (n) | policy top-1 where v6 known | first |",
+             ("Held-out decisions. top1/top3: policy agrees with the label; fallback top-1: the generic fallback's move does (on the decisions "
+              "where it is known), next to the policy's top-1 on the same decisions; first: the engine's first option."),
+             "", "| group | n | policy top-1 | policy top-3 | fallback top-1 (n) | policy top-1 where fallback known | first |",
              "|---|---|---|---|---|---|---|"]
     for g in sorted(res, key=lambda k: (k != "all", not k.startswith("src"), k)):
         r = res[g]
-        lines.append(f"| {g} | {r['n']} | {r['top1']} | {r['top3']} | {r['v6_top1']} ({r['v6_n']}) | "
-                     f"{r['policy_top1_where_v6']} | {r['first']} |")
+        lines.append(f"| {g} | {r['n']} | {r['top1']} | {r['top3']} | {r['base_top1']} ({r['base_n']}) | "
+                     f"{r['policy_top1_where_base']} | {r['first']} |")
     return "\n".join(lines) + "\n"
 
 
@@ -542,8 +572,8 @@ def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
     (OUT / "policy_report.md").write_text(text)
     print(text, flush=True)
     a = res.get("all", {})
-    gate = a.get("v6_top1") is not None and a["policy_top1_where_v6"] > a["v6_top1"]
-    print(f"OFFLINE GATE (policy top-1 > v6 top-1 on held-out decisions): {'PASS' if gate else 'FAIL'}", flush=True)
+    gate = a.get("base_top1") is not None and a["policy_top1_where_base"] > a["base_top1"]
+    print(f"OFFLINE GATE (policy top-1 > generic fallback top-1 on held-out decisions): {'PASS' if gate else 'FAIL'}", flush=True)
     return path
 
 
@@ -556,6 +586,7 @@ def main() -> int:
     ap.add_argument("--top-frac", type=float, default=0.5)
     ap.add_argument("--anchors", default="auto", help="card ids a deck must hold to count as ours (comma list, or auto)")
     ap.add_argument("--min-overlap", type=int, default=0, help="cards in common with --deck, on top of the anchors")
+    ap.add_argument("--keep-frac", type=float, default=1.0, help="Mode A: share of decisions kept (memory)")
     ap.add_argument("--exclude-team", default="Bridgerunners,Gautam Reddy", help="our team names (never cloned)")
     ap.add_argument("--replays", type=Path, nargs="*", default=[], help="Mode B: replay folders with search records")
     ap.add_argument("--selfplay-per-deck", type=int, default=0, help="Mode B: matches per tuning pool deck")

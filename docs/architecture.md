@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (v9: policy training pipeline, search records in replays, packager needs policy weights).
+Last updated: 2026-12-16 (v9: deck switch to the Ogerpon / Kangaskhan toolbox, generic agent, Mode A memory-safe records).
 
 ## 1. Why it's built this way
 
@@ -317,7 +317,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Search pilot (deck-agnostic opponent) | Built (`agents/search_pilot`); with v7's shared generic rollouts (run `20261215-075846_8444104c-ad94-4f`) v2 averages 61.8% on the real decks (old pilot 72.9%, Kaggle 26%), ranking score 0.69: ranking passes, mean doesn't. Next: search multi-card picks, more rollouts on key turns ([record](../evals/2026-12-15_v7-step2.md)) |
 | Seeded engine, paired matches | Done and validated (run `20261215-062553_5f9bc79c-3939-4d`): seeded runs reproduce exactly, searches don't shift the game's randomness; pairing narrows little with different decks (±2.0% vs ±2.1%), expected to pay for same-deck A/Bs. Linux only (not the Intel Mac build) ([record](../evals/2026-12-15_seeded-engine.md)) |
 | SPRT stopping rule | Not built |
-| Policy prior (v9) | Built, not trained: `tools/train_deck_policy.py` (Mode A + Mode B), replays carry search records; first Railway run pending ([record](../evals/2026-12-16_v9-build.md)) |
+| Policy prior (v9) | Deck switched to the Ogerpon / Kangaskhan toolbox (owner, 2026-12-16), Mode A run pending. Built, not trained: `tools/train_deck_policy.py` (Mode A + Mode B), replays carry search records; first Railway run pending ([record](../evals/2026-12-16_v9-build.md)) |
 | Search in the submitted agent (v7) | Step 3 passed (run `20261215-091902_cace6e0e-d3e2-47`): stage 3 at full budget 0 errors, worst game 36 s; small-budget A/B +4.8 vs v6 ([record](../evals/2026-12-15_v7-step3.md)). Step 2 done: v6 as a stateless search policy, shared rollouts ([record](../evals/2026-12-15_v7-step2.md)). Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
 | Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
@@ -331,6 +331,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: v9 deck switch (owner): `agent/` plays the Ogerpon / Kangaskhan toolbox with no card rules
+  (policy + search + `search_core.generic_choice`); v6's rules run only in `agents/v8`, and the v1-v7
+  saved-position tests load it. `scripts/rule_buildup.sh` now defaults to
+  `AGENT=agents/v8` (its v3-v6 switches). `train_deck_policy.py` Mode A keeps float32 features per decision (`.pkl.gz` in
+  `logs/policy_data/`) and takes `--keep-frac`; a run of `agents/v8` still needs the card table copied in.
 
 - 2026-12-16: `tools/meta_report.py` (Railway: Kaggle token, card data): win rate per deck archetype
   (main attacker) over the newest `--days` daily playground datasets, overall and in each day's top

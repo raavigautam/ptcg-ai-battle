@@ -14,7 +14,7 @@ ALL="${SET:-kanga_pivot kanga_promote retreat_ko lock fez_ko keep judge gross_pr
 RULES="${RULES:-$ALL}"
 N="${N:-2000}"
 OPP="${OPP:-agents/v2}"
-AGENT="${AGENT:-agent}"
+AGENT="${AGENT:-agents/v8}"  # v9: agent/ has no rule switches (docs/strategy/v9.md)
 play() { python tools/run_matches.py "$AGENT" "$OPP" -n "$N" --workers 0 --replays none; }
 
 all_off=$(echo $ALL | tr ' ' ,)
