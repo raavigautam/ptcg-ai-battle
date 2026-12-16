@@ -344,6 +344,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   the card table copied in (`cp agent/card_table.json agents/v8/`), or it silently plays v7's heuristic.
   Cost: Mode A ~20 GB download and ~1-2 minutes of parsing per day on 8 CPUs; Mode B at scale 0.3
   roughly 20-25 s per game, so 21 decks × 20 matches (~1,000 games) ≈ 45 minutes on 8 CPUs per round.
+  Self-play runs several decks side by side (each `run_matches` call gets min(matches, CPUs)
+  workers), after the first smoke run kept 6 of 8 CPUs idle with 2 matches per deck.
 
 - 2026-12-15: v8 step 3: `agent/value_weights.npz` (base+g1+g4) is committed, so every run of
   `agent/` must build `agent/card_table.json` first (`python tools/build_card_table.py && ...`),

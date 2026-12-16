@@ -259,12 +259,18 @@ def mode_b_replays(dirs: list[Path], temp: float, min_worlds: int) -> list[dict]
 
 
 def selfplay(args, deck_path: Path) -> list[Path]:
-    """agent/ vs every tuning deck in decks/pool/ (search pilot), --replays all; new replay folders."""
+    """agent/ vs every tuning deck in decks/pool/ (search pilot), --replays all; new replay folders.
+    Decks run side by side so every CPU is busy: each run_matches call gets min(matches, CPUs)
+    workers, and CPUs // that many decks play at once."""
     import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    from run_matches import available_cpus
     pool = json.loads((ROOT / "decks/pool/pool.json").read_text())
     tmp = Path(tempfile.mkdtemp(prefix="v9_pool_"))
     env = {**os.environ, "SEARCH_BUDGET_SCALE": str(args.scale)}
     before = set((ROOT / "replays").glob("*")) if (ROOT / "replays").exists() else set()
+    folders = []
     for d in pool["decks"]:
         if d.get("held_out"):
             continue
@@ -274,10 +280,22 @@ def selfplay(args, deck_path: Path) -> list[Path]:
         shutil.copy(ROOT / "agent/search_core.py", folder / "search_core.py")
         shutil.copy(ROOT / "decks/pool" / d["file"], folder / "deck.csv")
         shutil.copy(deck_path, folder / "opp_deck.csv")
-        print(f"== SELFPLAY agent vs {folder.name} ({args.selfplay_per_deck} matches)", flush=True)
-        subprocess.run([sys.executable, str(ROOT / "tools/run_matches.py"), "agent", str(folder), "-n",
-                        str(args.selfplay_per_deck), "--workers", str(args.workers), "--replays", "all"],
-                       cwd=ROOT, env=env, check=False)
+        folders.append(folder)
+    cpus = args.workers or available_cpus()
+    per = max(1, min(args.selfplay_per_deck, cpus))
+    parallel = max(1, cpus // per)
+    print(f"== SELFPLAY {len(folders)} decks x {args.selfplay_per_deck} matches, {parallel} decks at a time, "
+          f"{per} workers each", flush=True)
+
+    def one(folder: Path) -> None:
+        r = subprocess.run([sys.executable, str(ROOT / "tools/run_matches.py"), "agent", str(folder), "-n",
+                            str(args.selfplay_per_deck), "--workers", str(per), "--replays", "all"],
+                           cwd=ROOT, env=env, check=False, capture_output=True, text=True)
+        summary = [ln for ln in (r.stdout + r.stderr).splitlines() if "%]" not in ln][-4:]
+        print(f"== SELFPLAY agent vs {folder.name} (exit {r.returncode})\n" + "\n".join(summary), flush=True)
+
+    with ThreadPoolExecutor(parallel) as ex:
+        list(ex.map(one, folders))
     shutil.rmtree(tmp, ignore_errors=True)
     return sorted(set((ROOT / "replays").glob("*")) - before)
 
