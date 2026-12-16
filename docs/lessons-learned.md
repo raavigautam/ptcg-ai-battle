@@ -11,6 +11,14 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-16 · A model that plays like a top player one decision at a time still lost 2–6.** sub-v9's policy
+  matches top players' main-step moves 49% on unseen games and 49% on its own training games (no gain from
+  more of the same data), with no big "they attack, we'd end the turn" gap; yet on the ladder it threw turns
+  away (Boss's Orders then no attack, retreats into unpowered Pokémon) and the search changed 46% of its
+  main-step picks. Local smoke tests (vs `first` and v8, a third of the search budget) never showed it. Now:
+  judge a new deck or policy against real opponents' games before submitting, and measure whole turns, not
+  only single decisions. ([analysis](../evals/error_analysis/2026-12-16_sub-v9-leaderboard.md))
+
 - **2026-12-16 · "Throws away Pokémon ex" was the wrong measure; top players do it too.** I tagged the
   generic fallback's discards as a loss cause: 2.1 Pokémon ex discarded per loss against 0.95 per win.
   Losses are longer and discard more (6.4 cards against 3.9), and on held-out Kaggle decisions Pokémon
@@ -318,6 +326,12 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-16 · `GROUPS` is a bash builtin.** `scripts/deck_value_retrain.sh` read
+  `GROUPS=${GROUPS:-g1,g4}`; bash's own `GROUPS` array (the user's group ids) was already set, so the
+  trainer got `--groups 0` and the run stopped after a 12-minute extraction. Now: script variables get
+  specific names (`FEATURE_GROUPS`), and a run can reuse an earlier run's data (`FROM_RUN`). Other names
+  bash sets: `HOSTNAME`, `RANDOM`, `SECONDS`, `PPID`, `UID`.
 
 - **2026-12-16 · Two agents in one process shared helper modules by name.** `run_matches.py` loads
   both agents into one Python process; the second agent's `import policy_features` (or `search_core`)

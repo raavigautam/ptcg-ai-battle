@@ -70,11 +70,12 @@ def turn_owner(cur: dict) -> int:
     return first if (cur.get("turn") or 0) % 2 == 1 else 1 - first
 
 
-def samples_from_game(lines: list[dict], winner) -> list[tuple]:
+def samples_from_game(lines: list[dict], winner, anchors=()) -> list[tuple]:
     """(features, label, h7, player, turn, board) for the first owner decision of each turn;
     board is the zlib-compressed JSON of value_features.compact(obs, player), plus both 60-card
     decks from the replay's start line as "decks": [the player's, the opponent's] (the trainer
-    clusters real decks into g4's archetypes; features never read them)."""
+    clusters real decks into g4's archetypes; features never read them). With anchors, only the
+    seats whose deck holds every anchor card id (a deck-specific model: our deck's states only)."""
     if winner not in (0, 1):
         return []
     out, seen = [], set()
@@ -88,6 +89,8 @@ def samples_from_game(lines: list[dict], winner) -> list[tuple]:
         if t < 1 or (t, p) in seen or p != turn_owner(cur) or cur.get("yourIndex") != p:
             continue
         if not cur.get("players"):
+            continue
+        if anchors and not (decks and len(decks) == 2 and set(anchors) <= set(decks[p])):
             continue
         seen.add((t, p))
         b = vf.compact(obs, p)
@@ -218,7 +221,7 @@ def task(spec: dict) -> dict:
             from kaggle_episodes import AgentState
             steps = [[AgentState(a) for a in s] for s in replay.get("steps") or []]
             for g, game in enumerate(games_from_env(SimpleNamespace(steps=steps))):
-                got = samples_from_game(game["lines"], game["winner"])
+                got = samples_from_game(game["lines"], game["winner"], spec.get("anchors", ()))
                 info["games"] += bool(got)
                 rows += [(*r, spec["ep"], g) for r in got]
         else:
@@ -228,7 +231,7 @@ def task(spec: dict) -> dict:
             winner, a_seat = res.get("winner"), res.get("a_seat")
             info["a_lost"] = winner in (0, 1) and a_seat in (0, 1) and winner != a_seat
             info["decided"] = winner in (0, 1)
-            got = samples_from_game(lines, winner)
+            got = samples_from_game(lines, winner, spec.get("anchors", ()))
             info["games"] = int(bool(got))
             rows = [(*r, spec["ep"], spec["game"]) for r in got]
     except Exception as e:  # noqa: BLE001 - one bad file is counted, the run goes on
@@ -333,6 +336,9 @@ def main() -> int:
     ap.add_argument("--name", default="v8_train")
     ap.add_argument("--whole-day", action="store_true",
                     help="one Kaggle request per day: download each daily dataset whole, read replays from it")
+    ap.add_argument("--anchors", default="",
+                    help="comma-separated card ids: keep only seats whose deck holds all of them "
+                         "(e.g. 96,756 for a model of our deck's positions)")
     ap.add_argument("--kaggle-breaker", type=int, default=25,
                     help="stop Kaggle downloads after this many fail in a row (throttling)")
     args = ap.parse_args()
@@ -344,6 +350,9 @@ def main() -> int:
     print("Listing tasks", flush=True)
     specs = (kaggle_tasks(args.days, args.episodes, args.top_frac) if args.episodes else [])
     specs += bucket_tasks(args.bucket_games, args.seed) if args.bucket_games else []
+    anchors = tuple(int(a) for a in args.anchors.split(",") if a.strip())
+    for s in specs:
+        s["anchors"] = anchors
     random.Random(args.seed).shuffle(specs)  # mix sources so a time stop keeps both
     folders = sorted({s["folder"] for s in specs if s["folder"]})
     print(f"{len(specs)} tasks ({sum(s['src'] == SRC_KAGGLE for s in specs)} Kaggle episodes, "
