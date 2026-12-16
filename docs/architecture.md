@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (v9.1: deck-specific value model, packed from a frozen folder; leaf check).
+Last updated: 2026-12-16 (sub-v9.1 and sub-v9.2 submitted from frozen folders; leaf check).
 
 ## 1. Why it's built this way
 
@@ -322,7 +322,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Policy prior (v9) | Mode A retrained with multi-card picks (run `20261216-075911_7b7fa5a5-8547-4e`, ~2 h 20 min: data 9 minutes, 57 epochs of ~2.4 min, early stop): `agent/policy_weights.npz` committed; smoke 78–22 vs `first`, 66–34 vs v8 (policy alone 63–37, 47–53). Built: `tools/train_deck_policy.py` (Mode A + Mode B), replays carry search records; Mode B not yet run ([record](../evals/2026-12-16_v9-build.md)) |
 | Search in the submitted agent (v7) | Step 3 passed (run `20261215-091902_cace6e0e-d3e2-47`): stage 3 at full budget 0 errors, worst game 36 s; small-budget A/B +4.8 vs v6 ([record](../evals/2026-12-15_v7-step3.md)). Step 2 done: v6 as a stateless search policy, shared rollouts ([record](../evals/2026-12-15_v7-step2.md)). Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent) and sub-v8 (ref 59939638, v8 learned value) and sub-v9 (ref 59971994, v9 policy prior, Ogerpon / Kangaskhan deck) and sub-v9.1 (ref 59979005, deck-specific value model, packed from `agents/v9_1`), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent) and sub-v8 (ref 59939638, v8 learned value) and sub-v9 (ref 59971994, v9 policy prior, Ogerpon / Kangaskhan deck) and sub-v9.1 (ref 59979005, deck-specific value model, packed from `agents/v9_1`) and sub-v9.2 (ref 59979772, v9.1 without search, `agents/v9_2`), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -333,6 +333,10 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: sub-v9.2 (v9.1 without search, `4c5d054`, `SRC=agents/v9_2`) submitted from Railway (run
+  `20261216-192253_c9fdbc69-f0c3-49`), ref 59979772, gated by stage 3 (20 matches vs `first`, 10 vs `random`;
+  no leaf check: nothing to score without search). Without search a stage 3 match takes about a second.
 
 - 2026-12-16: sub-v9.1 (v9 + deck-specific value model, `be48da1`, packed with `SRC=agents/v9_1`) submitted
   from Railway (run `20261216-184248_5d5ced83-701c-49`), ref 59979005, gated by stage 3 and `tools/leaf_check.py`
