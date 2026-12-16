@@ -6,7 +6,8 @@ decks, so compare our model with the real thing, turn by turn.
 Part A, top players: Kaggle's newest daily dataset(s), the top `--top-frac` of episodes, seats
 that pilot our deck (holding every `--anchors` card), only episodes in the policy trainer's
 held-out split (`--val-frac`, the same hash as tools/train_deck_policy.py), so the model never
-saw them. At each of their decisions: the model's pick vs theirs, by decision context, and at
+saw them; `--split train` uses the episodes it trained on instead (does it even fit those?
+The trainer kept half their decisions, `--keep-frac 0.5`). At each of their decisions: the model's pick vs theirs, by decision context, and at
 the main step by action type (attack, retreat, end turn, supporter, ...): a confusion table
 "they did X, we would do Y", split by whether they won the game, plus worked examples.
 
@@ -97,7 +98,10 @@ def top_decisions(args, deck: list[int]) -> list[dict]:
         manifest = sorted(csv_file(ref, "manifest.csv"), key=lambda r: float(r.get("avg_score") or 0), reverse=True)
         top = manifest[: max(1, int(len(manifest) * args.top_frac))]
         eps = np.array([int(r["episode_id"]) for r in top])
-        held = eps[val_mask(eps, args.val_frac)]
+        vm = val_mask(eps, args.val_frac)
+        held = eps if args.split == "all" else eps[vm] if args.split == "val" else eps[~vm]
+        if args.max_episodes:
+            held = held[: args.max_episodes]
         z = day_zip(ref)
         specs = [{"zip": str(z), "file": f"{e}.json", "ep": int(e), "deck": deck, "anchors": anchors} for e in held]
         with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
@@ -107,7 +111,7 @@ def top_decisions(args, deck: list[int]) -> list[dict]:
                         errors[r["error"].split(":")[0]] += 1
                     else:
                         rows.append(r)
-        print(f"  {day['daily_dataset_slug']}: {len(top)} top episodes, {len(held)} held out, "
+        print(f"  {day['daily_dataset_slug']}: {len(top)} top episodes, {len(held)} in split {args.split}, "
               f"{len(rows)} decisions so far, errors {dict(errors)}", flush=True)
     return rows
 
@@ -195,6 +199,9 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=1, help="newest N daily datasets (0: skip part A)")
     ap.add_argument("--top-frac", type=float, default=0.5)
     ap.add_argument("--val-frac", type=float, default=0.15, help="the trainer's held-out share")
+    ap.add_argument("--split", choices=["val", "train", "all"], default="val",
+                    help="val: episodes the trainer held out; train: episodes it trained on")
+    ap.add_argument("--max-episodes", type=int, default=0, help="per day, 0 = all")
     ap.add_argument("--anchors", default="96,756")
     ap.add_argument("--ours", nargs="*", default=[], help="our replay folders (part B)")
     ap.add_argument("--examples", type=int, default=4)
@@ -208,12 +215,12 @@ def main() -> int:
     report = [f"# Model vs top players ({args.agent})", ""]
     if args.days:
         rows = top_decisions(args, deck)
-        report += compare(rows, ns, "Top players with our deck (held-out episodes)", args.examples) + [""]
+        report += compare(rows, ns, f"Top players with our deck (split: {args.split})", args.examples) + [""]
     if args.ours:
         rows = our_decisions(args.ours)
         report += compare(rows, ns, "Our games (differences = search overrides or fallback)", args.examples)
     OUT.mkdir(parents=True, exist_ok=True)
-    path = OUT / "compare_top_players.md"
+    path = OUT / f"compare_top_players_{args.split}.md"
     path.write_text("\n".join(report) + "\n")
     print("\n".join(report))
     print(f"\nwrote {path}")
