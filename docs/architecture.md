@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (deck-specific value model retrain script; v10 on hold; sub-v9).
+Last updated: 2026-12-16 (v9.1: deck-specific value model, packed from a frozen folder; leaf check).
 
 ## 1. Why it's built this way
 
@@ -333,6 +333,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: `scripts/build_submission.sh` takes `SRC=agents/<folder>` to pack a frozen folder instead of
+  `agent/` (v9.1 ships from `agents/v9_1` while v10's work sits in `agent/`); the card table built into
+  `agent/` is copied in. `tools/leaf_check.py logs/kenv.jsonl` is sub-v8's Kaggle-env leaf check as a
+  tool (exit 1 on 0 model leaves or any leaf error), run after stage 3 with `SEARCH_SMOKE_LOG=logs/kenv.jsonl`.
 
 - 2026-12-16: `scripts/deck_value_retrain.sh` (Railway: Kaggle token, bucket keys, card data) retrains the
   search's leaf value model on our deck's positions only: `extract_value_features.py --anchors 96,756` keeps
