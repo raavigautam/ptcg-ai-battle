@@ -200,7 +200,9 @@ agent's logs under `logs/kaggle_episodes/<sub>/`, writes `episodes.jsonl` (oppon
 result, our final status, game score, opponent deck), and rebuilds every game into
 `replays/<stamp>_kaggle-ladder-<sub>/`, so the viewer link and `analyze_losses.py` work on
 real leaderboard games against real opponents' decks. All of it lands in the bucket with
-the run and stays there for later analysis.
+the run and stays there for later analysis. `python tools/ladder_health.py logs/kaggle_episodes/<sub>`
+(same run) lists each episode's final statuses, Kaggle error fields, our time left per game, odd
+results (0-0, games with no decisions) and any problem lines in our agent's logs.
 
 ### 6.6 Strategy review (Gemini)
 
@@ -320,7 +322,7 @@ Spec: test the agent against the decks it will meet on the leaderboard, not only
 | Policy prior (v9) | Mode A retrained with multi-card picks (run `20261216-075911_7b7fa5a5-8547-4e`, ~2 h 20 min: data 9 minutes, 57 epochs of ~2.4 min, early stop): `agent/policy_weights.npz` committed; smoke 78–22 vs `first`, 66–34 vs v8 (policy alone 63–37, 47–53). Built: `tools/train_deck_policy.py` (Mode A + Mode B), replays carry search records; Mode B not yet run ([record](../evals/2026-12-16_v9-build.md)) |
 | Search in the submitted agent (v7) | Step 3 passed (run `20261215-091902_cace6e0e-d3e2-47`): stage 3 at full budget 0 errors, worst game 36 s; small-budget A/B +4.8 vs v6 ([record](../evals/2026-12-15_v7-step3.md)). Step 2 done: v6 as a stateless search policy, shared rollouts ([record](../evals/2026-12-15_v7-step2.md)). Step 0 passed in Kaggle's env (run `20261215-054502_8f5542bc-9570-42`): 0 errors, ~2 ms per branch; the agent's `libcg.so` is a separate copy from the env's ([record](../evals/2026-12-15_v7-smoke.md)) |
 | Kaggle env check (stage 3) on Railway | Image has `kaggle-environments` 1.33.3 and `rsync`; see §5 |
-| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
+| Submitting from the cloud | Done from Railway: sub-v1 (ref 59849224) and sub-v2 (ref 59860137) and sub-v3 (ref 59878555) and sub-v4 (ref 59885345) and sub-v5 (ref 59888393) and sub-v6 (ref 59901904) and sub-v7 (ref 59926371, v7 search agent) and sub-v8 (ref 59939638, v8 learned value), each gated by stage 3 `--fail-on-error` in the same `RUN_CMD`. Tags can't be pushed from the cloud session |
 | Which branch Railway follows long-term | Runs build a given commit (`redeploy` + `commitSha`), from any branch; use `main` for anything that informs a submission |
 | Region | Service runs in `ams`, bucket in `sjc`. Fine for now; co-locate if uploads get slow |
 
@@ -369,6 +371,16 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   roughly 20-25 s per game, so 21 decks × 20 matches (~1,000 games) ≈ 45 minutes on 8 CPUs per round.
   Self-play runs several decks side by side (each `run_matches` call gets min(matches, CPUs)
   workers), after the first smoke run kept 6 of 8 CPUs idle with 2 matches per deck.
+
+- 2026-12-16: `tools/ladder_health.py` checks a submission's leaderboard episodes for errors we might
+  miss (statuses, Kaggle error fields, time left, odd results, agent log lines), §6.5.
+
+- 2026-12-15: sub-v8 (v8: learned value model at v7's search leaves, `main` `e3782f4`, PR #23)
+  submitted from Railway with the stage 3 gate in the same `RUN_CMD` (run
+  `20261215-232345_c89ae009-e67e-42`), ref 59939638, on the owner's call without the ship gate. The
+  submit command now also checks the model scored leaves inside Kaggle's environment (search log
+  `SEARCH_SMOKE_LOG=logs/kenv.jsonl`, exit 1 on 0 leaves or any leaf error), since a missing numpy
+  or card table would silently fall back to v7's heuristic.
 
 - 2026-12-15: v8 step 3: `agent/value_weights.npz` (base+g1+g4) is committed, so every run of
   `agent/` must build `agent/card_table.json` first (`python tools/build_card_table.py && ...`),
