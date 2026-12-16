@@ -1,9 +1,8 @@
 """v10 (docs/strategy/v10.md): spare-copy option features and a learned pick count."""
 
-import numpy as np
 import pytest
 
-pytest.importorskip("numpy")
+np = pytest.importorskip("numpy")  # CI installs only ruff and pytest
 import test_policy_model as tpm
 import test_positions_v9 as t9
 from test_policy_model import pf, pm, vf
