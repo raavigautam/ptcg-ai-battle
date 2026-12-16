@@ -206,6 +206,13 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-16 · Nobody near the top plays our deck, and daily datasets shrank.** v9's Mode A
+  (clone top players piloting our deck) found 0 of 3,666 top-half seats within 30 cards of our
+  Metagross list; the most any deck shared was 29. The two daily datasets were 0.7 GB each, not the
+  ~20 GB the v8 probe saw, so a day now downloads in ~20 s. Now: count a data source for the exact
+  slice a plan needs before building on it; for our deck, learning comes from our own search
+  (Mode B). ([record](../evals/2026-12-16_v9-build.md))
+
 - **2026-12-15 · Kaggle rate-limits per-file dataset downloads: ~850 in ~28 minutes, then 429.**
   In run `20261215-163122_1152d3c2-5ff6-49` the success rate fell from ~99% to ~36% after ~28
   minutes. 36% was exactly the bucket's share of the shuffled tasks, which pointed at Kaggle before
