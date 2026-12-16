@@ -11,6 +11,22 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-16 · "Throws away Pokémon ex" was the wrong measure; top players do it too.** I tagged the
+  generic fallback's discards as a loss cause: 2.1 Pokémon ex discarded per loss against 0.95 per win.
+  Losses are longer and discard more (6.4 cards against 3.9), and on held-out Kaggle decisions Pokémon
+  ex were 44% of top players' discards, 53% of the cloned policy's and only 26% of the fallback's.
+  Learning the picks still won 14 points, through which cards go, not how many. Now: a per-game count
+  is normalised (per discard, per turn) and checked against strong players' decisions before it is
+  called a mistake. ([record](../evals/2026-12-16_v9-build.md))
+
+- **2026-12-16 · More search overrides in losses did not mean the search lost the games.** In v9's
+  losses to `first` the search overrode the learned policy on 46% of its picks (30% in wins), and one
+  game showed it retreating a powered attacker twice, so I called the search the leak and wrote it up.
+  The test said otherwise: the policy alone went 49–51 against `first`, the policy with search 66–34.
+  Losing positions draw more overrides. Now: a pattern counted in losses is a lead; switch the part off
+  and measure before calling it the cause (the 2026-12-14 lesson, again).
+  ([record](../evals/2026-12-16_v9-build.md))
+
 - **2026-12-15 · A mirror A/B can't judge a change meant for other decks.** The v8 ship gate
   (2,000 paired v8-vs-v7 matches, ~4 hours) tested a value model trained on 11 deck types only in
   our own mirror, where it rarely meets the positions it knows best. The owner stopped it at 100
@@ -206,6 +222,13 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-16 · Nobody near the top plays our deck, and daily datasets shrank.** v9's Mode A
+  (clone top players piloting our deck) found 0 of 3,666 top-half seats within 30 cards of our
+  Metagross list; the most any deck shared was 29. The two daily datasets were 0.7 GB each, not the
+  ~20 GB the v8 probe saw, so a day now downloads in ~20 s. Now: count a data source for the exact
+  slice a plan needs before building on it; for our deck, learning comes from our own search
+  (Mode B). ([record](../evals/2026-12-16_v9-build.md))
+
 - **2026-12-15 · Kaggle rate-limits per-file dataset downloads: ~850 in ~28 minutes, then 429.**
   In run `20261215-163122_1152d3c2-5ff6-49` the success rate fell from ~99% to ~36% after ~28
   minutes. 36% was exactly the bucket's share of the shuffled tasks, which pointed at Kaggle before
@@ -295,6 +318,13 @@ Don't paste licensed card data here.
   for evals; the Docker check stays as a final gate.
 
 ## Infrastructure
+
+- **2026-12-16 · Two agents in one process shared helper modules by name.** `run_matches.py` loads
+  both agents into one Python process; the second agent's `import policy_features` (or `search_core`)
+  got the first agent's module from `sys.modules`. It hadn't mattered (v8 and v9 ship identical
+  helpers), but v10 vs v9 would have played v9 with v10's features, and its weights would have failed
+  to load, so v9 would have played the generic fallback without an error. Found while freezing v9.
+  Now: the loader gives each agent its own copies (`tests/test_run_matches_loader.py`).
 
 - **2026-12-15 · One timed-out file failed a 5,000-file fetch.** `fetch_runs.py get` stopped on
   the bucket's first HTTP 408, so the search diagnostics never ran. Now: each file is retried

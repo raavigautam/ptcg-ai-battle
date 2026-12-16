@@ -19,6 +19,17 @@ if [[ -f agent/value_weights.npz ]]; then
   [[ -s agent/card_table.json ]] || { echo "agent/card_table.json missing: the value model can't run"; exit 1; }
 fi
 
+# v9 (docs/strategy/v9.md): the policy prior must ship. ALLOW_NO_POLICY=1 builds without it, for
+# runs of the code before a policy is trained (the agent then plays as v8); never for a submission.
+if [[ ! -f agent/policy_weights.npz && "${ALLOW_NO_POLICY:-}" != "1" ]]; then
+  echo "agent/policy_weights.npz missing: train it (tools/train_deck_policy.py) or set ALLOW_NO_POLICY=1 for a test build"
+  exit 1
+fi
+if [[ -f agent/policy_weights.npz ]]; then
+  python tools/build_card_table.py
+  [[ -s agent/card_table.json ]] || { echo "agent/card_table.json missing: the policy can't run"; exit 1; }
+fi
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 

@@ -93,6 +93,12 @@ class Agent:
         reason = self.module.get("LAST_REASON", "") if self.module else self.spec
         return choice, reason
 
+    def search_info(self) -> dict | None:
+        """v9: the agent's record of the search it ran for its last move (LAST_SEARCH:
+        candidates, mean leaf scores, v6's move), kept in the replay as Mode B's teacher."""
+        info = self.module.get("LAST_SEARCH") if self.module else None
+        return info if isinstance(info, dict) else None
+
 
 def load_like_kaggle(path: str) -> dict:
     """Load main.py the way kaggle_environments/agent.py does, so its quirks show up here.
@@ -103,11 +109,20 @@ def load_like_kaggle(path: str) -> dict:
     """
     code = compile(Path(path).read_text(), path, "exec")
     env: dict = {}
-    sys.path.append(str(Path(path).parent))
+    folder = Path(path).parent
+    # Each agent gets its own copy of its helper modules (policy_features, search_core...): Kaggle
+    # runs each agent alone, but here two agents share one process and sys.modules would hand the
+    # second agent the first one's modules of the same name (v10 vs v9 differ in policy_features).
+    own = {p.stem for p in folder.glob("*.py")} - {"main"}
+    saved = {m: sys.modules.pop(m) for m in list(sys.modules) if m in own}
+    sys.path.insert(0, str(folder))
     try:
         exec(code, env)  # noqa: S102 - same loading as Kaggle, own agent files only
     finally:
-        sys.path.pop()
+        sys.path.remove(str(folder))
+        for m in own:
+            sys.modules.pop(m, None)
+        sys.modules.update(saved)
     callables = [v for v in env.values() if callable(v)]
     if not callables:
         raise RuntimeError(f"{path} defines no callable")
@@ -151,8 +166,10 @@ def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
             stats["max_time"][p] = max(stats["max_time"][p], dt_)
             if reason.startswith("fallback"):
                 stats["fallbacks"][p] += 1
+            searched = agents[p].search_info()
             log({"event": "decision", "player": p, "turn": obs["current"]["turn"],
-                 "choice": choice, "reason": reason, "ms": round(dt_ * 1000, 2), "obs": obs_view(obs)})
+                 "choice": choice, "reason": reason, "ms": round(dt_ * 1000, 2), "obs": obs_view(obs),
+                 **({"search": searched} if searched else {})})
             try:
                 obs = game.battle_select(choice)
             except Exception:  # noqa: BLE001 - any agent failure loses the match
