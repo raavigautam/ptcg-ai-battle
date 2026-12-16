@@ -332,6 +332,13 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-16: `tools/meta_report.py` (Railway: Kaggle token, card data): win rate per deck archetype
+  (main attacker) over the newest `--days` daily playground datasets, overall and in each day's top
+  half, with each archetype's most common list (`DECK` lines) and top teams; report in
+  `reports/artifacts/meta_report.*` (private links; holds card names, never committed as is).
+  `train_deck_policy.py` Mode A now matches decks on anchor cards (`--anchors`, default our evolved
+  2+-prize attacker line), not on the whole list (owner: "the complete deck will never match").
+
 - 2026-12-16: v9 steps 1–3 ([strategy](strategy/v9.md), [record](../evals/2026-12-16_v9-build.md)):
   `tools/run_matches.py` adds the agent's `LAST_SEARCH` (candidates, mean leaf scores, v6's move) to
   each searched decision line as `search`. New `tools/train_deck_policy.py` (Railway: Kaggle token
