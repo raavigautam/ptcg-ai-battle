@@ -200,7 +200,9 @@ agent's logs under `logs/kaggle_episodes/<sub>/`, writes `episodes.jsonl` (oppon
 result, our final status, game score, opponent deck), and rebuilds every game into
 `replays/<stamp>_kaggle-ladder-<sub>/`, so the viewer link and `analyze_losses.py` work on
 real leaderboard games against real opponents' decks. All of it lands in the bucket with
-the run and stays there for later analysis.
+the run and stays there for later analysis. `python tools/ladder_health.py logs/kaggle_episodes/<sub>`
+(same run) lists each episode's final statuses, Kaggle error fields, our time left per game, odd
+results (0-0, games with no decisions) and any problem lines in our agent's logs.
 
 ### 6.6 Strategy review (Gemini)
 
@@ -330,6 +332,9 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: `tools/ladder_health.py` checks a submission's leaderboard episodes for errors we might
+  miss (statuses, Kaggle error fields, time left, odd results, agent log lines), §6.5.
 
 - 2026-12-15: sub-v8 (v8: learned value model at v7's search leaves, `main` `e3782f4`, PR #23)
   submitted from Railway with the stage 3 gate in the same `RUN_CMD` (run
