@@ -159,3 +159,37 @@ def test_mode_a_records_are_compact_and_round_trip(tmp_path, monkeypatch):
     monkeypatch.setattr(tdp, "ROOT", tmp_path)
     back = tdp.load([tdp.save(small, "x")])
     assert len(back) == len(small) and np.allclose(back[0]["o"], small[0]["o"])
+
+
+def test_mode_a_learns_multi_card_picks_as_a_spread_target(monkeypatch):
+    monkeypatch.setattr(tdp, "base_picks", lambda obs: [0, 1])
+    ours, other = [1] * 50 + [2] * 10, [9] * 60
+    rep = kaggle_replay(ours, other)
+    o = rep["steps"][1][0]["observation"]
+    o["select"].update(maxCount=3, minCount=0, context=5)
+    rep["steps"][2][0]["action"] = [4, 1]
+    rows, _ = tdp.kaggle_decisions(rep, ours, 45, set(), 7)
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["picks"] == [1, 4] and r["base_picks"] == [0, 1] and r["base"] is None
+    assert r["target"][1] == r["target"][4] == 0.5 and sum(r["target"]) == 1.0
+    rep["steps"][2][0]["action"] = [1, 1]  # duplicates: not a valid answer, dropped
+    assert tdp.kaggle_decisions(rep, ours, 45, set(), 7)[0] == []
+
+
+def test_multi_card_picks_are_scored_as_sets():
+    o = tpm.position()
+    o["select"].update(maxCount=3, minCount=0, context=5)
+    rows = [tdp.compact({**tdp.record(o, 1, [0.0, 0.5, 0.0, 0.5, 0, 0, 0, 0], None, tdp.SRC_KAGGLE, 1),
+                         "picks": [1, 3], "base_picks": [0, 1]})]
+    S, O, seg, _T, meta = tdp.featurize(rows)
+
+    class Model:
+        def logits(self, s, opts):
+            return -np.arange(len(opts), dtype=float) + np.array([0, 5, 0, 5, 0, 0, 0, 0])
+
+    res = tdp.evaluate(Model(), S, O, seg, meta, [0])
+    m = res["multi all"]
+    assert m["n"] == 1 and m["set_true_k"] == 1.0 and m["set_play"] == 1.0 and m["base_set"] == 0.0
+    assert "all" not in res  # single-pick metrics skip multi-card picks
+    assert "Multi-card picks" in tdp.report(res, {})

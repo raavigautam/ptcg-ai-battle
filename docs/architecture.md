@@ -332,6 +332,10 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-16: `train_deck_policy.py` Mode A also learns multi-card picks (discards, bench, search
+  targets) and reports them apart as exact sets, with a second offline gate; a multi-card record keeps
+  `picks` and the fallback's `base_picks`. Run cost unchanged apart from epochs (~2 min each).
+
 - 2026-12-16: v9 deck switch (owner): `agent/` plays the Ogerpon / Kangaskhan toolbox with no card rules
   (policy + search + `search_core.generic_choice`); v6's rules run only in `agents/v8`, and the v1-v7
   saved-position tests load it. `scripts/rule_buildup.sh` now defaults to

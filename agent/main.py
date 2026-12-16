@@ -56,7 +56,8 @@ GO_FIRST = True
 
 _deck_cache = None
 
-# Parts switched off, for A/B tests only (policy_model, policy_rollout, search, round_reset).
+# Parts switched off, for A/B tests only (policy_model, policy_multi, policy_rollout, search,
+# round_reset).
 # Kaggle never sets it, so a submission always runs everything.
 OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
 
@@ -131,10 +132,12 @@ def policy():
 
 
 def policy_rank(obs: dict) -> list[int] | None:
-    """The policy's option order at a single pick, most likely first; None without a policy
-    or if it fails."""
+    """The policy's option order at a single or multi-card pick (multi unless
+    AGENT_OFF=policy_multi), most likely first; None without a policy or if it fails."""
     model = policy()
-    if model is None or not policy_features.learnable(obs):
+    if model is None:
+        return None
+    if not (policy_features.learnable(obs) or ("policy_multi" not in OFF and policy_features.multi_pick(obs))):
         return None
     try:
         order = model.ranking(obs)
@@ -156,21 +159,30 @@ def fallback(obs: dict) -> list[int]:
     return search_core.generic_choice(obs)
 
 
-def choose(obs: dict) -> tuple[list[int], str]:
-    """The default move (before any search): the policy's top option at a single pick, else
-    the generic fallback. Returns (choice, reason)."""
-    new_game(obs)
+def policy_choice(obs: dict) -> tuple[list[int], str]:
+    """The policy's move: its top option at a single pick; at a multi-card pick its top k
+    options, k = how many the generic fallback would take (all it may for bench and search
+    picks, as few as it may for discards and costs). Else the generic fallback."""
     ranked = policy_rank(obs)
     if ranked:
-        return [ranked[0]], "policy"
+        if policy_features.learnable(obs):
+            return [ranked[0]], "policy"
+        k = len(fallback(obs))
+        if k:
+            return ranked[:k], "policy multi"
     return fallback(obs), "generic"
 
 
+def choose(obs: dict) -> tuple[list[int], str]:
+    """The default move (before any search). Returns (choice, reason)."""
+    new_game(obs)
+    return policy_choice(obs)
+
+
 def ours_policy(obs: dict) -> list[int]:
-    """Our side inside search rollouts: the policy's top option at single picks (unless
-    AGENT_OFF=policy_rollout), the generic fallback elsewhere."""
-    ranked = None if "policy_rollout" in OFF else policy_rank(obs)
-    return [ranked[0]] if ranked else fallback(obs)
+    """Our side inside search rollouts: the policy's move (unless AGENT_OFF=policy_rollout),
+    else the generic fallback."""
+    return fallback(obs) if "policy_rollout" in OFF else policy_choice(obs)[0]
 
 
 def new_game(obs: dict) -> None:

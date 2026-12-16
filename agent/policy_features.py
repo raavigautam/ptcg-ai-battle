@@ -232,3 +232,17 @@ def learnable(obs: dict) -> bool:
     cur = obs.get("current")
     return bool(sel and cur and cur.get("players") and sel.get("maxCount") == 1 and (sel.get("minCount") or 0) <= 1
                 and len(sel.get("option") or []) >= 2)
+
+
+def multi_pick(obs: dict) -> bool:
+    """A multi-card pick the policy ranks (maxCount 2+ among 2+ options, in play: discards,
+    bench and search targets); the agent takes the policy's top k, k from the fallback's count."""
+    sel = obs.get("select")
+    cur = obs.get("current")
+    return bool(sel and cur and cur.get("players") and (sel.get("maxCount") or 0) >= 2
+                and len(sel.get("option") or []) >= 2)
+
+
+def covered(obs: dict) -> bool:
+    """Any decision the policy ranks: a single pick or a multi-card pick."""
+    return learnable(obs) or multi_pick(obs)

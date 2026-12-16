@@ -113,11 +113,33 @@ def test_without_a_policy_the_generic_fallback_plays(monkeypatch):
     assert v9.agent(main_position(), {}) == generic
 
 
-def test_multi_card_picks_use_the_fallback(monkeypatch):
+def test_multi_card_picks_take_the_policy_top_k_with_the_fallback_count(monkeypatch):
     with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
     o = main_position()
-    o["select"].update(maxCount=2, context=5)  # a bench pick: take all allowed
-    assert v9.agent(o, {}) == real_core.generic_choice(o) == [0, 1]
+    o["select"].update(maxCount=2, context=5)  # a bench pick: the fallback takes all allowed (2)
+    assert real_core.generic_choice(o) == [0, 1]
+    assert v9.agent(o, {}) == [2, 0] and v9.LAST_REASON == "policy multi"
+    o["select"].update(minCount=1, maxCount=3, context=8)  # a discard: the fallback takes as few as allowed (1)
+    assert v9.agent(o, {}) == [2]
+    o["select"].update(minCount=0)  # nothing has to go: nothing goes, as the fallback plays it
+    assert v9.agent(o, {}) == real_core.generic_choice(o) == []
+
+
+def test_multi_card_picks_use_the_fallback_when_switched_off(monkeypatch):
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    monkeypatch.setattr(v9, "OFF", {"policy_multi"})
+    o = main_position()
+    o["select"].update(maxCount=2, context=5)
+    assert v9.agent(o, {}) == [0, 1] and v9.LAST_REASON == "generic"
+    single = main_position()
+    assert v9.agent(single, {}) == [2]  # single picks keep the policy
+
+
+def test_search_rollouts_play_the_policy_at_multi_card_picks(monkeypatch):
+    with_policy(monkeypatch, FakePolicy(order=[2, 0, 1, 3]))
+    o = main_position()
+    o["select"].update(maxCount=2, context=5)
+    assert v9.ours_policy(o) == [2, 0]
 
 
 def test_goes_first():

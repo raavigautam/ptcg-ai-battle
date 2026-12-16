@@ -33,7 +33,11 @@ Split by episode (Mode A) / match (Mode B), --val-frac held out.
 Report (reports/artifacts/policy_report.md and .json, next to policy_weights.npz; private links
 after upload): on held-out decisions, top-1 and top-3 agreement of the policy with the label,
 against the generic fallback's top-1 and the engine's first option, overall, per source and per context.
-Only single picks are learned (policy_features.learnable).
+Single picks (policy_features.learnable) and, in Mode A, multi-card picks
+(policy_features.multi_pick: discards, bench and search targets) are learned; a multi-card
+pick's target spreads evenly over the options the player picked. Multi-card picks are scored
+apart: does the policy's top k (k from the generic fallback's count, as the agent plays) equal
+the player's set, against the fallback's own set.
 """
 
 import argparse
@@ -92,14 +96,19 @@ _agent = None
 def base_choice(obs: dict, deck: list[int]) -> int | None:
     """The agent's move without a policy (agent/main.py's generic fallback, the baseline the
     policy must beat); None if it fails."""
+    picks = base_picks(obs)
+    return int(picks[0]) if picks else None
+
+
+def base_picks(obs: dict) -> list[int] | None:
+    """The generic fallback's whole answer (all its options, for multi-card picks); None if it fails."""
     global _agent
     try:
         if _agent is None:
             spec = importlib.util.spec_from_file_location("v9_agent", ROOT / "agent" / "main.py")
             _agent = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(_agent)
-        choice = _agent.fallback(obs)
-        return int(choice[0]) if choice else None
+        return [int(i) for i in _agent.fallback(obs)]
     except Exception:  # noqa: BLE001 - a baseline that fails is just missing
         return None
 
@@ -108,6 +117,15 @@ def record(obs, label, target, base, src, ep, weight=1.0) -> dict:
     cur = obs["current"]
     return {"obs": keep_obs(obs), "label": label, "target": target, "base": base, "src": src, "ep": ep, "w": weight,
             "ctx": obs["select"].get("context"), "turn": cur.get("turn")}
+
+
+def multi_record(obs, picks: list[int], src, ep) -> dict:
+    """A multi-card pick: target spread evenly over the picked options; `base` stays -1 (the
+    single-pick metrics skip it), the fallback's set is kept as `base_picks`."""
+    n = len(obs["select"]["option"])
+    r = record(obs, picks[0], [1.0 / len(picks) if i in picks else 0.0 for i in range(n)], None, src, ep)
+    r["picks"], r["base_picks"] = sorted(picks), sorted(base_picks(obs) or [])
+    return r
 
 
 def compact(r: dict) -> dict | None:
@@ -206,11 +224,15 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
             if ln.get("event") != "decision" or ln.get("player") not in seats:
                 continue
             obs, choice = ln.get("obs") or {}, ln.get("choice")
-            if not pf.learnable(obs) or not isinstance(choice, list) or len(choice) != 1:
+            if not isinstance(choice, list) or not choice or rng.random() >= keep_frac:
                 continue
-            if not 0 <= choice[0] < len(obs["select"]["option"]) or rng.random() >= keep_frac:
+            n = len((obs.get("select") or {}).get("option") or [])
+            if not all(isinstance(i, int) and 0 <= i < n for i in choice) or len(set(choice)) != len(choice):
                 continue
-            rows.append(record(obs, int(choice[0]), None, base_choice(obs, deck), SRC_KAGGLE, ep))
+            if pf.learnable(obs) and len(choice) == 1:
+                rows.append(record(obs, int(choice[0]), None, base_choice(obs, deck), SRC_KAGGLE, ep))
+            elif pf.multi_pick(obs):
+                rows.append(multi_record(obs, [int(i) for i in choice], SRC_KAGGLE, ep))
     return rows, info
 
 
@@ -378,6 +400,8 @@ def featurize(rows: list[dict]):
     meta = {k: np.array([r.get(k) if r.get(k) is not None else -1 for r in keep]) for k in ("label", "base", "ctx", "ep")}
     meta["w"] = np.array([float(r.get("w") or 1.0) for r in keep])
     meta["src"] = np.array([r["src"] for r in keep])
+    meta["picks"] = [r.get("picks") for r in keep]
+    meta["base_picks"] = [r.get("base_picks") for r in keep]
     return (np.asarray(S, dtype=np.float32), np.asarray(O, dtype=np.float32), np.asarray(seg, dtype=np.int64),
             np.asarray(T, dtype=np.float32), meta)
 
@@ -513,6 +537,18 @@ def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
     for d in decs:
         z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
         rank = list(np.argsort(-z, kind="stable"))
+        picks = meta["picks"][d] if "picks" in meta else None
+        if picks:  # multi-card pick: exact set agreement
+            bp = meta["base_picks"][d] or []
+            for g in ("multi all", f"multi ctx {meta['ctx'][d]}"):
+                c = groups[g]
+                c["n"] += 1
+                c["set_true_k"] += sorted(rank[:len(picks)]) == picks
+                c["set_play"] += bool(bp) and sorted(rank[:len(bp)]) == picks
+                c["base_set"] += bp == picks
+                c["k_same"] += len(bp) == len(picks)
+                c["hit"] += len(set(rank[:len(picks)]) & set(picks)) / len(picks)
+            continue
         lab, base = int(meta["label"][d]), int(meta["base"][d])
         for g in ("all", f"src {meta['src'][d]}", f"ctx {meta['ctx'][d]}"):
             c = groups[g]
@@ -527,6 +563,9 @@ def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
     out = {}
     for g, c in groups.items():
         n = c["n"]
+        if g.startswith("multi"):
+            out[g] = {"n": n, **{k: round(c[k] / n, 4) for k in ("set_true_k", "set_play", "base_set", "k_same", "hit")}}
+            continue
         out[g] = {"n": n, "top1": round(c["top1"] / n, 4), "top3": round(c["top3"] / n, 4), "first": round(c["first"] / n, 4),
                   "base_n": c["base_n"], "base_top1": round(c["base"] / c["base_n"], 4) if c["base_n"] else None,
                   "policy_top1_where_base": round(c["pol_on_base"] / c["base_n"], 4) if c["base_n"] else None}
@@ -539,10 +578,21 @@ def report(res: dict, summary: dict) -> str:
               "where it is known), next to the policy's top-1 on the same decisions; first: the engine's first option."),
              "", "| group | n | policy top-1 | policy top-3 | fallback top-1 (n) | policy top-1 where fallback known | first |",
              "|---|---|---|---|---|---|---|"]
-    for g in sorted(res, key=lambda k: (k != "all", not k.startswith("src"), k)):
+    singles = [g for g in res if not g.startswith("multi")]
+    multis = [g for g in res if g.startswith("multi")]
+    for g in sorted(singles, key=lambda k: (k != "all", not k.startswith("src"), k)):
         r = res[g]
         lines.append(f"| {g} | {r['n']} | {r['top1']} | {r['top3']} | {r['base_top1']} ({r['base_n']}) | "
                      f"{r['policy_top1_where_base']} | {r['first']} |")
+    if multis:
+        lines += ["", ("Multi-card picks (discards, bench, search targets), exact set agreement with the player. "
+                       "policy (true k): the policy's top k with the player's k; policy as played: top k with the "
+                       "fallback's k; fallback: the generic fallback's set; same k: the fallback's count matches; "
+                       "hit: share of the player's cards in the policy's top k (true k)."),
+                  "", "| group | n | policy (true k) | policy as played | fallback | same k | hit |", "|---|---|---|---|---|---|---|"]
+        for g in sorted(multis, key=lambda k: (k != "multi all", k)):
+            r = res[g]
+            lines.append(f"| {g} | {r['n']} | {r['set_true_k']} | {r['set_play']} | {r['base_set']} | {r['k_same']} | {r['hit']} |")
     return "\n".join(lines) + "\n"
 
 
@@ -574,6 +624,11 @@ def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
     a = res.get("all", {})
     gate = a.get("base_top1") is not None and a["policy_top1_where_base"] > a["base_top1"]
     print(f"OFFLINE GATE (policy top-1 > generic fallback top-1 on held-out decisions): {'PASS' if gate else 'FAIL'}", flush=True)
+    m = res.get("multi all")
+    if m:
+        ok = m["set_play"] > m["base_set"]
+        print(f"OFFLINE GATE multi (policy as played > fallback, exact sets, n={m['n']}): {'PASS' if ok else 'FAIL'} "
+              f"({m['set_play']} vs {m['base_set']})", flush=True)
     return path
 
 
