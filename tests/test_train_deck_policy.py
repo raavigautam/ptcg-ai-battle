@@ -136,3 +136,14 @@ def test_listwise_gradient_matches_finite_differences():
         down = tdp.loss_and_probs(net, X, local, T, w, 2)[2]
         net.W[layer][i, j] += eps
         assert abs((up - down) / (2 * eps) - gW[layer][i, j]) < 1e-5
+
+
+def test_anchors_match_our_line_without_the_whole_list():
+    ours = [6] * 3 + [1] * 2 + [3] * 55  # card 1: evolved 2-prize Pokémon? (stage 0 in TABLE), 6: Stage 1
+    assert tdp.auto_anchors(ours) == []  # card 6 is worth 1 prize, card 1 is a Basic
+    vf.table()[7] = [0, 280, 2, 2, 2, 250, 3, 3, 8, -1, -1, 0, 0, 0, 0, 0, -1]  # a Stage 2 ex
+    ours = [7, 7] + ours[2:]
+    assert tdp.auto_anchors(ours) == [7]
+    variant = [7, 7] + [4] * 58  # same attacker, different everything else
+    assert tdp.pilots(variant, ours, [7], 0) and not tdp.pilots([4] * 60, ours, [7], 0)
+    assert not tdp.pilots(variant, ours, [7], 45)

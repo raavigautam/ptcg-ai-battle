@@ -9,7 +9,10 @@ Data (each step writes logs/policy_data/<name>.jsonl.gz: one decision per line, 
 observation without logs, so features can change without collecting again):
   Mode A  --kaggle-days D: the newest D daily playground episode datasets (one zip per day, as
           extract_value_features.py --whole-day), top --top-frac of each day by avg_score.
-          A player whose 60 cards share >= --min-overlap with --deck is "piloting our deck";
+          A player is "piloting our deck" when their 60 cards hold every --anchors card (default:
+          our evolved Pokémon worth 2+ prizes with 2+ copies, from the card table: the deck's main
+          attacker line) and share >= --min-overlap cards with --deck (default 0: no two players
+          build the same list, so whole-deck matching finds nobody; owner, 2026-12-16);
           our own team (--exclude-team) is skipped, so we never clone v6-v8 back.
           Label: the option they chose. v6's choice is recomputed for the report.
   Mode B  --replays DIR... or --selfplay-per-deck N: replays of agent/ (--replays all) whose
@@ -134,11 +137,25 @@ def team_names(replay: dict) -> list[str]:
     return [str(n) for n in names]
 
 
-def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: set[str], ep: int) -> tuple[list[dict], dict]:
+def auto_anchors(deck: list[int]) -> list[int]:
+    """Our evolved Pokémon worth 2+ prizes that the deck plays 2+ copies of (the attacker line)."""
+    tab = pf.vf.table()
+    c = collections.Counter(deck)
+    out = [cid for cid, n in c.items() if n >= 2 and (row := tab.get(cid)) and row[pf.vf.K_KIND] == 0
+           and row[pf.vf.K_STAGE] >= 1 and row[pf.vf.K_PRIZES] >= 2]
+    return sorted(out)
+
+
+def pilots(seat_deck: list[int], deck: list[int], anchors: list[int], min_overlap: int) -> bool:
+    return all(a in seat_deck for a in anchors) and overlap(seat_deck, deck) >= min_overlap
+
+
+def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: set[str], ep: int,
+                     anchors: list[int] = ()) -> tuple[list[dict], dict]:
     """Decision records of every seat in one Kaggle episode that pilots `deck`."""
     from kaggle_env_match import games_from_env
     from kaggle_episodes import AgentState
-    info = {"seats": 0, "overlaps": []}
+    info = {"seats": 0, "overlaps": [], "anchor_seats": 0}
     if any(s != "DONE" for s in replay.get("statuses") or []):
         info["skip"] = "not_done"
         return [], info
@@ -151,7 +168,8 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
     for j in range(2):
         ov = overlap(decks[j], deck)
         info["overlaps"].append(ov)
-        if ov >= min_overlap and (j >= len(names) or names[j] not in exclude):
+        info["anchor_seats"] += bool(anchors) and all(a in decks[j] for a in anchors)
+        if pilots(decks[j], deck, list(anchors), min_overlap) and (j >= len(names) or names[j] not in exclude):
             seats.append(j)
     info["seats"] = len(seats)
     rows = []
@@ -175,7 +193,8 @@ def kaggle_task(spec: dict) -> dict:
     t0 = time.perf_counter()
     try:
         replay = json.loads(zip_member(spec["zip"], spec["file"]))
-        rows, info = kaggle_decisions(replay, spec["deck"], spec["min_overlap"], set(spec["exclude"]), spec["ep"])
+        rows, info = kaggle_decisions(replay, spec["deck"], spec["min_overlap"], set(spec["exclude"]), spec["ep"],
+                                      spec.get("anchors", []))
         return {"rows": rows, **info, "status": "ok", "s": time.perf_counter() - t0}
     except Exception as e:  # noqa: BLE001 - one bad file is counted, the run goes on
         return {"rows": [], "status": f"error: {type(e).__name__}: {str(e)[:120]}", "overlaps": []}
@@ -186,6 +205,8 @@ def mode_a(args, deck: list[int]) -> list[dict]:
     index = sorted(csv_file(INDEX, "manifest.csv"), key=lambda r: r["date"], reverse=True)
     index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")][: args.kaggle_days]
     exclude = [t.strip() for t in args.exclude_team.split(",") if t.strip()]
+    anchors = ([int(x) for x in args.anchors.split(",") if x.strip()] if args.anchors != "auto" else auto_anchors(deck))
+    print(f"Mode A: seats whose deck holds all of {anchors} and shares >= {args.min_overlap} cards with ours", flush=True)
     rows: list[dict] = []
     hist: collections.Counter = collections.Counter()
     for day in index:
@@ -194,17 +215,18 @@ def mode_a(args, deck: list[int]) -> list[dict]:
         top = manifest[: max(1, int(len(manifest) * args.top_frac))]
         z = day_zip(ref)
         specs = [{"zip": str(z), "file": f"{r['episode_id']}.json", "ep": int(r["episode_id"]), "deck": deck,
-                  "min_overlap": args.min_overlap, "exclude": exclude} for r in top]
-        t0, seats, errors = time.time(), 0, collections.Counter()
+                  "min_overlap": args.min_overlap, "exclude": exclude, "anchors": anchors} for r in top]
+        t0, seats, anchored, errors = time.time(), 0, 0, collections.Counter()
         with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
             for res in ex.map(kaggle_task, specs, chunksize=4):
                 rows += res["rows"]
                 seats += res.get("seats", 0)
+                anchored += res.get("anchor_seats", 0)
                 for ov in res.get("overlaps", []):
                     hist[min(60, ov // 5 * 5)] += 1
                 if res["status"] != "ok":
                     errors[res["status"][:60]] += 1
-        print(f"  {day['date']}: {len(top)} episodes, {seats} seats piloting our deck, {len(rows)} decisions so far, "
+        print(f"  {day['date']}: {len(top)} episodes, {anchored} seats hold the anchors, {seats} kept (not our team), {len(rows)} decisions so far, "
               f"{time.time() - t0:.0f} s; errors {dict(errors) or 0}", flush=True)
         shutil.rmtree(z.parent, ignore_errors=True)
     print("  deck overlap with --deck over all seats (cards in common, by 5s): "
@@ -532,7 +554,8 @@ def main() -> int:
     ap.add_argument("--data", type=Path, nargs="*", default=[], help="decision files from earlier runs")
     ap.add_argument("--kaggle-days", type=int, default=0, help="Mode A: newest daily datasets to read")
     ap.add_argument("--top-frac", type=float, default=0.5)
-    ap.add_argument("--min-overlap", type=int, default=45, help="cards in common with --deck to count as our deck")
+    ap.add_argument("--anchors", default="auto", help="card ids a deck must hold to count as ours (comma list, or auto)")
+    ap.add_argument("--min-overlap", type=int, default=0, help="cards in common with --deck, on top of the anchors")
     ap.add_argument("--exclude-team", default="Bridgerunners,Gautam Reddy", help="our team names (never cloned)")
     ap.add_argument("--replays", type=Path, nargs="*", default=[], help="Mode B: replay folders with search records")
     ap.add_argument("--selfplay-per-deck", type=int, default=0, help="Mode B: matches per tuning pool deck")
