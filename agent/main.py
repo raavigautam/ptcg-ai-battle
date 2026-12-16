@@ -1,7 +1,10 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v7 step 3: v6's rules + 2-ply search.
+"""PTCG agent entry point (Kaggle `cabt` environment). v9: v6's rules + 2-ply search + policy prior.
 
 v6's rules choose every move; at high-leverage single picks, a search through the engine's
 forward model (search_core.py, docs/strategy/v7.md "Step 3 design") may replace it.
+v9 (docs/strategy/v9.md): a learned policy prior (policy_model.py, policy_weights.npz) picks the
+search's candidates and plays our single picks inside its rollouts; without the weights (or with
+AGENT_OFF=policy_model) the agent is v8.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each match (best of 3; the module lasts all three games): `obs["select"]` is
@@ -74,11 +77,19 @@ try:  # v7 search core, next to this file (agent/search_core.py); absent in old 
     import search_core
 except ImportError:
     search_core = None
+try:  # v9 policy prior (numpy), next to this file; absent in old copies and on CI without numpy
+    import policy_features
+    import policy_model
+except ImportError:
+    policy_features = policy_model = None
 
 KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 
 # Why the last move was chosen. The local match runner writes it into replays.
 LAST_REASON = ""
+# v9: the search run for the last move (candidates, mean leaf scores, v6's move), or None.
+# tools/run_matches.py keeps it in the replay as the teacher for tools/train_deck_policy.py.
+LAST_SEARCH = None
 
 # Answer to "go first?". v2 goes first: v2 going first beat v2 going second 57.2% ± 3.1%
 # over 1000 matches (run 20261214-054307_744ca2d0-2c73-4c).
@@ -1241,8 +1252,16 @@ def decide(obs: dict, memory: dict) -> tuple[list[int], str]:
 
 
 def rules_policy(memory: dict):
-    """These rules as a search policy (observation dict -> choice) that owns `memory`."""
-    return lambda obs: decide(obs, memory)[0]
+    """These rules as a search policy (observation dict -> choice) that owns `memory`.
+    v9: with a policy prior (and not AGENT_OFF=policy_rollout), the policy's top option plays
+    our single picks; v6 plays the rest (multi-card picks, setup) and keeps its memory current."""
+    if policy() is None or "policy_rollout" in OFF:
+        return lambda obs: decide(obs, memory)[0]
+
+    def play(obs):
+        ranked = policy_rank(obs)
+        return [ranked[0]] if ranked else decide(obs, memory)[0]
+    return play
 
 
 def note_hit(board: Board) -> None:
@@ -1327,14 +1346,37 @@ def searchable(obs: dict) -> bool:
             and sel["minCount"] <= 1 and len(sel["option"]) >= 2)
 
 
+def policy():
+    """v9's policy prior, or None (no weights or card table, or AGENT_OFF=policy_model)."""
+    if policy_model is None or "policy_model" in OFF:
+        return None
+    return policy_model.get()
+
+
+def policy_rank(obs: dict) -> list[int] | None:
+    """The policy's option order at a single pick, most likely first; None without a policy
+    or if it fails."""
+    model = policy()
+    if model is None or not policy_features.learnable(obs):
+        return None
+    try:
+        order = model.ranking(obs)
+    except Exception:  # noqa: BLE001 - a policy failure falls back to v6
+        return None
+    return order if sorted(order) == list(range(len(obs["select"]["option"]))) else None
+
+
 def search_candidates(obs: dict, first: int, memory: dict) -> list[int]:
-    """v6's move, then v6's next best (main phase, by its own scores) or the other options in
-    order; at most SEARCH_K."""
+    """v6's move, then the policy's ranking (v9) or v6's next best (main phase, by its own
+    scores) or the other options in order; at most SEARCH_K."""
     global _memory
     sel = obs["select"]
     n = len(sel["option"])
     order = list(range(n))
-    if sel.get("context") == X_MAIN:
+    ranked = policy_rank(obs)
+    if ranked is not None:
+        order = ranked
+    elif sel.get("context") == X_MAIN:
         saved, _memory = _memory, memory
         try:
             board = Board(obs)
@@ -1379,6 +1421,10 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
     idx, info = search_core.search(
         obs, deck, cands, choice[0], lambda: rules_policy(memory_copy(after)), budget,
         lambda: search_core.opponent_deck(seen, deck, prior, rng))
+    global LAST_SEARCH
+    if info.get("means"):
+        LAST_SEARCH = {"cands": list(cands), "means": info["means"], "v6": choice[0], "chosen": idx,
+                       "worlds": info.get("worlds", 0), "policy": policy() is not None}
     search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"],
                                     "resets": _MATCH["resets"], "walls": len(_memory.get("walls") or ())},
                             "turn": cur.get("turn"), "round": cur.get("round"),
@@ -1391,8 +1437,22 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str, befor
     return [idx], f"search: option {idx} over v6's {choice[0]} ({reason})"
 
 
+def policy_play(obs: dict, choice: list[int], reason: str, before: dict) -> tuple[list[int], str]:
+    """Test-only (POLICY_PLAY=1, never set on Kaggle): the policy's top option replaces v6's move
+    at every single pick, for the A/B that decides whether the policy can play alone."""
+    ranked = policy_rank(obs) if POLICY_PLAY else None
+    if not ranked or ranked[0] == choice[0]:
+        return choice, reason
+    adopt(obs, ranked[0], before)
+    return [ranked[0]], f"policy: option {ranked[0]} over v6's {choice[0]} ({reason})"
+
+
+POLICY_PLAY = os.environ.get("POLICY_PLAY") == "1"
+
+
 def agent(obs: dict, configuration=None) -> list[int]:
-    global LAST_REASON
+    global LAST_REASON, LAST_SEARCH
+    LAST_SEARCH = None
     if obs.get("select") is None:
         _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1, resets=0)
         _memory.update(PER_GAME, walls=set(), round=None)
@@ -1404,6 +1464,11 @@ def agent(obs: dict, configuration=None) -> list[int]:
     try:
         before = memory_copy()
         choice, reason = choose(obs)
+        if POLICY_PLAY and is_valid(choice, select):
+            try:
+                choice, reason = policy_play(obs, choice, reason, before)
+            except Exception:  # noqa: BLE001 - test-only switch: v6's move on failure
+                reason = f"{reason} (policy failed)"
         if before.get("clock", 0.0) > 0 and _memory.get("clock") == 0.0:
             _MATCH["resets"] += 1  # round_reset started a new game (it zeroes the clock)
         if is_valid(choice, select):

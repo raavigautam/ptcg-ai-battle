@@ -1,0 +1,573 @@
+"""v9: train the deck-specific policy prior P(a | s) for a deck (docs/strategy/v9.md).
+
+One re-runnable command per deck, on Railway (Kaggle token, card data):
+
+  python tools/build_card_table.py && \\
+  python tools/train_deck_policy.py --deck agent/deck.csv --kaggle-days 3 --selfplay-per-deck 20 --rounds 2
+
+Data (each step writes logs/policy_data/<name>.jsonl.gz: one decision per line, the
+observation without logs, so features can change without collecting again):
+  Mode A  --kaggle-days D: the newest D daily playground episode datasets (one zip per day, as
+          extract_value_features.py --whole-day), top --top-frac of each day by avg_score.
+          A player whose 60 cards share >= --min-overlap with --deck is "piloting our deck";
+          our own team (--exclude-team) is skipped, so we never clone v6-v8 back.
+          Label: the option they chose. v6's choice is recomputed for the report.
+  Mode B  --replays DIR... or --selfplay-per-deck N: replays of agent/ (--replays all) whose
+          decision lines carry the search record (`search`: candidates, mean leaf scores, v6's
+          move; tools/run_matches.py logs the agent's LAST_SEARCH). Target: a softmax of the
+          candidates' means / --temp, zero on unsearched options. Self-play plays agent/ against
+          every tuning deck of decks/pool/ (held-out decks never), piloted by agents/search_pilot,
+          at SEARCH_BUDGET_SCALE (--scale).
+  --data FILE...: reuse decisions saved by an earlier run (fetch_runs.py get <run> logs).
+  --rounds R (Mode B, expert iteration): after each training round the new weights are
+          installed as agent/policy_weights.npz (in this container only) and the next self-play
+          batch searches with them; every round retrains on all data so far.
+
+Training: the listwise MLP of agent/policy_model.py (state rows first in W0), softmax over each
+decision's options, cross-entropy against the target, Adam, early stop on the held-out loss.
+Split by episode (Mode A) / match (Mode B), --val-frac held out.
+
+Report (reports/artifacts/policy_report.md and .json, next to policy_weights.npz; private links
+after upload): on held-out decisions, top-1 and top-3 agreement of the policy with the label,
+against v6's top-1 and the engine's first option, overall, per source and per context.
+Only single picks are learned (policy_features.learnable).
+"""
+
+import argparse
+import collections
+import gzip
+import importlib.util
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zlib
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "agent"))
+
+import numpy as np
+import policy_features as pf
+import policy_model
+
+DATA_DIR = ROOT / "logs" / "policy_data"
+OUT = ROOT / "reports" / "artifacts"
+SRC_KAGGLE, SRC_SELFPLAY = "kaggle", "selfplay"
+
+
+# ---------- shared ----------
+
+def overlap(a: list[int], b: list[int]) -> int:
+    ca, cb = collections.Counter(a), collections.Counter(b)
+    return sum(min(n, cb[c]) for c, n in ca.items())
+
+
+def keep_obs(obs: dict) -> dict:
+    """What a decision record keeps: the board and the selection, not logs or the search blob."""
+    return {"select": obs["select"], "current": obs["current"]}
+
+
+def read_deck(path: Path) -> list[int]:
+    ids = [int(x) for x in path.read_text().split() if x.strip()]
+    if len(ids) != 60:
+        raise SystemExit(f"{path} has {len(ids)} cards, expected 60")
+    return ids
+
+
+_v6 = None
+
+
+def v6_choice(obs: dict, deck: list[int]) -> int | None:
+    """v6's single pick from the observation, with fresh per-game memory (agent/main.py loaded
+    as a module, its deck set to `deck`); None if it fails."""
+    global _v6
+    try:
+        if _v6 is None:
+            spec = importlib.util.spec_from_file_location("v6_rules", ROOT / "agent" / "main.py")
+            _v6 = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(_v6)
+            _v6.OFF = set(_v6.OFF) | {"policy_model"}
+        _v6._deck_cache = list(deck)
+        mem = {**_v6.PER_GAME, "walls": set(), "round": None}
+        choice, _ = _v6.decide(obs, mem)
+        return int(choice[0]) if choice else None
+    except Exception:  # noqa: BLE001 - a baseline that fails is just missing
+        return None
+
+
+def record(obs, label, target, v6, src, ep, weight=1.0) -> dict:
+    cur = obs["current"]
+    return {"obs": keep_obs(obs), "label": label, "target": target, "v6": v6, "src": src, "ep": ep, "w": weight,
+            "ctx": obs["select"].get("context"), "turn": cur.get("turn")}
+
+
+def save(rows: list[dict], name: str) -> Path:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    path = DATA_DIR / f"{name}.jsonl.gz"
+    with gzip.open(path, "wt") as f:
+        for r in rows:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    print(f"Saved {len(rows)} decisions to {path.relative_to(ROOT)}", flush=True)
+    return path
+
+
+def load(paths: list[Path]) -> list[dict]:
+    out = []
+    for p in paths:
+        with gzip.open(p, "rt") as f:
+            out += [json.loads(ln) for ln in f if ln.strip()]
+    return out
+
+
+# ---------- Mode A: Kaggle replays of our deck ----------
+
+def team_names(replay: dict) -> list[str]:
+    info = replay.get("info") or {}
+    names = info.get("TeamNames") or [(a or {}).get("Name", "") for a in info.get("Agents") or []]
+    return [str(n) for n in names]
+
+
+def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: set[str], ep: int) -> tuple[list[dict], dict]:
+    """Decision records of every seat in one Kaggle episode that pilots `deck`."""
+    from kaggle_env_match import games_from_env
+    from kaggle_episodes import AgentState
+    info = {"seats": 0, "overlaps": []}
+    if any(s != "DONE" for s in replay.get("statuses") or []):
+        info["skip"] = "not_done"
+        return [], info
+    steps = [[AgentState(a) for a in s] for s in replay.get("steps") or []]
+    if len(steps) < 2:
+        return [], info
+    decks = [list(steps[1][j].action or []) for j in range(2)]
+    names = team_names(replay)
+    seats = []
+    for j in range(2):
+        ov = overlap(decks[j], deck)
+        info["overlaps"].append(ov)
+        if ov >= min_overlap and (j >= len(names) or names[j] not in exclude):
+            seats.append(j)
+    info["seats"] = len(seats)
+    rows = []
+    if not seats:
+        return rows, info
+    for g, game in enumerate(games_from_env(SimpleNamespace(steps=steps))):
+        for ln in game["lines"]:
+            if ln.get("event") != "decision" or ln.get("player") not in seats:
+                continue
+            obs, choice = ln.get("obs") or {}, ln.get("choice")
+            if not pf.learnable(obs) or not isinstance(choice, list) or len(choice) != 1:
+                continue
+            if not 0 <= choice[0] < len(obs["select"]["option"]):
+                continue
+            rows.append(record(obs, int(choice[0]), None, v6_choice(obs, deck), SRC_KAGGLE, ep))
+    return rows, info
+
+
+def kaggle_task(spec: dict) -> dict:
+    from extract_value_features import zip_member
+    t0 = time.perf_counter()
+    try:
+        replay = json.loads(zip_member(spec["zip"], spec["file"]))
+        rows, info = kaggle_decisions(replay, spec["deck"], spec["min_overlap"], set(spec["exclude"]), spec["ep"])
+        return {"rows": rows, **info, "status": "ok", "s": time.perf_counter() - t0}
+    except Exception as e:  # noqa: BLE001 - one bad file is counted, the run goes on
+        return {"rows": [], "status": f"error: {type(e).__name__}: {str(e)[:120]}", "overlaps": []}
+
+
+def mode_a(args, deck: list[int]) -> list[dict]:
+    from extract_value_features import INDEX, csv_file, day_zip
+    index = sorted(csv_file(INDEX, "manifest.csv"), key=lambda r: r["date"], reverse=True)
+    index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")][: args.kaggle_days]
+    exclude = [t.strip() for t in args.exclude_team.split(",") if t.strip()]
+    rows: list[dict] = []
+    hist: collections.Counter = collections.Counter()
+    for day in index:
+        ref = f"kaggle/{day['daily_dataset_slug']}"
+        manifest = sorted(csv_file(ref, "manifest.csv"), key=lambda r: float(r.get("avg_score") or 0), reverse=True)
+        top = manifest[: max(1, int(len(manifest) * args.top_frac))]
+        z = day_zip(ref)
+        specs = [{"zip": str(z), "file": f"{r['episode_id']}.json", "ep": int(r["episode_id"]), "deck": deck,
+                  "min_overlap": args.min_overlap, "exclude": exclude} for r in top]
+        t0, seats, errors = time.time(), 0, collections.Counter()
+        with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
+            for res in ex.map(kaggle_task, specs, chunksize=4):
+                rows += res["rows"]
+                seats += res.get("seats", 0)
+                for ov in res.get("overlaps", []):
+                    hist[min(60, ov // 5 * 5)] += 1
+                if res["status"] != "ok":
+                    errors[res["status"][:60]] += 1
+        print(f"  {day['date']}: {len(top)} episodes, {seats} seats piloting our deck, {len(rows)} decisions so far, "
+              f"{time.time() - t0:.0f} s; errors {dict(errors) or 0}", flush=True)
+        shutil.rmtree(z.parent, ignore_errors=True)
+    print("  deck overlap with --deck over all seats (cards in common, by 5s): "
+          + ", ".join(f"{k}+: {hist[k]}" for k in sorted(hist)), flush=True)
+    return rows
+
+
+# ---------- Mode B: search-guided distillation ----------
+
+def softmax_target(cands: list[int], means: dict, n: int, temp: float) -> list[float] | None:
+    vals = [(int(i), float(means[str(i)])) for i in cands if str(i) in means]
+    if len(vals) < 2:
+        return None
+    top = max(v for _, v in vals)
+    w = {i: np.exp((v - top) / temp) for i, v in vals}
+    s = sum(w.values())
+    t = [0.0] * n
+    for i, x in w.items():
+        if 0 <= i < n:
+            t[i] = float(x / s)
+    return t
+
+
+def replay_decisions(path: Path, temp: float, min_worlds: int) -> list[dict]:
+    with gzip.open(path, "rt") as f:
+        lines = [json.loads(ln) for ln in f if ln.strip()]
+    ep = zlib.crc32(str(path.parent.name + "/" + path.name.split("_g")[0]).encode())
+    rows = []
+    for ln in lines:
+        s = ln.get("search")
+        obs = ln.get("obs") or {}
+        if ln.get("event") != "decision" or not s or not pf.learnable(obs) or (s.get("worlds") or 0) < min_worlds:
+            continue
+        n = len(obs["select"]["option"])
+        t = softmax_target(s.get("cands") or [], s.get("means") or {}, n, temp)
+        if t is None:
+            continue
+        rows.append(record(obs, int(np.argmax(t)), t, s.get("v6"), SRC_SELFPLAY, ep))
+    return rows
+
+
+def mode_b_replays(dirs: list[Path], temp: float, min_worlds: int) -> list[dict]:
+    files = [p for d in dirs for p in sorted(Path(d).rglob("*.jsonl.gz"))]
+    rows = []
+    for p in files:
+        try:
+            rows += replay_decisions(p, temp, min_worlds)
+        except (OSError, ValueError, EOFError) as e:
+            print(f"  skip {p.name}: {type(e).__name__}", flush=True)
+    print(f"  Mode B: {len(files)} replay files, {len(rows)} searched decisions", flush=True)
+    return rows
+
+
+def selfplay(args, deck_path: Path) -> list[Path]:
+    """agent/ vs every tuning deck in decks/pool/ (search pilot), --replays all; new replay folders."""
+    import tempfile
+    pool = json.loads((ROOT / "decks/pool/pool.json").read_text())
+    tmp = Path(tempfile.mkdtemp(prefix="v9_pool_"))
+    env = {**os.environ, "SEARCH_BUDGET_SCALE": str(args.scale)}
+    before = set((ROOT / "replays").glob("*")) if (ROOT / "replays").exists() else set()
+    for d in pool["decks"]:
+        if d.get("held_out"):
+            continue
+        folder = tmp / Path(d["file"]).stem
+        folder.mkdir()
+        shutil.copy(ROOT / "agents/search_pilot/main.py", folder / "main.py")
+        shutil.copy(ROOT / "agent/search_core.py", folder / "search_core.py")
+        shutil.copy(ROOT / "decks/pool" / d["file"], folder / "deck.csv")
+        shutil.copy(deck_path, folder / "opp_deck.csv")
+        print(f"== SELFPLAY agent vs {folder.name} ({args.selfplay_per_deck} matches)", flush=True)
+        subprocess.run([sys.executable, str(ROOT / "tools/run_matches.py"), "agent", str(folder), "-n",
+                        str(args.selfplay_per_deck), "--workers", str(args.workers), "--replays", "all"],
+                       cwd=ROOT, env=env, check=False)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return sorted(set((ROOT / "replays").glob("*")) - before)
+
+
+# ---------- features and training ----------
+
+def featurize(rows: list[dict]):
+    """Arrays for training: S (decisions, ns), O (options, no), seg (option -> decision), T (option
+    targets), plus per-decision label, v6, weight, source, context, episode."""
+    S, O, seg, T = [], [], [], []
+    keep = []
+    for r in rows:
+        obs = r["obs"]
+        try:
+            s, opts = pf.features(obs)
+        except Exception:  # noqa: BLE001, S112 - a malformed record is dropped
+            continue
+        n = len(opts)
+        t = r["target"] if r.get("target") else [float(i == r["label"]) for i in range(n)]
+        if len(t) != n or not 0 <= r["label"] < n:
+            continue
+        d = len(keep)
+        S.append(s)
+        O += opts
+        seg += [d] * n
+        T += t
+        keep.append(r)
+    meta = {k: np.array([r.get(k) if r.get(k) is not None else -1 for r in keep]) for k in ("label", "v6", "ctx", "ep")}
+    meta["w"] = np.array([float(r.get("w") or 1.0) for r in keep])
+    meta["src"] = np.array([r["src"] for r in keep])
+    return (np.asarray(S, dtype=np.float32), np.asarray(O, dtype=np.float32), np.asarray(seg, dtype=np.int64),
+            np.asarray(T, dtype=np.float32), meta)
+
+
+def val_mask(ep: np.ndarray, frac: float) -> np.ndarray:
+    h = (ep.astype(np.uint64) * np.uint64(2654435761)) % np.uint64(2**32)
+    return (h.astype(np.float64) / 2**32) < frac
+
+
+def standardize(x: np.ndarray):
+    mean = x.mean(axis=0) if len(x) else np.zeros(x.shape[1])
+    std = x.std(axis=0) if len(x) else np.ones(x.shape[1])
+    std = np.where(std < 1e-6, 1.0, std)
+    return mean.astype(np.float64), std.astype(np.float64)
+
+
+class Net:
+    """The listwise MLP with manual backprop (same forward as agent/policy_model.py)."""
+
+    def __init__(self, sizes: list[int], rng):
+        self.W = [rng.normal(0, np.sqrt(2.0 / a), size=(a, b)).astype(np.float64) for a, b in itertools.pairwise(sizes)]
+        self.b = [np.zeros(b) for b in sizes[1:]]
+
+    def forward(self, X):
+        hs = [X]
+        h = X
+        for i, (W, b) in enumerate(zip(self.W, self.b, strict=True)):
+            h = h @ W + b
+            if i < len(self.W) - 1:
+                h = np.maximum(h, 0.0)
+            hs.append(h)
+        return hs
+
+    def grads(self, hs, dz):
+        gW, gb = [None] * len(self.W), [None] * len(self.W)
+        d = dz[:, None]
+        for i in range(len(self.W) - 1, -1, -1):
+            gW[i] = hs[i].T @ d
+            gb[i] = d.sum(axis=0)
+            if i:
+                d = (d @ self.W[i].T) * (hs[i] > 0)
+        return gW, gb
+
+
+def seg_softmax(z: np.ndarray, seg: np.ndarray, n_dec: int) -> np.ndarray:
+    mx = np.full(n_dec, -np.inf)
+    np.maximum.at(mx, seg, z)
+    e = np.exp(z - mx[seg])
+    s = np.zeros(n_dec)
+    np.add.at(s, seg, e)
+    return e / s[seg]
+
+
+def batch_rows(starts, lens, decs):
+    """Option rows of decisions `decs`, and each row's position in the batch."""
+    ln = lens[decs]
+    rows = np.repeat(starts[decs] - np.cumsum(np.r_[0, ln[:-1]]), ln) + np.arange(ln.sum())
+    return rows, np.repeat(np.arange(len(decs)), ln)
+
+
+def loss_and_probs(net, X, seg_local, T, w, n_dec):
+    hs = net.forward(X)
+    z = hs[-1][:, 0]
+    p = seg_softmax(z, seg_local, n_dec)
+    loss = -float(np.sum(w[seg_local] * T * np.log(np.clip(p, 1e-12, 1))) / max(w.sum(), 1e-9))
+    return hs, p, loss
+
+
+def train(S, O, seg, T, w, train_dec, val_dec, args, rng):
+    s_mean, s_std = standardize(S[train_dec])
+    tr_rows = np.isin(seg, train_dec)
+    o_mean, o_std = standardize(O[tr_rows])
+    Xs = (S - s_mean) / s_std
+    Xo = (O - o_mean) / o_std
+    n_dec = len(S)
+    lens = np.bincount(seg, minlength=n_dec)
+    starts = np.r_[0, np.cumsum(lens)[:-1]]
+    hidden = [int(h) for h in args.hidden.split(",") if h]
+    net = Net([S.shape[1] + O.shape[1], *hidden, 1], rng)
+    m = [np.zeros_like(W) for W in net.W] + [np.zeros_like(b) for b in net.b]
+    v = [np.zeros_like(x) for x in m]
+    step, best, best_state, bad = 0, np.inf, None, 0
+
+    def xb(decs):
+        rows, local = batch_rows(starts, lens, decs)
+        X = np.hstack([Xs[seg[rows]], Xo[rows]])
+        return X, local, T[rows], w[decs]
+
+    Xv = xb(val_dec) if len(val_dec) else None
+    for epoch in range(args.epochs):
+        order = rng.permutation(train_dec)
+        for k in range(0, len(order), args.batch):
+            decs = order[k:k + args.batch]
+            X, local, Tb, wb = xb(decs)
+            hs, p, _ = loss_and_probs(net, X, local, Tb, wb, len(decs))
+            dz = wb[local] * (p * np.bincount(local, weights=Tb, minlength=len(decs))[local] - Tb) / wb.sum()
+            gW, gb = net.grads(hs, dz)
+            params = net.W + net.b
+            grads = [g + args.l2 * W for g, W in zip(gW, net.W, strict=True)] + gb
+            step += 1
+            for i, (P, g) in enumerate(zip(params, grads, strict=True)):
+                m[i] = 0.9 * m[i] + 0.1 * g
+                v[i] = 0.999 * v[i] + 0.001 * g * g
+                P -= args.lr * (m[i] / (1 - 0.9 ** step)) / (np.sqrt(v[i] / (1 - 0.999 ** step)) + 1e-8)
+        vl = loss_and_probs(net, Xv[0], Xv[1], Xv[2], Xv[3], len(val_dec))[2] if Xv else 0.0
+        print(f"  epoch {epoch + 1}: val loss {vl:.4f}", flush=True)
+        if vl < best - 1e-4:
+            best, bad = vl, 0
+            best_state = ([W.copy() for W in net.W], [b.copy() for b in net.b])
+        else:
+            bad += 1
+            if bad >= args.patience:
+                break
+    if best_state:
+        net.W, net.b = best_state
+    return net, (s_mean, s_std, o_mean, o_std)
+
+
+def export(net, norms, deck: list[int]) -> dict:
+    s_mean, s_std, o_mean, o_std = norms
+    a = {"s_mean": s_mean, "s_std": s_std, "o_mean": o_mean, "o_std": o_std,
+         "state_names": np.array(pf.state_names()), "opt_names": np.array(pf.OPT_NAMES), "deck": np.array(deck)}
+    for i, (W, b) in enumerate(zip(net.W, net.b, strict=True)):
+        a[f"W{i}"], a[f"b{i}"] = W, b
+    return a
+
+
+def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
+    """Top-1 / top-3 agreement on decisions `decs`, v6's and the first option's top-1, by group."""
+    groups: dict = collections.defaultdict(lambda: collections.Counter())
+    lens = np.bincount(seg, minlength=len(S))
+    starts = np.r_[0, np.cumsum(lens)[:-1]]
+    for d in decs:
+        z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
+        rank = list(np.argsort(-z, kind="stable"))
+        lab, v6 = int(meta["label"][d]), int(meta["v6"][d])
+        for g in ("all", f"src {meta['src'][d]}", f"ctx {meta['ctx'][d]}"):
+            c = groups[g]
+            c["n"] += 1
+            c["top1"] += rank[0] == lab
+            c["top3"] += lab in rank[:3]
+            c["first"] += lab == 0
+            if v6 >= 0:
+                c["v6_n"] += 1
+                c["v6"] += v6 == lab
+                c["pol_on_v6"] += rank[0] == lab
+    out = {}
+    for g, c in groups.items():
+        n = c["n"]
+        out[g] = {"n": n, "top1": round(c["top1"] / n, 4), "top3": round(c["top3"] / n, 4), "first": round(c["first"] / n, 4),
+                  "v6_n": c["v6_n"], "v6_top1": round(c["v6"] / c["v6_n"], 4) if c["v6_n"] else None,
+                  "policy_top1_where_v6": round(c["pol_on_v6"] / c["v6_n"], 4) if c["v6_n"] else None}
+    return out
+
+
+def report(res: dict, summary: dict) -> str:
+    lines = ["# v9 policy training report", "", "```", json.dumps(summary, indent=1), "```", "",
+             ("Held-out decisions. top1/top3: policy agrees with the label; v6_top1: v6's move does (on the decisions "
+              "where v6's move is known), next to the policy's top-1 on the same decisions; first: the engine's first option."),
+             "", "| group | n | policy top-1 | policy top-3 | v6 top-1 (n) | policy top-1 where v6 known | first |",
+             "|---|---|---|---|---|---|---|"]
+    for g in sorted(res, key=lambda k: (k != "all", not k.startswith("src"), k)):
+        r = res[g]
+        lines.append(f"| {g} | {r['n']} | {r['top1']} | {r['top3']} | {r['v6_top1']} ({r['v6_n']}) | "
+                     f"{r['policy_top1_where_v6']} | {r['first']} |")
+    return "\n".join(lines) + "\n"
+
+
+def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
+    t0 = time.time()
+    S, O, seg, T, meta = featurize(rows)
+    if len(S) < 20:
+        raise SystemExit(f"only {len(S)} usable decisions: not enough to train")
+    vm = val_mask(meta["ep"], args.val_frac)
+    train_dec, val_dec = np.flatnonzero(~vm), np.flatnonzero(vm)
+    print(f"Training on {len(train_dec)} decisions ({len(O)} options in all), {len(val_dec)} held out; "
+          f"featurized in {time.time() - t0:.0f} s", flush=True)
+    rng = np.random.default_rng(args.seed)
+    w = meta["w"].astype(np.float64)
+    net, norms = train(S, O, seg, T, w, train_dec, val_dec, args, rng)
+    arrays = export(net, norms, deck)
+    model = policy_model.PolicyModel(arrays)  # the shipped forward pass, checked on the same features
+    res = evaluate(model, S, O, seg, meta, val_dec if len(val_dec) else train_dec)
+    OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / "policy_weights.npz"
+    np.savez(path, **arrays)
+    summary = {"tag": tag, "decisions": len(S), "train": len(train_dec), "val": len(val_dec),
+               "sources": dict(collections.Counter(meta["src"].tolist())), "hidden": args.hidden,
+               "temp": args.temp, "seconds": round(time.time() - t0)}
+    (OUT / "policy_report.json").write_text(json.dumps({"summary": summary, "held_out": res}, indent=1))
+    text = report(res, summary)
+    (OUT / "policy_report.md").write_text(text)
+    print(text, flush=True)
+    a = res.get("all", {})
+    gate = a.get("v6_top1") is not None and a["policy_top1_where_v6"] > a["v6_top1"]
+    print(f"OFFLINE GATE (policy top-1 > v6 top-1 on held-out decisions): {'PASS' if gate else 'FAIL'}", flush=True)
+    return path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--deck", type=Path, default=ROOT / "agent" / "deck.csv")
+    ap.add_argument("--name", default=time.strftime("v9_%Y%m%d-%H%M%S"))
+    ap.add_argument("--data", type=Path, nargs="*", default=[], help="decision files from earlier runs")
+    ap.add_argument("--kaggle-days", type=int, default=0, help="Mode A: newest daily datasets to read")
+    ap.add_argument("--top-frac", type=float, default=0.5)
+    ap.add_argument("--min-overlap", type=int, default=45, help="cards in common with --deck to count as our deck")
+    ap.add_argument("--exclude-team", default="Bridgerunners,Gautam Reddy", help="our team names (never cloned)")
+    ap.add_argument("--replays", type=Path, nargs="*", default=[], help="Mode B: replay folders with search records")
+    ap.add_argument("--selfplay-per-deck", type=int, default=0, help="Mode B: matches per tuning pool deck")
+    ap.add_argument("--rounds", type=int, default=1, help="Mode B self-play rounds (expert iteration)")
+    ap.add_argument("--scale", type=float, default=0.3, help="SEARCH_BUDGET_SCALE for self-play")
+    ap.add_argument("--temp", type=float, default=100.0, help="Mode B target softmax temperature (leaf points)")
+    ap.add_argument("--min-worlds", type=int, default=2)
+    ap.add_argument("--kaggle-weight", type=float, default=1.0)
+    ap.add_argument("--hidden", default="64,32")
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--batch", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--l2", type=float, default=1e-4)
+    ap.add_argument("--patience", type=int, default=4)
+    ap.add_argument("--val-frac", type=float, default=0.15)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--workers", type=int, default=0)
+    ap.add_argument("--install", action="store_true", help="copy the final weights to agent/policy_weights.npz")
+    args = ap.parse_args()
+    deck = read_deck(args.deck)
+    if not pf.vf.has_table():
+        raise SystemExit("agent/card_table.json missing: run tools/build_card_table.py first")
+
+    rows = load(args.data) if args.data else []
+    if args.data:
+        print(f"Loaded {len(rows)} decisions from {len(args.data)} file(s)", flush=True)
+    if args.kaggle_days:
+        got = mode_a(args, deck)
+        for r in got:
+            r["w"] = args.kaggle_weight
+        save(got, f"{args.name}_modeA")
+        rows += got
+    if args.replays:
+        got = mode_b_replays(args.replays, args.temp, args.min_worlds)
+        save(got, f"{args.name}_modeB_replays")
+        rows += got
+    path = fit(rows, args, deck, "data") if rows else None
+    for r in range(args.selfplay_per_deck and args.rounds):
+        if path is not None:
+            shutil.copy(path, ROOT / "agent" / "policy_weights.npz")  # this round's searches use it
+            print(f"Round {r + 1}: self-play with the policy from the last round", flush=True)
+        dirs = selfplay(args, args.deck)
+        got = mode_b_replays(dirs, args.temp, args.min_worlds)
+        save(got, f"{args.name}_modeB_round{r + 1}")
+        rows += got
+        path = fit(rows, args, deck, f"round {r + 1}")
+    if path is None:
+        raise SystemExit("no data: give --data, --kaggle-days, --replays or --selfplay-per-deck")
+    if args.install:
+        shutil.copy(path, ROOT / "agent" / "policy_weights.npz")
+        print("Installed agent/policy_weights.npz", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

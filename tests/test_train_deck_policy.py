@@ -1,0 +1,138 @@
+"""v9 step 2 (docs/strategy/v9.md): the policy training pipeline on synthetic data."""
+
+import gzip
+import json
+import random
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+np = pytest.importorskip("numpy")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "agent"))
+import policy_features as pf
+import policy_model as pm
+import test_policy_model as tpm
+import train_deck_policy as tdp
+import value_features as vf
+
+
+def setup_function():
+    tpm.setup_function()
+
+
+def teardown_function():
+    tpm.teardown_function()
+
+
+def args(**kw):
+    base = {"hidden": "16", "epochs": 30, "batch": 32, "lr": 3e-3, "l2": 0.0, "patience": 30, "val_frac": 0.25,
+            "seed": 0, "temp": 100.0}
+    return SimpleNamespace(**{**base, **kw})
+
+
+def synthetic(n=300, seed=0):
+    """Positions whose options are shuffled; the 'expert' always attaches to the Active."""
+    rng = random.Random(seed)
+    rows = []
+    for k in range(n):
+        o = tpm.position()
+        opts = o["select"]["option"]
+        rng.shuffle(opts)
+        label = next(i for i, x in enumerate(opts) if x.get("type") == pf.T_ATTACH and x.get("inPlayArea") == pf.A_ACTIVE)
+        rows.append(tdp.record(o, label, None, 0, tdp.SRC_KAGGLE, k))
+    return rows
+
+
+def test_trainer_learns_a_simple_expert_and_the_export_matches_the_shipped_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(tdp, "OUT", tmp_path)
+    path = tdp.fit(synthetic(), args(), [1] * 60, "test")
+    rep = json.loads((tmp_path / "policy_report.json").read_text())["held_out"]["all"]
+    assert rep["top1"] > 0.9 and rep["v6_n"] == rep["n"]
+    m = pm.PolicyModel.load(path)
+    o = tpm.position()
+    assert m.ranking(o)[0] == 0  # attach to the Active
+    assert (tmp_path / "policy_report.md").read_text().startswith("# v9 policy training report")
+
+
+def test_softmax_target_puts_mass_on_searched_options_only():
+    t = tdp.softmax_target([2, 0, 5], {"2": 100.0, "0": 0.0, "5": -50.0}, 6, 100.0)
+    assert abs(sum(t) - 1) < 1e-9 and t[1] == t[3] == t[4] == 0 and t[2] > t[0] > t[5]
+    assert tdp.softmax_target([2], {"2": 1.0}, 6, 100.0) is None
+
+
+def test_mode_b_reads_search_records_from_replays(tmp_path):
+    o = tpm.position()
+    lines = [{"event": "start", "decks": [[1] * 60, [2] * 60]},
+             {"event": "decision", "player": 0, "choice": [6], "obs": o,
+              "search": {"cands": [6, 0, 7], "means": {"6": 10.0, "0": 300.0, "7": -900.0}, "v6": 6, "worlds": 5}},
+             {"event": "decision", "player": 0, "choice": [6], "obs": o},  # not searched: no teacher
+             {"event": "decision", "player": 0, "choice": [6], "obs": o,
+              "search": {"cands": [6, 0], "means": {"6": 1.0, "0": 2.0}, "v6": 6, "worlds": 1}}]  # too few worlds
+    d = tmp_path / "run"
+    d.mkdir()
+    with gzip.open(d / "m0001_g0_aseat0.jsonl.gz", "wt") as f:
+        for ln in lines:
+            f.write(json.dumps(ln) + "\n")
+    rows = tdp.mode_b_replays([d], 100.0, 2)
+    assert len(rows) == 1 and rows[0]["label"] == 0 and rows[0]["v6"] == 6 and rows[0]["src"] == tdp.SRC_SELFPLAY
+
+
+def kaggle_replay(our_deck, other_deck, names=("Them", "Other")):
+    """Two seats; seat 0 plays `our_deck`. One decision by seat 0, then the game ends."""
+    o = tpm.position()
+    o["current"]["round"] = 1
+    final = {"current": {**o["current"], "result": 0}, "logs": []}
+    steps = [[{"status": "ACTIVE", "observation": {"visualize": [final]}, "action": None},
+              {"status": "INACTIVE", "observation": {}, "action": None}],
+             [{"status": "ACTIVE", "observation": o, "action": list(our_deck)},
+              {"status": "INACTIVE", "observation": {}, "action": list(other_deck)}],
+             [{"status": "DONE", "observation": {}, "action": [0]}, {"status": "DONE", "observation": {}, "action": None}]]
+    return {"statuses": ["DONE", "DONE"], "info": {"TeamNames": list(names)}, "steps": steps}
+
+
+def test_mode_a_keeps_only_seats_piloting_our_deck_and_not_our_team(monkeypatch):
+    monkeypatch.setattr(tdp, "v6_choice", lambda obs, deck: 3)
+    ours, other = [1] * 50 + [2] * 10, [9] * 60
+    rows, info = tdp.kaggle_decisions(kaggle_replay(ours, other), ours, 45, set(), 7)
+    assert info["overlaps"] == [60, 0] and len(rows) == 1
+    assert rows[0]["label"] == 0 and rows[0]["v6"] == 3 and rows[0]["ep"] == 7
+    rows, _ = tdp.kaggle_decisions(kaggle_replay(ours, other, names=("Bridgerunners", "x")), ours, 45, {"Bridgerunners"}, 7)
+    assert rows == []
+    rows, _ = tdp.kaggle_decisions(kaggle_replay(other, ours), ours, 45, set(), 7)
+    assert rows == []  # seat 1 pilots our deck but made no decision here
+
+
+def test_overlap_counts_copies():
+    assert tdp.overlap([1, 1, 2, 3], [1, 2, 2, 4]) == 2
+
+
+def test_featurize_drops_bad_records():
+    rows = synthetic(3)
+    rows.append({**rows[0], "label": 99})
+    S, O, _seg, T, _meta = tdp.featurize(rows)
+    assert len(S) == 3 and len(O) == 24 and T.sum() == 3 and vf.has_table()
+
+
+def test_listwise_gradient_matches_finite_differences():
+    rng = np.random.default_rng(3)
+    net = tdp.Net([5, 4, 1], rng)
+    X = rng.normal(size=(7, 5))
+    local = np.array([0, 0, 0, 1, 1, 1, 1])
+    T = np.array([0, 1, 0, 0.2, 0.8, 0, 0])
+    w = np.array([1.0, 2.0])
+    hs, p, _ = tdp.loss_and_probs(net, X, local, T, w, 2)
+    dz = w[local] * (p * np.bincount(local, weights=T, minlength=2)[local] - T) / w.sum()
+    gW, _ = net.grads(hs, dz)
+    eps = 1e-6
+    for layer in range(2):
+        i, j = 1, 0
+        net.W[layer][i, j] += eps
+        up = tdp.loss_and_probs(net, X, local, T, w, 2)[2]
+        net.W[layer][i, j] -= 2 * eps
+        down = tdp.loss_and_probs(net, X, local, T, w, 2)[2]
+        net.W[layer][i, j] += eps
+        assert abs((up - down) / (2 * eps) - gW[layer][i, j]) < 1e-5
