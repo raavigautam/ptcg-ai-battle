@@ -58,8 +58,40 @@ def kind(obs: dict, i: int, me: int) -> str:
     return s if s.startswith("PLAY") else s.split(" ")[0]
 
 
+_NS: dict = {}
+
+
+def init_worker(agent: str) -> None:
+    """Load the agent once per worker process (its policy, features and fallback)."""
+    _NS.update(load_like_kaggle(str(Path(agent) / "main.py")))
+
+
+def summarize(obs: dict, chosen: list, me: int, won: bool, where: str, ns: dict) -> dict | None:
+    """One decision as a small record: context, hit, main-step kinds and (if they differ) an example."""
+    pf, model = ns["policy_features"], ns["policy"]()
+    sel = obs.get("select") or {}
+    try:
+        single, multi = pf.learnable(obs), pf.multi_pick(obs)
+        if not (single or multi) or not chosen:
+            return None
+        order = model.ranking(obs)
+    except Exception:  # noqa: BLE001 - a decision the model can't read is skipped
+        return None
+    out = {"ctx": sel.get("context"), "won": won,
+           "hit": chosen[:1] == order[:1] if single else set(chosen) == set(order[: len(chosen)])}
+    if out["ctx"] == MAIN and single:
+        out["played"], out["ours"] = kind(obs, chosen[0], me), kind(obs, order[0], me)
+        if out["played"] != out["ours"]:
+            cur = obs["current"]
+            pl, op = cur["players"][me], cur["players"][1 - me]
+            out["ex"] = (f"turn {cur.get('turn')} {'won' if won else 'lost'} {where}: "
+                         f"active {mon(pl)} vs {mon(op)}; prizes left {len(pl['prize'])}-{len(op['prize'])}; "
+                         f"options: {', '.join(label(obs, i, me) for i in range(len(sel['option'])))}")
+    return out
+
+
 def episode_task(spec: dict) -> list[dict]:
-    """Every decision of each seat in one episode that pilots our deck: obs, choice, won."""
+    """Summaries of every decision of each seat in one episode that pilots our deck."""
     from extract_value_features import zip_member
     from kaggle_env_match import games_from_env
     from kaggle_episodes import AgentState
@@ -74,12 +106,14 @@ def episode_task(spec: dict) -> list[dict]:
         decks = [list(steps[1][j].action or []) for j in range(2)]
         seats = [j for j in range(2) if pilots(decks[j], spec["deck"], spec["anchors"], 0)]
         out = []
-        for g, game in enumerate(games_from_env(SimpleNamespace(steps=steps))):
+        for game in games_from_env(SimpleNamespace(steps=steps)):
             winner = game.get("winner")
             for ln in game["lines"]:
                 if ln.get("event") == "decision" and ln.get("player") in seats and isinstance(ln.get("choice"), list):
-                    out.append({"obs": ln["obs"], "choice": ln["choice"], "me": ln["player"],
-                                "won": winner == ln["player"], "ep": spec["ep"], "g": g})
+                    r = summarize(ln["obs"], ln["choice"], ln["player"], winner == ln["player"],
+                                  f"ep{spec['ep']}", _NS)
+                    if r:
+                        out.append(r)
         return out
     except Exception as e:  # noqa: BLE001 - one bad file is skipped
         return [{"error": f"{type(e).__name__}: {str(e)[:100]}"}]
@@ -104,7 +138,8 @@ def top_decisions(args, deck: list[int]) -> list[dict]:
             held = held[: args.max_episodes]
         z = day_zip(ref)
         specs = [{"zip": str(z), "file": f"{e}.json", "ep": int(e), "deck": deck, "anchors": anchors} for e in held]
-        with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
+        with ProcessPoolExecutor(args.workers or os.cpu_count(), initializer=init_worker,
+                                 initargs=(args.agent,)) as ex:
             for res in ex.map(episode_task, specs, chunksize=2):
                 for r in res:
                     if "error" in r:
@@ -116,7 +151,7 @@ def top_decisions(args, deck: list[int]) -> list[dict]:
     return rows
 
 
-def our_decisions(dirs: list[str]) -> list[dict]:
+def our_decisions(dirs: list[str], ns: dict) -> list[dict]:
     rows = []
     for p in (p for d in dirs for p in sorted(Path(d).rglob("*.jsonl.gz"))):
         with gzip.open(p, "rt") as fh:
@@ -125,44 +160,28 @@ def our_decisions(dirs: list[str]) -> list[dict]:
         won = lines[-1].get("winner") == a
         for ln in lines:
             if ln.get("event") == "decision" and ln.get("player") == a and isinstance(ln.get("choice"), list):
-                rows.append({"obs": ln["obs"], "choice": ln["choice"], "me": a, "won": won, "file": p.name})
+                r = summarize(ln["obs"], ln["choice"], a, won, p.name, ns)
+                if r:
+                    rows.append(r)
     return rows
 
 
-def compare(rows: list[dict], ns: dict, who: str, n_examples: int) -> list[str]:
+def compare(rows: list[dict], who: str, n_examples: int) -> list[str]:
     """Policy's pick vs the move played, per context and per main-step action type."""
-    pf, model = ns["policy_features"], ns["policy"]()
     ctx_n, ctx_hit = collections.Counter(), collections.Counter()
     conf = {True: collections.Counter(), False: collections.Counter()}
     played_kind = {True: collections.Counter(), False: collections.Counter()}
     examples = collections.defaultdict(list)
     for r in rows:
-        obs, chosen, me = r["obs"], r["choice"], r["me"]
-        sel = obs.get("select") or {}
-        try:
-            single, multi = pf.learnable(obs), pf.multi_pick(obs)
-            if not (single or multi) or not chosen:
-                continue
-            order = model.ranking(obs)
-        except Exception:  # noqa: BLE001, S112 - a decision the model can't read is skipped
-            continue
-        ctx = sel.get("context")
-        ctx_n[ctx] += 1
-        hit = chosen[:1] == order[:1] if single else set(chosen) == set(order[: len(chosen)])
-        ctx_hit[ctx] += hit
-        if ctx == MAIN and single:
-            k_played, k_ours = kind(obs, chosen[0], me), kind(obs, order[0], me)
-            played_kind[r["won"]][k_played] += 1
-            if k_played != k_ours:
-                conf[r["won"]][(k_played, k_ours)] += 1
-                key = (k_played, k_ours)
+        ctx_n[r["ctx"]] += 1
+        ctx_hit[r["ctx"]] += r["hit"]
+        if "played" in r:
+            played_kind[r["won"]][r["played"]] += 1
+            key = (r["played"], r["ours"])
+            if key[0] != key[1]:
+                conf[r["won"]][key] += 1
                 if len(examples[key]) < n_examples:
-                    cur = obs["current"]
-                    pl, op = cur["players"][me], cur["players"][1 - me]
-                    examples[key].append(
-                        f"turn {cur.get('turn')} {'won' if r['won'] else 'lost'} {r.get('file') or r.get('ep')}: "
-                        f"active {mon(pl)} vs {mon(op)}; prizes left {len(pl['prize'])}-{len(op['prize'])}; "
-                        f"options: {', '.join(label(obs, i, me) for i in range(len(sel['option'])))}")
+                    examples[key].append(r["ex"])
     import narrate
     out = [f"## {who}: model's pick vs the move played", "",
            "| context | decisions | same as played |", "|---|---|---|"]
@@ -215,10 +234,10 @@ def main() -> int:
     report = [f"# Model vs top players ({args.agent})", ""]
     if args.days:
         rows = top_decisions(args, deck)
-        report += compare(rows, ns, f"Top players with our deck (split: {args.split})", args.examples) + [""]
+        report += compare(rows, f"Top players with our deck (split: {args.split})", args.examples) + [""]
     if args.ours:
-        rows = our_decisions(args.ours)
-        report += compare(rows, ns, "Our games (differences = search overrides or fallback)", args.examples)
+        rows = our_decisions(args.ours, ns)
+        report += compare(rows, "Our games (differences = search overrides or fallback)", args.examples)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"compare_top_players_{args.split}.md"
     path.write_text("\n".join(report) + "\n")
