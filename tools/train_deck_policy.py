@@ -38,6 +38,10 @@ Single picks (policy_features.learnable) and, in Mode A, multi-card picks
 pick's target spreads evenly over the options the player picked. Multi-card picks are scored
 apart: does the policy's top k (k from the generic fallback's count, as the agent plays) equal
 the player's set, against the fallback's own set.
+v10 (docs/strategy/v10.md): Mode A also keeps how many cards each multi-card answer took (empty
+answers included) as count records, and a second small listwise MLP (`c_*` arrays in the same
+weights file, --count-hidden) learns to rank the allowed counts; the report adds count accuracy
+against the generic fallback's count, with a third offline gate.
 """
 
 import argparse
@@ -128,11 +132,29 @@ def multi_record(obs, picks: list[int], src, ep) -> dict:
     return r
 
 
+def count_record(obs, k: int, src, ep) -> dict:
+    """v10: how many cards a multi-card answer took. Its 'options' are the allowed counts
+    (policy_features.count_range); label and base are indices into them (base: the fallback's count)."""
+    ks = pf.count_range(obs)
+    bp = base_picks(obs)
+    base = ks.index(len(bp)) if bp is not None and len(bp) in ks else None
+    r = record(obs, ks.index(k), None, base, src, ep)
+    r["kind"], r["k"] = "count", k
+    return r
+
+
+def row_features(r: dict):
+    """(state vector, option or count rows) for a record from its observation."""
+    if r.get("kind") == "count":
+        return pf.state_features(r["obs"]), pf.count_features(r["obs"])
+    return pf.features(r["obs"])
+
+
 def compact(r: dict) -> dict | None:
     """A record with its features in place of the observation (float32), so hundreds of
     thousands of Mode A decisions fit in memory; None if the features fail."""
     try:
-        s, opts = pf.features(r["obs"])
+        s, opts = row_features(r)
     except Exception:  # noqa: BLE001 - a malformed record is dropped
         return None
     out = {k: v for k, v in r.items() if k != "obs"}
@@ -224,7 +246,7 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
             if ln.get("event") != "decision" or ln.get("player") not in seats:
                 continue
             obs, choice = ln.get("obs") or {}, ln.get("choice")
-            if not isinstance(choice, list) or not choice or rng.random() >= keep_frac:
+            if not isinstance(choice, list) or rng.random() >= keep_frac:
                 continue
             n = len((obs.get("select") or {}).get("option") or [])
             if not all(isinstance(i, int) and 0 <= i < n for i in choice) or len(set(choice)) != len(choice):
@@ -232,7 +254,10 @@ def kaggle_decisions(replay: dict, deck: list[int], min_overlap: int, exclude: s
             if pf.learnable(obs) and len(choice) == 1:
                 rows.append(record(obs, int(choice[0]), None, base_choice(obs, deck), SRC_KAGGLE, ep))
             elif pf.multi_pick(obs):
-                rows.append(multi_record(obs, [int(i) for i in choice], SRC_KAGGLE, ep))
+                if choice:
+                    rows.append(multi_record(obs, [int(i) for i in choice], SRC_KAGGLE, ep))
+                if len(pf.count_range(obs)) >= 2 and len(choice) in pf.count_range(obs):
+                    rows.append(count_record(obs, len(choice), SRC_KAGGLE, ep))
     return rows, info
 
 
@@ -384,7 +409,7 @@ def featurize(rows: list[dict]):
             s, opts = r["s"], r["o"]
         else:
             try:
-                s, opts = pf.features(r["obs"])
+                s, opts = row_features(r)
             except Exception:  # noqa: BLE001, S112 - a malformed record is dropped
                 continue
         n = len(opts)
@@ -520,6 +545,48 @@ def train(S, O, seg, T, w, train_dec, val_dec, args, rng):
     return net, (s_mean, s_std, o_mean, o_std)
 
 
+def export_count(net, norms) -> dict:
+    """The count model's arrays, prefixed c_ (policy_model.PolicyModel reads them)."""
+    s_mean, s_std, o_mean, o_std = norms
+    a = {"c_s_mean": s_mean, "c_s_std": s_std, "c_o_mean": o_mean, "c_o_std": o_std, "cnt_names": np.array(pf.CNT_NAMES)}
+    for i, (W, b) in enumerate(zip(net.W, net.b, strict=True)):
+        a[f"c_W{i}"], a[f"c_b{i}"] = W, b
+    return a
+
+
+def evaluate_count(model: policy_model.PolicyModel, S, C, seg, meta, decs) -> dict:
+    """Count accuracy of the count model and of the generic fallback's count, by group."""
+    groups: dict = collections.defaultdict(collections.Counter)
+    lens = np.bincount(seg, minlength=len(S))
+    starts = np.r_[0, np.cumsum(lens)[:-1]]
+    for d in decs:
+        z = model.count_logits(S[d], C[starts[d]:starts[d] + lens[d]])
+        lab, base, ctx = int(meta["label"][d]), int(meta["base"][d]), int(meta["ctx"][d])
+        kind = "take-many (bench, search)" if ctx in TAKE_MANY else "take-few (discards, costs)"
+        for g in ("count all", f"count {kind}", f"count ctx {ctx_name(ctx)}"):
+            c = groups[g]
+            c["n"] += 1
+            c["model"] += int(np.argmax(z)) == lab
+            c["base"] += base == lab
+    return {g: {"n": c["n"], "model": round(c["model"] / c["n"], 4), "fallback": round(c["base"] / c["n"], 4)}
+            for g, c in groups.items()}
+
+
+def fit_count(rows: list[dict], args) -> tuple[dict, dict]:
+    """Train the v10 count model on count records; (arrays, held-out results), or ({}, {})."""
+    if len(rows) < 50:
+        print(f"Count model: only {len(rows)} count records, not trained", flush=True)
+        return {}, {}
+    S, C, seg, T, meta = featurize(rows)
+    vm = val_mask(meta["ep"], args.val_frac)
+    train_dec, val_dec = np.flatnonzero(~vm), np.flatnonzero(vm)
+    print(f"Count model: training on {len(train_dec)} multi-card answers, {len(val_dec)} held out", flush=True)
+    cargs = SimpleNamespace(**{**vars(args), "hidden": args.count_hidden})
+    net, norms = train(S, C, seg, T, meta["w"].astype(np.float64), train_dec, val_dec, cargs, np.random.default_rng(args.seed + 1))
+    return export_count(net, norms), {"S": S, "C": C, "seg": seg, "meta": meta,
+                                      "decs": val_dec if len(val_dec) else train_dec}
+
+
 def export(net, norms, deck: list[int]) -> dict:
     s_mean, s_std, o_mean, o_std = norms
     a = {"s_mean": s_mean, "s_std": s_std, "o_mean": o_mean, "o_std": o_std,
@@ -603,12 +670,13 @@ def evaluate(model: policy_model.PolicyModel, S, O, seg, meta, decs) -> dict:
 
 
 def report(res: dict, summary: dict) -> str:
-    lines = ["# v9 policy training report", "", "```", json.dumps(summary, indent=1), "```", "",
+    lines = ["# v9/v10 policy training report", "", "```", json.dumps(summary, indent=1), "```", "",
              ("Held-out decisions. top1/top3: policy agrees with the label; fallback top-1: the generic fallback's move does (on the decisions "
               "where it is known), next to the policy's top-1 on the same decisions; first: the engine's first option."),
              "", "| group | n | policy top-1 | policy top-3 | fallback top-1 (n) | policy top-1 where fallback known | first |",
              "|---|---|---|---|---|---|---|"]
-    singles = [g for g in res if not g.startswith("multi")]
+    singles = [g for g in res if not g.startswith(("multi", "count"))]
+    counts = [g for g in res if g.startswith("count")]
     multis = [g for g in res if g.startswith("multi")]
     for g in sorted(singles, key=lambda k: (k != "all", not k.startswith("src"), k)):
         r = res[g]
@@ -627,11 +695,20 @@ def report(res: dict, summary: dict) -> str:
             r = res[g]
             lines.append(f"| {g} | {r['n']} | {r['set_true_k']} | {r['set_play']} | {r['base_set']} | {r['k_same']} | {r['hit']} | "
                          f"{r['ex_player']} / {r['ex_policy']} / {r['ex_base']} |")
+    if counts:
+        lines += ["", ("v10 pick count, held out: how often the count model / the generic fallback's count rule takes "
+                       "as many cards as the player did (empty answers included)."),
+                  "", "| group | n | count model | fallback count |", "|---|---|---|---|"]
+        for g in sorted(counts, key=lambda k: (k != "count all", not k.startswith("count take"), k)):
+            r = res[g]
+            lines.append(f"| {g} | {r['n']} | {r['model']} | {r['fallback']} |")
     return "\n".join(lines) + "\n"
 
 
 def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
     t0 = time.time()
+    counts = [r for r in rows if r.get("kind") == "count"]
+    rows = [r for r in rows if r.get("kind") != "count"]
     S, O, seg, T, meta = featurize(rows)
     if len(S) < 20:
         raise SystemExit(f"only {len(S)} usable decisions: not enough to train")
@@ -643,8 +720,12 @@ def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
     w = meta["w"].astype(np.float64)
     net, norms = train(S, O, seg, T, w, train_dec, val_dec, args, rng)
     arrays = export(net, norms, deck)
+    count_arrays, cdata = fit_count(counts, args)
+    arrays.update(count_arrays)
     model = policy_model.PolicyModel(arrays)  # the shipped forward pass, checked on the same features
     res = evaluate(model, S, O, seg, meta, val_dec if len(val_dec) else train_dec)
+    if cdata:
+        res.update(evaluate_count(model, cdata["S"], cdata["C"], cdata["seg"], cdata["meta"], cdata["decs"]))
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "policy_weights.npz"
     np.savez(path, **arrays)
@@ -663,6 +744,12 @@ def fit(rows: list[dict], args, deck: list[int], tag: str) -> Path:
         ok = m["set_play"] > m["base_set"]
         print(f"OFFLINE GATE multi (policy as played > fallback, exact sets, n={m['n']}): {'PASS' if ok else 'FAIL'} "
               f"({m['set_play']} vs {m['base_set']})", flush=True)
+    c = res.get("count all")
+    if c:
+        print(f"OFFLINE GATE count (count model > fallback count, n={c['n']}): {'PASS' if c['model'] > c['fallback'] else 'FAIL'} "
+              f"({c['model']} vs {c['fallback']})", flush=True)
+        for g in sorted(k for k in res if k.startswith(("count take", "count ctx 2 ", "count ctx 8 "))):
+            print(f"{g}: n={res[g]['n']}, count model {res[g]['model']}, fallback {res[g]['fallback']}", flush=True)
     for g in sorted(k for k in res if k.startswith(("multi take", "multi ctx 8 "))):
         r = res[g]
         print(f"{g}: n={r['n']}, exact set {r['set_play']} (fallback {r['base_set']}), "
@@ -689,6 +776,7 @@ def main() -> int:
     ap.add_argument("--min-worlds", type=int, default=2)
     ap.add_argument("--kaggle-weight", type=float, default=1.0)
     ap.add_argument("--hidden", default="64,32")
+    ap.add_argument("--count-hidden", default="32,16", help="v10 count model's hidden layers")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)

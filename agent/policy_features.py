@@ -23,6 +23,8 @@ An option is described by:
             evolve: HP gained; attack: knocks out the Active, wins the game; retreat: our
             Active's retreat cost and the bench's best ready damage; pick from their board:
             our Active knocks it out
+  copies    (v10) copies of the source card that are ours in hand, in play and in the discard, and
+            whether it is the last one in hand and play: a spare copy can go, the last one can't
 """
 
 import value_features as vf
@@ -51,7 +53,8 @@ OPT_NAMES = ([f"k_{k}" for k in KINDS] + [f"ctx_{c}" for c in CONTEXTS] + ["ctx_
              + ["tgt_present", "tgt_active", "tgt_bench", "tgt_mine", "tgt_hp", "tgt_hp_frac", "tgt_prizes",
                 "tgt_stage", "tgt_energy", "tgt_ready", "tgt_missing", "tgt_dmg"]
              + ["att_pays", "att_completes", "att_useless", "evo_hp_gain", "atk_ko", "atk_wins", "atk_dmg",
-                "ret_cost", "ret_bench_best", "ret_active_ready", "pick_ko"])
+                "ret_cost", "ret_bench_best", "ret_active_ready", "pick_ko"]
+             + ["src_copies_hand", "src_copies_play", "src_copies_discard", "src_last_copy"])
 N_OPT = len(OPT_NAMES)
 
 
@@ -202,6 +205,22 @@ def _effects(obs: dict, o: dict, src, tgt, p: int, me: int) -> list[float]:
     return [pays, completes, useless, evo, ko, wins, dmg, ret_cost, ret_bench, act_ready, pick_ko]
 
 
+def _copies(obs: dict, src: dict | None, mine: bool, me: int) -> list[float]:
+    """v10: our copies of the source card's id in hand, in play, in the discard; last copy flag."""
+    cid = (src or {}).get("id")
+    if not mine or cid is None:
+        return [0.0] * 4
+    pl = obs["current"]["players"][me]
+
+    def count(cards) -> int:
+        return sum(1 for c in cards or [] if isinstance(c, dict) and c.get("id") == cid)
+
+    hand = count(pl.get("hand"))
+    play = count(pl.get("active")) + count(pl.get("bench"))
+    disc = count(pl.get("discard"))
+    return [min(hand, 4) / 4, min(play, 4) / 4, min(disc, 4) / 4, float(hand + play == 1)]
+
+
 def option_features(obs: dict, i: int, me: int | None = None) -> list[float]:
     """The vector of option i of obs['select'] (OPT_NAMES)."""
     sel = obs["select"]
@@ -218,6 +237,7 @@ def option_features(obs: dict, i: int, me: int | None = None) -> list[float]:
     f += _src_feats(src, zone, src_mine)
     f += _tgt_feats(obs, tgt, p, me)
     f += _effects(obs, o, src, tgt, p, me)
+    f += _copies(obs, src, src_mine, me)
     return f
 
 
@@ -241,6 +261,44 @@ def multi_pick(obs: dict) -> bool:
     cur = obs.get("current")
     return bool(sel and cur and cur.get("players") and (sel.get("maxCount") or 0) >= 2
                 and len(sel.get("option") or []) >= 2)
+
+
+# v10 learned pick count: one row per possible count k at a multi-card pick.
+CNT_NAMES = ([f"ctx_{c}" for c in CONTEXTS] + ["ctx_other"]
+             + ["k", "k_rel", "k_is_min", "k_is_max", "k_frac", "n_options", "min_count", "max_count",
+                "basics", "k_over_basics", "pokemon", "ex"])
+N_CNT = len(CNT_NAMES)
+
+
+def count_range(obs: dict) -> list[int]:
+    """The counts a multi-card pick allows: minCount .. min(maxCount, options)."""
+    sel = obs["select"]
+    n = len(sel["option"])
+    lo, hi = sel.get("minCount") or 0, min(sel.get("maxCount") or 0, n)
+    return list(range(lo, hi + 1)) if hi >= lo else []
+
+
+def count_features(obs: dict, me: int | None = None) -> list[list[float]]:
+    """One vector per count in count_range(obs) (CNT_NAMES): the context, k against the limits and
+    the options, and how many options are Basic Pokémon / Pokémon / Pokémon ex (bench picks)."""
+    sel, cur = obs["select"], obs["current"]
+    me = cur["yourIndex"] if me is None else me
+    n = len(sel["option"])
+    ks = count_range(obs)
+    lo, hi = (ks[0], ks[-1]) if ks else (0, 0)
+    basics = mons = exes = 0
+    for o in sel["option"]:
+        src = _source_target(obs, o, me)[0]
+        row = vf.table().get((src or {}).get("id"))
+        if row and row[vf.K_KIND] == POKEMON:
+            mons += 1
+            basics += row[vf.K_STAGE] == 0
+            exes += row[vf.K_PRIZES] >= 2
+    ctx = sel.get("context")
+    head = [float(ctx == c) for c in CONTEXTS] + [float(ctx not in CONTEXTS)]
+    return [head + [min(k, 10) / 10, (k - lo) / max(1, hi - lo), float(k == lo), float(k == hi), k / max(1, n),
+                    min(n, 20) / 20, min(lo, 10) / 10, min(hi, 10) / 10, min(basics, 10) / 10,
+                    float(k > basics), min(mons, 10) / 10, min(exes, 10) / 10] for k in ks]
 
 
 def covered(obs: dict) -> bool:

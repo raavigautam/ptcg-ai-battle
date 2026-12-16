@@ -319,6 +319,13 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-16 · Two agents in one process shared helper modules by name.** `run_matches.py` loads
+  both agents into one Python process; the second agent's `import policy_features` (or `search_core`)
+  got the first agent's module from `sys.modules`. It hadn't mattered (v8 and v9 ship identical
+  helpers), but v10 vs v9 would have played v9 with v10's features, and its weights would have failed
+  to load, so v9 would have played the generic fallback without an error. Found while freezing v9.
+  Now: the loader gives each agent its own copies (`tests/test_run_matches_loader.py`).
+
 - **2026-12-15 · One timed-out file failed a 5,000-file fetch.** `fetch_runs.py get` stopped on
   the bucket's first HTTP 408, so the search diagnostics never ran. Now: each file is retried
   4 times, and `get <run> logs replays/<folder>` downloads only what a tool needs.

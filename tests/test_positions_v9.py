@@ -118,7 +118,7 @@ def test_multi_card_picks_take_the_policy_top_k_with_the_fallback_count(monkeypa
     o = main_position()
     o["select"].update(maxCount=2, context=5)  # a bench pick: the fallback takes all allowed (2)
     assert real_core.generic_choice(o) == [0, 1]
-    assert v9.agent(o, {}) == [2, 0] and v9.LAST_REASON == "policy multi"
+    assert v9.agent(o, {}) == [2, 0] and v9.LAST_REASON == "policy multi (fallback count 2)"
     o["select"].update(minCount=1, maxCount=3, context=8)  # a discard: the fallback takes as few as allowed (1)
     assert v9.agent(o, {}) == [2]
     o["select"].update(minCount=0)  # nothing has to go: nothing goes, as the fallback plays it

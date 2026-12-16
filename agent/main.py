@@ -56,8 +56,8 @@ GO_FIRST = True
 
 _deck_cache = None
 
-# Parts switched off, for A/B tests only (policy_model, policy_multi, policy_rollout, search,
-# round_reset).
+# Parts switched off, for A/B tests only (policy_model, policy_multi, policy_count, policy_rollout,
+# search, round_reset).
 # Kaggle never sets it, so a submission always runs everything.
 OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
 
@@ -159,17 +159,32 @@ def fallback(obs: dict) -> list[int]:
     return search_core.generic_choice(obs)
 
 
+def pick_count(obs: dict) -> tuple[int, str]:
+    """How many cards a multi-card pick takes: the v10 count model's k (unless
+    AGENT_OFF=policy_count), else as many as the generic fallback takes (all it may for bench
+    and search picks, as few as it may for discards and costs)."""
+    sel = obs["select"]
+    model = policy()
+    if model is not None and "policy_count" not in OFF:
+        try:
+            k = model.count(obs)
+        except Exception:  # noqa: BLE001 - a count failure falls back to the fallback's count
+            k = None
+        if isinstance(k, int) and sel["minCount"] <= k <= min(sel["maxCount"], len(sel["option"])):
+            return k, "count"
+    return len(fallback(obs)), "fallback count"
+
+
 def policy_choice(obs: dict) -> tuple[list[int], str]:
     """The policy's move: its top option at a single pick; at a multi-card pick its top k
-    options, k = how many the generic fallback would take (all it may for bench and search
-    picks, as few as it may for discards and costs). Else the generic fallback."""
+    options (pick_count). Else the generic fallback."""
     ranked = policy_rank(obs)
     if ranked:
         if policy_features.learnable(obs):
             return [ranked[0]], "policy"
-        k = len(fallback(obs))
-        if k:
-            return ranked[:k], "policy multi"
+        k, how = pick_count(obs)
+        if k or how == "count":
+            return ranked[:k], f"policy multi ({how} {k})"
     return fallback(obs), "generic"
 
 

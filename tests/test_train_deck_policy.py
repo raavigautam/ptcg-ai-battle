@@ -30,7 +30,7 @@ def teardown_function():
 
 def args(**kw):
     base = {"hidden": "16", "epochs": 30, "batch": 32, "lr": 3e-3, "l2": 0.0, "patience": 30, "val_frac": 0.25,
-            "seed": 0, "temp": 100.0}
+            "seed": 0, "temp": 100.0, "count_hidden": "8"}
     return SimpleNamespace(**{**base, **kw})
 
 
@@ -55,7 +55,7 @@ def test_trainer_learns_a_simple_expert_and_the_export_matches_the_shipped_model
     m = pm.PolicyModel.load(path)
     o = tpm.position()
     assert m.ranking(o)[0] == 0  # attach to the Active
-    assert (tmp_path / "policy_report.md").read_text().startswith("# v9 policy training report")
+    assert (tmp_path / "policy_report.md").read_text().startswith("# v9/v10 policy training report")
 
 
 def test_softmax_target_puts_mass_on_searched_options_only():
@@ -169,12 +169,16 @@ def test_mode_a_learns_multi_card_picks_as_a_spread_target(monkeypatch):
     o["select"].update(maxCount=3, minCount=0, context=5)
     rep["steps"][2][0]["action"] = [4, 1]
     rows, _ = tdp.kaggle_decisions(rep, ours, 45, set(), 7)
-    assert len(rows) == 1
-    r = rows[0]
+    assert [r.get("kind") for r in rows] == [None, "count"]
+    r, c = rows
+    assert c["k"] == 2 and c["label"] == 2 and c["base"] == 2  # counts 0..3: the player and the fallback took 2
     assert r["picks"] == [1, 4] and r["base_picks"] == [0, 1] and r["base"] is None
     assert r["target"][1] == r["target"][4] == 0.5 and sum(r["target"]) == 1.0
     rep["steps"][2][0]["action"] = [1, 1]  # duplicates: not a valid answer, dropped
     assert tdp.kaggle_decisions(rep, ours, 45, set(), 7)[0] == []
+    rep["steps"][2][0]["action"] = []  # "pick none" teaches the count model only
+    rows, _ = tdp.kaggle_decisions(rep, ours, 45, set(), 7)
+    assert [(r.get("kind"), r["k"]) for r in rows] == [("count", 0)]
 
 
 def test_multi_card_picks_are_scored_as_sets():
@@ -216,3 +220,25 @@ def test_discard_report_counts_pokemon_ex_picked():
     m = tdp.evaluate(Model(), S, O, seg, meta, [0])["multi ctx 8 discard"]
     assert m["set_play"] == 1.0 and m["base_set"] == 0.0
     assert m["ex_player"] == 0.0 and m["ex_policy"] == 0.0 and m["ex_base"] == 1.0
+
+
+def test_count_model_learns_how_many_and_ships_in_the_weights(tmp_path, monkeypatch):
+    """Players bench exactly one card when 2 are allowed; the count model must learn it and beat
+    the fallback's take-all, and the shipped PolicyModel must read the c_* arrays."""
+    monkeypatch.setattr(tdp, "OUT", tmp_path)
+    monkeypatch.setattr(tdp, "base_picks", lambda obs: list(range(obs["select"]["maxCount"])))
+    rows = []
+    for ep in range(240):
+        o = tpm.position()
+        o["select"].update(minCount=0, maxCount=1 + ep % 3, context=5)
+        rows.append(tdp.compact(tdp.count_record(o, 1, tdp.SRC_KAGGLE, ep)))
+        rows.append(tdp.compact(tdp.record(o if ep % 2 else tpm.position(), 0, None, 0, tdp.SRC_KAGGLE, ep)))
+    path = tdp.fit([r for r in rows if r], args(epochs=40), [1] * 60, "test")
+    m = pm.PolicyModel.load(path)
+    o = tpm.position()
+    o["select"].update(minCount=0, maxCount=3, context=5)
+    assert m.count(o) == 1
+    text = (tmp_path / "policy_report.md").read_text()
+    assert "v10 pick count" in text
+    res = json.loads((tmp_path / "policy_report.json").read_text())["held_out"]
+    assert res["count all"]["model"] > res["count all"]["fallback"]

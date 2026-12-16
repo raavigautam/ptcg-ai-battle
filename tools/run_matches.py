@@ -109,11 +109,20 @@ def load_like_kaggle(path: str) -> dict:
     """
     code = compile(Path(path).read_text(), path, "exec")
     env: dict = {}
-    sys.path.append(str(Path(path).parent))
+    folder = Path(path).parent
+    # Each agent gets its own copy of its helper modules (policy_features, search_core...): Kaggle
+    # runs each agent alone, but here two agents share one process and sys.modules would hand the
+    # second agent the first one's modules of the same name (v10 vs v9 differ in policy_features).
+    own = {p.stem for p in folder.glob("*.py")} - {"main"}
+    saved = {m: sys.modules.pop(m) for m in list(sys.modules) if m in own}
+    sys.path.insert(0, str(folder))
     try:
         exec(code, env)  # noqa: S102 - same loading as Kaggle, own agent files only
     finally:
-        sys.path.pop()
+        sys.path.remove(str(folder))
+        for m in own:
+            sys.modules.pop(m, None)
+        sys.modules.update(saved)
     callables = [v for v in env.values() if callable(v)]
     if not callables:
         raise RuntimeError(f"{path} defines no callable")

@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (v9: deck switch to the Ogerpon / Kangaskhan toolbox, generic agent, Mode A memory-safe records).
+Last updated: 2026-12-16 (v10: learned pick count in the trainer; runner isolates agents' helper modules; sub-v9).
 
 ## 1. Why it's built this way
 
@@ -331,6 +331,12 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: v10 ([strategy](strategy/v10.md), [record](../evals/2026-12-16_v10-build.md)): `tools/run_matches.py`
+  gives each agent its own copies of its helper modules (`sys.modules` had handed the second agent the
+  first one's `policy_features`, `search_core`...; no effect so far, v8 and v9 ship identical helpers).
+  `train_deck_policy.py` also trains a pick-count model (`--count-hidden`, `c_*` arrays in the same
+  weights file) on Mode A's multi-card answers and reports count accuracy. `agents/v9` freezes sub-v9.
 
 - 2026-12-16: `train_deck_policy.py` Mode A also learns multi-card picks (discards, bench, search
   targets) and reports them apart as exact sets, with a second offline gate; a multi-card record keeps
