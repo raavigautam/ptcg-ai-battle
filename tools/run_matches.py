@@ -29,6 +29,10 @@ matches: 2k and 2k+1 get the same seeds with seats swapped. Each worker first ch
 the same seed replays the same game, and stops the run if not. The summary adds the paired
 win rate and its pair-based 95% margin. Use an even -n.
 
+--search-inputs keeps each decision's `search_begin_input` (the engine's compact position) in
+the replay, so tools/turn_regret.py can restart searches from recorded positions offline (v11
+step 1). Replays grow a few times; use it only for runs that feed the regret probe.
+
 Needs the engine built for this machine in data/local/cg: run ./scripts/build_engine.sh.
 """
 
@@ -82,6 +86,23 @@ class Agent:
             self.config = {"__raw_path__": path}
             fn = self.module["__agent__"]
             self.fn = lambda o: fn(o, self.config) if fn.__code__.co_argcount >= 2 else fn(o)
+            self._watch_search()
+
+    def _watch_search(self) -> None:
+        """v11 step 1 (measurement only, play unchanged): agents without LAST_SEARCH (v7, v8) still
+        log every search through search_core.log_search; keep the last record so the replay gets
+        the search's prediction (mean leaf score per candidate) for every searched decision."""
+        core = self.module.get("search_core")
+        if core is None or not callable(getattr(core, "log_search", None)) or "LAST_SEARCH" in self.module:
+            return
+        original = core.log_search
+        self._last_log = None
+
+        def log_search(rec, _orig=original):
+            self._last_log = rec
+            return _orig(rec)
+
+        core.log_search = log_search
 
     def deck(self) -> list[int]:
         if self.module is None:
@@ -89,15 +110,28 @@ class Agent:
         return self.fn({"select": None, "logs": [], "current": None})
 
     def act(self, obs: dict) -> tuple[list[int], str]:
+        self._last_log = None
         choice = self.fn(obs)
         reason = self.module.get("LAST_REASON", "") if self.module else self.spec
         return choice, reason
+
+    def prediction(self) -> dict | None:
+        """v11 step 1: the agent's own chain prediction for the turn it is planning, if it publishes one
+        as LAST_PREDICTION (damage, ko, prizes, reply_prizes, win; tools/turn_metrics.py scores it)."""
+        pred = self.module.get("LAST_PREDICTION") if self.module else None
+        return pred if isinstance(pred, dict) else None
 
     def search_info(self) -> dict | None:
         """v9: the agent's record of the search it ran for its last move (LAST_SEARCH:
         candidates, mean leaf scores, v6's move), kept in the replay as Mode B's teacher."""
         info = self.module.get("LAST_SEARCH") if self.module else None
-        return info if isinstance(info, dict) else None
+        if isinstance(info, dict):
+            return info
+        rec = getattr(self, "_last_log", None)
+        if isinstance(rec, dict) and rec.get("means"):
+            return {"cands": rec.get("candidates"), "means": rec["means"], "base": rec.get("v6"),
+                    "chosen": rec.get("chosen"), "worlds": rec.get("worlds", 0), "source": "log_search"}
+        return None
 
 
 def load_like_kaggle(path: str) -> dict:
@@ -130,12 +164,13 @@ def load_like_kaggle(path: str) -> dict:
     return env
 
 
-def obs_view(obs: dict) -> dict:
-    """What a replay line keeps of an observation (drops the engine's search blob)."""
-    return {k: v for k, v in obs.items() if k != "search_begin_input"}
+def obs_view(obs: dict, keep_input: bool = False) -> dict:
+    """What a replay line keeps of an observation (drops the engine's search blob unless
+    `keep_input`, --search-inputs)."""
+    return {k: v for k, v in obs.items() if keep_input or k != "search_begin_input"}
 
 
-def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
+def play_game(game, agents, decks, reverse, log, seed=None, round_no=None, keep_input=False):
     """Play one game. Returns (winner index or 2 for draw, error_player or None, stats).
 
     `round_no` is added to every observation as `current.round`, as Kaggle does (1, 2, 3 in a
@@ -167,9 +202,10 @@ def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
             if reason.startswith("fallback"):
                 stats["fallbacks"][p] += 1
             searched = agents[p].search_info()
+            pred = agents[p].prediction()
             log({"event": "decision", "player": p, "turn": obs["current"]["turn"],
-                 "choice": choice, "reason": reason, "ms": round(dt_ * 1000, 2), "obs": obs_view(obs),
-                 **({"search": searched} if searched else {})})
+                 "choice": choice, "reason": reason, "ms": round(dt_ * 1000, 2), "obs": obs_view(obs, keep_input),
+                 **({"search": searched} if searched else {}), **({"pred": pred} if pred else {})})
             try:
                 obs = game.battle_select(choice)
             except Exception:  # noqa: BLE001 - any agent failure loses the match
@@ -183,7 +219,7 @@ def play_game(game, agents, decks, reverse, log, seed=None, round_no=None):
         game.battle_finish()
 
 
-def play_match(game, agents, bo, log, seeds=None):
+def play_match(game, agents, bo, log, seeds=None, keep_input=False):
     """Best-of-`bo` match. Returns (wins per player, draws, error_player, per-game stats).
 
     `seeds(g)` gives game g's engine seed when the engine is seeded (--engine-seed)."""
@@ -195,7 +231,8 @@ def play_match(game, agents, bo, log, seeds=None):
             break
         lines = []
         winner, err, stats = play_game(game, agents, decks, reverse=g % 2 != 0, log=lines.append,
-                                       seed=seeds(g) if seeds else None, round_no=g + 1)
+                                       seed=seeds(g) if seeds else None, round_no=g + 1,
+                                       keep_input=keep_input)
         games.append({"game": g, "winner": winner, "error_player": err, **stats})
         log(g, winner, lines)
         if err is not None:
@@ -230,7 +267,7 @@ _W: dict = {}
 
 
 def init_worker(a: str, b: str, bo: int, replays: str, replay_dir: Path, seed: int | None,
-                engine_seed: int | None = None):
+                engine_seed: int | None = None, search_inputs: bool = False):
     if seed is None:
         random.seed()  # fresh entropy: forked workers would otherwise share one random state
     if engine_seed is not None:
@@ -242,7 +279,8 @@ def init_worker(a: str, b: str, bo: int, replays: str, replay_dir: Path, seed: i
     else:
         game = load_engine()
     _W.update(game=game, agents=[Agent(a, 0), Agent(b, 1)], bo=bo, replays=replays,
-              replay_dir=replay_dir, seed=seed, engine_seed=engine_seed, seed_checked=True)
+              replay_dir=replay_dir, seed=seed, engine_seed=engine_seed, seed_checked=True,
+              search_inputs=search_inputs)
 
 
 def run_match(m: int) -> dict:
@@ -265,13 +303,15 @@ def run_match(m: int) -> dict:
 
     es = _W.get("engine_seed")
     seeds = (lambda g: seeded_engine.game_seed(es, m // 2, g)) if es is not None else None
-    wins, draws, err, games = play_match(_W["game"], seated, _W["bo"], log, seeds)
+    wins, draws, err, games = play_match(_W["game"], seated, _W["bo"], log, seeds,
+                                         keep_input=_W.get("search_inputs", False))
     return {"m": m, "a_seat": a_seat, "wins": wins, "draws": draws, "err": err, "games": games}
 
 
 def run_all(args, replay_dir: Path, workers: int):
     """Yield each match's result as it finishes (in order when workers == 1)."""
-    init_args = (args.a, args.b, args.bo, args.replays, replay_dir, args.seed, args.engine_seed)
+    init_args = (args.a, args.b, args.bo, args.replays, replay_dir, args.seed, args.engine_seed,
+                 args.search_inputs)
     if workers == 1:
         init_worker(*init_args)
         for m in range(args.matches):
@@ -295,6 +335,8 @@ def main():
                     help="seed for the starter bots' random choices (match m uses seed*1_000_003 + m)")
     ap.add_argument("--engine-seed", type=int, default=None,
                     help="seed the engine (local evals only) and pair matches 2k/2k+1 with seats swapped")
+    ap.add_argument("--search-inputs", action="store_true",
+                    help="keep search_begin_input in replays (for tools/turn_regret.py)")
     ap.add_argument("--workers", type=int, default=1,
                     help="processes to play matches in (default 1; 0 = all available CPUs)")
     args = ap.parse_args()
