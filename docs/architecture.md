@@ -335,6 +335,13 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-17: v11 submission script `scripts/submit_v11.sh` (`RUN=<step 3a run>`; Railway: Kaggle token, bucket
+  keys, card data): fetches that run's `reports/artifacts`, vendors `move_models/` + `deck_belief.json` into `agent/`
+  with `ft-849.npz` as our policy (`tools/v11_bundle.py vendor`, in the container only), checks the bundle, builds,
+  plays stage 3 (`N_FIRST` 6 vs `first` and `N_RANDOM` 3 vs `random`, two processes side by side,
+  `--fail-on-error`), gates on `tools/v11_bundle.py kenv` (searches scored leaves, 0 leaf and search errors, move
+  models and belief loaded, slowest game ≤ `MAX_GAME_S` 300 s of our time) and submits only then (`SUBMIT=0` stops
+  before). With full search a game may take up to ~240 s, so the gate is roughly 30-60 minutes.
 - 2026-12-17: v11 build ([record](../evals/2026-12-17_v11-build.md)): `scripts/build_submission.sh` runs
   `tools/v11_bundle.py check` on any folder with `move_policy.py` (the move models in `move_models/`, the deck
   belief and our deck's policy must ship and load; `ALLOW_NO_MOVE_MODELS=1` for test builds) and prints ms per

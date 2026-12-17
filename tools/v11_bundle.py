@@ -11,6 +11,11 @@
         PolicyModel; our deck's index entry has our modal list; policy_weights.npz is that entry's file
         (same bytes); deck_belief.json loads into a DeckBelief; card_table.json exists (the features).
         --allow-missing: a missing move_models/ or deck_belief.json is a warning (test builds only).
+    python tools/v11_bundle.py kenv <search log> [--runs logs/runs.jsonl] [--max-game-s 300]
+        Stage 3 gate on the search log written inside Kaggle's environment (SEARCH_SMOKE_LOG): exit 1
+        unless searches ran and scored leaves (whole-turn or 2-ply), with 0 leaf errors and 0 search
+        exceptions, the move models and deck belief were loaded, and every Kaggle-env game in --runs
+        took at most --max-game-s of our time.
     python tools/v11_bundle.py names [--folder agent]
         Prints deck.csv as `<count> <name> (id <id>)` lines from the card list (needs data/: Railway),
         for docs/deck.md.
@@ -147,6 +152,73 @@ def timing(pm, path: Path, deck: list[int]) -> None:
         print(f"policy timing failed: {type(e).__name__}: {e}")
 
 
+def kenv(log: Path, runs: Path, max_game_s: float) -> int:
+    from collections import Counter
+    ts = Counter()
+    two = Counter()
+    errors: Counter = Counter()
+    for line in log.read_text().splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("kind") == "turn_search":
+            ts["calls"] += 1
+            if r.get("skipped"):
+                continue
+            ts["searched"] += 1
+            ts["leaves"] += int(r.get("leaves") or 0)
+            ts["leaf_errors"] += int(r.get("leaf_errors") or 0)
+            ts["policy_errors"] += int(r.get("policy_errors") or 0)
+            ts["changed"] += int(bool(r.get("changed")))
+            ts["move_model"] += int(bool(r.get("move_model")))
+            ts["belief"] += int(bool(r.get("belief")))
+            ts["chain"] += int(bool(r.get("chain")))
+            errors.update({f"turn_search {k}": v for k, v in (r.get("errors") or {}).items()})
+        elif "leaf" in r:
+            two["searched"] += 1
+            leaf = r.get("leaf") or {}
+            two["leaves"] += int(leaf.get("n", 0)) + int(leaf.get("chain", 0))
+            two["leaf_errors"] += sum((leaf.get("errors") or {}).values())
+            two["move_model"] += int(bool(r.get("move_model")))
+            two["belief"] += int(bool(r.get("belief")))
+            errors.update({f"2-ply {k}": v for k, v in (r.get("errors") or {}).items()})
+    print(f"turn_search: {dict(ts)}")
+    print(f"2-ply search: {dict(two)}")
+    fails = []
+    searched = ts["searched"] + two["searched"]
+    if searched == 0 or ts["leaves"] + two["leaves"] == 0:
+        fails.append("no search scored any leaf")
+    if ts["leaf_errors"] + two["leaf_errors"]:
+        fails.append(f"{ts['leaf_errors'] + two['leaf_errors']} leaf errors")
+    if errors:
+        fails.append(f"search errors {dict(errors.most_common(5))}")
+    if ts["move_model"] + two["move_model"] < searched:
+        fails.append("move models not loaded in every search")
+    if ts["belief"] + two["belief"] < searched:
+        fails.append("deck belief not loaded in every search")
+    games = []
+    if runs.exists():
+        for line in runs.read_text().splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("env") == "kaggle":
+                games.append(r.get("game_s_max") or 0)
+                if r.get("errors_a"):
+                    fails.append(f"{r['errors_a']} agent errors vs {r.get('b')}")
+    print(f"Kaggle-env games: slowest per run {games} s (limit {max_game_s} s)")
+    if not games:
+        fails.append("no Kaggle-env run in " + str(runs))
+    elif max(games) > max_game_s:
+        fails.append(f"a game took {max(games)} s of our time")
+    for f in fails:
+        print(f"ERROR {f}")
+    print("v11 Kaggle-env check:", "FAILED" if fails else "OK")
+    return 1 if fails else 0
+
+
 def names(folder: Path) -> int:
     sys.path.insert(0, str(ROOT / "tools"))
     import deck_check
@@ -173,11 +245,17 @@ def main() -> int:
     c = sub.add_parser("check")
     c.add_argument("--folder", type=Path, default=ROOT / "agent")
     c.add_argument("--allow-missing", action="store_true")
+    k = sub.add_parser("kenv")
+    k.add_argument("log", type=Path)
+    k.add_argument("--runs", type=Path, default=ROOT / "logs" / "runs.jsonl")
+    k.add_argument("--max-game-s", type=float, default=300.0)
     nm = sub.add_parser("names")
     nm.add_argument("--folder", type=Path, default=ROOT / "agent")
     a = ap.parse_args()
     if a.cmd == "names":
         return names(a.folder)
+    if a.cmd == "kenv":
+        return kenv(a.log, a.runs, a.max_game_s)
     if a.cmd == "vendor":
         vendor(a.src, a.folder, a.policy)
         return 0

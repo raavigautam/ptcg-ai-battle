@@ -538,6 +538,8 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str):
                                 "kind": "turn_search", "turn": cur.get("turn"), "round": cur.get("round"),
                                 "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
                                 "multi": obs["select"]["maxCount"] > 1, "budget": round(budget, 3),
+                                "move_model": move_models() is not None, "chain": chain_on(),
+                                "belief": belief() is not None,
                                 "clock_s": round(clock, 3), "changed": found is not None and found != choice,
                                 **{k: v for k, v in info.items() if k != "prediction"}})
         if found is not None:
