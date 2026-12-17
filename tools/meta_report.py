@@ -76,7 +76,11 @@ def episode(spec: dict) -> dict:
         r = rewards[j] if j < len(rewards) else None
         seats.append({"deck": deck, "team": str(names[j]) if j < len(names) else "?",
                       "result": 1 if r == 1 else 0 if r == -1 else 0.5, "top": spec["top"]})
-    return {"seats": seats}
+    out = {"seats": seats}
+    if len(seats) == 2:  # one real matchup: main attacker vs main attacker, match result of seat 0
+        out["match"] = {"a": main_attacker(seats[0]["deck"]), "b": main_attacker(seats[1]["deck"]),
+                        "result": seats[0]["result"], "top": spec["top"]}
+    return out
 
 
 def summarize(seats: list[dict], min_seats: int, names: dict) -> list[dict]:
@@ -157,7 +161,7 @@ def main() -> int:
     names = card_names()
     index = sorted(csv_file(INDEX, "manifest.csv"), key=lambda r: r["date"], reverse=True)
     index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")]
-    seats, skipped, t0, used = [], collections.Counter(), time.time(), []
+    seats, skipped, t0, used, matches = [], collections.Counter(), time.time(), [], []
     for day in index:
         if len(used) == args.days:
             break
@@ -176,6 +180,8 @@ def main() -> int:
         with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
             for res in ex.map(episode, specs, chunksize=8):
                 seats += res.get("seats", [])
+                if "match" in res:
+                    matches.append(res["match"])
                 if "skip" in res or "error" in res:
                     skipped[res.get("skip") or res.get("error")] += 1
         print(f"  {day['date']}: {len(manifest)} episodes, {len(seats) - n0} seats", flush=True)
@@ -193,11 +199,37 @@ def main() -> int:
     for g in groups[:8]:
         print(f"DECK meta-{g['attacker']} {' '.join(map(str, g['best_top_deck'] or g['modal_deck']))}", flush=True)
     if args.write_decks:
-        write_decks(groups, args.write_decks, args.decks_k, args.min_share, summary)
+        write_decks(groups, args.write_decks, args.decks_k, args.min_share, summary, matches)
     return 0
 
 
-def write_decks(groups: list[dict], folder: Path, k: int, min_share: float, summary: dict) -> None:
+def matchup_matrix(matches: list[dict], attackers: list[int]) -> list[dict]:
+    """The real deck-vs-deck results among the field decks (v11 step 0's check): for each ordered pair
+    (a, b), a != b, a's match win rate against b over every real match between them (draws count half),
+    with its 95% margin, overall and in each day's top half. Mirrors are left out."""
+    keep = set(attackers)
+    tally: dict[tuple, list] = collections.defaultdict(lambda: [0.0, 0, 0.0, 0])
+    for m in matches:
+        a, b, r = m["a"], m["b"], m["result"]
+        if a not in keep or b not in keep or a == b:
+            continue
+        for x, y, rx in ((a, b, r), (b, a, 1 - r)):
+            t = tally[(x, y)]
+            t[0] += rx
+            t[1] += 1
+            if m["top"]:
+                t[2] += rx
+                t[3] += 1
+    out = []
+    for (a, b), (w, n, tw, tn) in sorted(tally.items()):
+        _, margin = wilson(w, n)
+        out.append({"a": a, "b": b, "matches": n, "win_rate": round(w / n, 4), "margin95": round(margin, 4),
+                    "top_matches": tn, "top_win_rate": round(tw / tn, 4) if tn else None})
+    return out
+
+
+def write_decks(groups: list[dict], folder: Path, k: int, min_share: float, summary: dict,
+                matches: list[dict] | None = None) -> None:
     """The field the calibrated test plays (v11 step 0): the k most-played archetypes, each as its most
     common exact list (what an opponent of that archetype most likely brings), weighted by field share."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -213,11 +245,17 @@ def write_decks(groups: list[dict], folder: Path, k: int, min_share: float, summ
     total = sum(d["share"] for d in decks) or 1
     for d in decks:
         d["weight"] = round(d["share"] / total, 4)  # share renormalised over the decks kept
-    (folder / "meta.json").write_text(json.dumps({"days": summary["days"], "decks": decks}, indent=1))
+    matrix = matchup_matrix(matches or [], [d["attacker"] for d in decks])
+    (folder / "meta.json").write_text(json.dumps({"days": summary["days"], "decks": decks, "matchups": matrix},
+                                                 indent=1))
     print(f"Wrote {len(decks)} meta decks to {folder} (field share covered {total:.1%})", flush=True)
     for d in decks:
         print(f"META {d['file']} weight {d['weight']:.3f} seats {d['seats']} win {d['win_rate']:.3f}  "
               f"{' '.join((folder / d['file']).read_text().split())}", flush=True)
+    for m in matrix:
+        top = f"top {m['top_win_rate']:.3f} over {m['top_matches']}" if m["top_matches"] else "top -"
+        print(f"MATCHUP {m['a']} vs {m['b']}: {m['win_rate']:.3f} ± {m['margin95']:.3f} over {m['matches']} matches, "
+              f"{top}", flush=True)
 
 
 if __name__ == "__main__":
