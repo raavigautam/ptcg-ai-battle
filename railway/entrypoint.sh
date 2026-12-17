@@ -6,7 +6,8 @@
 #   REFRESH_DATA=1   wipe data/ and download again (after Kaggle updates the data)
 #   S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY   the Railway bucket;
 #               when set, the bucket is checked before the run (exit 3 if unreachable) and
-#               logs/ and replays/ are uploaded to runs/<run id>/ at the end
+#               logs/ and reports/ are checkpointed every CHECKPOINT_MIN (10) minutes and on stop;
+#               logs/, replays/ and reports/ are uploaded to runs/<run id>/ at the end
 # Credentials are only checked for presence, never printed. No `set -x` here: it would echo them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -44,7 +45,29 @@ echo "Run id: $RUN_ID"
 echo "Running: $RUN_CMD"
 mkdir -p logs
 status=0
-bash -c "$RUN_CMD" 2>&1 | tee logs/console.log || status=$?
+
+# Checkpoints: logs/ and reports/ (weights, reports, data) go to the bucket every CHECKPOINT_MIN
+# minutes while RUN_CMD runs, and once more if the container is stopped (a new deployment replaces
+# this one with SIGTERM), so a stopped run keeps what it had made. Scripts also call
+# `python railway/upload_results.py checkpoint "$RUN_ID"` right after an important step.
+checkpoint_pid=""
+if [[ -n "${S3_BUCKET:-}" ]]; then
+  ( while sleep "$(( ${CHECKPOINT_MIN:-10} * 60 ))"; do
+      timeout 600 python railway/upload_results.py checkpoint "$RUN_ID" || echo "Checkpoint failed (will retry)."
+    done ) &
+  checkpoint_pid=$!
+  on_stop() {
+    echo "Stopping: uploading a last checkpoint."
+    kill "$checkpoint_pid" 2>/dev/null || true
+    timeout 60 python railway/upload_results.py checkpoint "$RUN_ID" || true
+    exit 143
+  }
+  trap on_stop TERM INT
+fi
+bash -c "$RUN_CMD" 2>&1 | tee logs/console.log &
+wait $! || status=$?
+if [[ -n "$checkpoint_pid" ]]; then kill "$checkpoint_pid" 2>/dev/null || true; fi
+trap - TERM INT
 
 # Replay viewer pages for every replay folder this run wrote (a failure here never fails the run).
 for d in replays/*/; do

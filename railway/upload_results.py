@@ -106,6 +106,55 @@ def upload(run_id: str, root: Path = ROOT) -> tuple[int, list[str]]:
     return len(files) + len(viewers), viewers
 
 
+CHECKPOINT_STATE = "logs/.checkpoint_state.json"
+
+
+def checkpoint(run_id: str, root: Path = ROOT) -> tuple[int, list[tuple[str, str]]]:
+    """Upload what changed in logs/ and reports/ since the last checkpoint (replays wait for the end:
+    thousands of files). Returns (files uploaded, private links to new or changed artifacts). Runs in
+    the background every few minutes and from scripts right after a step that produces something
+    worth keeping (trained weights, a report), so a run stopped part-way loses at most minutes."""
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    state_path = root / CHECKPOINT_STATE
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    changed = []
+    for folder in ("logs", "reports"):
+        for p in sorted((root / folder).rglob("*")):
+            if not p.is_file() or p == state_path or p.name == "index-private.html":
+                continue
+            st = p.stat()
+            sig = [st.st_size, int(st.st_mtime)]
+            rel = p.relative_to(root).as_posix()
+            if state.get(rel) != sig:
+                changed.append((p, rel, sig))
+    put_all(s3, bucket, run_id, [p for p, _, _ in changed], root)
+    for _, rel, sig in changed:
+        state[rel] = sig
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    links = [(p.name, private_link(s3, bucket, key_for(run_id, p, root))) for p, rel, _ in changed
+             if rel.startswith("reports/artifacts/")]
+    return len(changed), links
+
+
+def run_links(run_id: str, folder: str) -> list[tuple[str, str]]:
+    """Private links to every file an earlier run left under <folder> in the bucket (checkpoints
+    included), so a session can bank on a stopped run's outputs."""
+    s3, bucket = client(), os.environ["S3_BUCKET"]
+    prefix = f"runs/{run_id}/{folder.strip('/')}/"
+    out, token = [], None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": prefix, **({"ContinuationToken": token} if token else {})}
+        resp = s3.list_objects_v2(**kw)
+        out += [(o["Key"][len(prefix):], private_link(s3, bucket, o["Key"])) for o in resp.get("Contents", [])]
+        if not resp.get("IsTruncated"):
+            return out
+        token = resp.get("NextContinuationToken")
+
+
 def gemini_links(run_id: str, root: Path = ROOT) -> list[tuple[str, str]]:
     """Private links to this run's Gemini records (reports/gemini/*.md), so a Claude session
     can download them exactly and commit them to docs/gemini/ (the log reorders lines)."""
@@ -137,6 +186,16 @@ if __name__ == "__main__":
             print(f"Gemini record {name} (private link, valid 7 days): {url}", flush=True)
         for name, url in artifact_links(sys.argv[2]):
             print(f"Artifact {name} (private link, valid 7 days): {url}", flush=True)
+    elif sys.argv[1:2] == ["checkpoint"] and len(sys.argv) == 3:
+        n, links = checkpoint(sys.argv[2])
+        print(f"Checkpoint: {n} new or changed files uploaded to runs/{sys.argv[2]}/", flush=True)
+        for name, url in links:
+            print(f"Artifact {name} (private link, valid 7 days): {url}", flush=True)
+    elif sys.argv[1:2] == ["links"] and len(sys.argv) in (3, 4):
+        # Links to an earlier (or stopped) run's files: links <run id> [folder, default reports/artifacts]
+        folder = sys.argv[3] if len(sys.argv) == 4 else "reports/artifacts"
+        for name, url in run_links(sys.argv[2], folder):
+            print(f"{folder}/{name} (private link, valid 7 days): {url}", flush=True)
     elif sys.argv[1:2] == ["gemini-links"] and len(sys.argv) == 3:
         # Links to an earlier run's Gemini records, straight from the bucket.
         s3, bucket = client(), os.environ["S3_BUCKET"]

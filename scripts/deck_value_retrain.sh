@@ -23,11 +23,13 @@ else
   python tools/extract_value_features.py --whole-day --days "$DAYS" --episodes 100000 --top-frac "$TOP" \
     --bucket-games "$BUCKET" --anchors "$ANCHORS" --name "$NAME" --max-minutes 90
   DATA="logs/value_data/$NAME.npz"
+  ./scripts/checkpoint.sh  # bank the extracted data
 fi
 REPORT_ARGS=()
 [[ -n "$REPORT_ANCHORS" ]] && REPORT_ARGS=(--report-anchors "$REPORT_ANCHORS")
 python tools/train_value_model.py "$DATA" --groups "$FEATURE_GROUPS" --baseline "$BASE/value_weights.npz" \
   "${REPORT_ARGS[@]}"
+./scripts/checkpoint.sh  # bank the weights and report before the long A/Bs
 
 # candidate: BASE with the deck-specific value model
 CAND=/tmp/deckvalue_candidate
