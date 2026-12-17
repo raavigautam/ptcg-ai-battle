@@ -93,6 +93,41 @@ gauge counts the page cache of reading ~8 GB of zips, which the kernel reclaims,
 Progress lines now print the cgroup's anon memory and file cache apart, the parent's RSS, and which filesystem
 holds the zips (a tmpfs `/tmp` would keep them in RAM).
 
-## Results
+## Results: run `20261217-155431_2c144a62-cac6-44` (`18cec87`, `--episode-half pilot`)
 
-Pending.
+Test day 2026-12-16, training days 2026-12-15 back to 2026-12-02, pilot half of the training episodes
+(25,632 training seats), 2,000 generalist seat-matches, 300 per field deck. `HELD_OUT 140,849`; field as in the
+killed run. Memory: the run finished without being killed (gauge 5.6-7.8 GB; see above).
+
+**Generalist size sweep** (validation top-1 on held-back training episodes, every decision with 2+ options):
+
+| model | hidden | params | val top-1 | train time |
+|---|---|---|---|---|
+| gen-1 | 128-64 | 32k | 0.5462 | 1,426 s |
+| gen-0 | 256-128-64 | 88k | 0.5506 | 1,797 s |
+| gen-2 | 512-256-128 | 258k | 0.5506 | — |
+| gen-3 | 1024-512-256 | 844k | **0.5607** | 5,655 s |
+
+Size gives little: 32k to 258k parameters moved validation top-1 by 0.4 points, and 844k added 1.0 more at
+three times the training time. The owner chose the 844k size for the next runs.
+
+**Fine-tuned from gen-3 vs separate per-deck models** (test day, per field deck, coordinator's summary):
+
+| deck (main attacker) | 756 | 678 | 121 | 272 | 96 | 1406 |
+|---|---|---|---|---|---|---|
+| fine-tuned (ft-*) test top-1 | 0.574 | 0.604 | 0.568 | 0.530 | 0.595 | 0.605 |
+
+Separate small models (arch-*) scored 0.50-0.58 on the same decisions: fine-tuning from the generalist wins on
+every deck. Against the forum post's 70.8% on all decisions, we are ~10-17 points short, with an MLP over our
+hand-made features on CPU (theirs: a 1.4M-parameter Transformer, 9.38M decisions).
+
+**Step 0 field check:** stopped at 15 of 28 pairs (owner: no trust in this eval yet; submit and check); partial
+results banked with the run.
+
+**Pending (report link requested):** deck belief at turn 2 / turn 4 / end of game 1, hidden-card scores, the
+learning curve, whole-turn agreement, seen vs new teams, ms per decision, and the arch-* numbers per deck.
+
+## Next
+
+The agent-side run (`--episode-half agent --held-out 140`, 1024-512-256, `--finetune`) started on main `e6efe50`
+(deployment `587a9bd1`): it gives `ft-849`, the v11 agent's own policy for Mega Lopunny ex (v11 §14).
