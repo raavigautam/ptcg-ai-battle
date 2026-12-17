@@ -171,3 +171,20 @@ def test_daily_turns_rebuilds_an_episode_and_keeps_search_inputs(tmp_path):
     got = daily_turns.write_game(tmp_path / "e1_g0.jsonl.gz", games[0], {"episode": 1})
     assert got == {"decisions": 1, "with_input": 1}
     assert daily_turns.episode_games({**replay, "statuses": ["DONE", "ERROR"]}) == []
+
+
+def test_move_models_play_each_side_with_its_own_deck():
+    class MP:
+        def policy_for(self, deck):
+            return ("model", deck[0])
+
+    class Core:
+        generic_choice = "generic"
+
+    tr._W.pop("move_policy", None)
+    assert tr.side_policies(Core(), lambda: "agent", [[1], [2]], 0) == ("agent", "generic")
+    tr._W["move_policy"] = MP()
+    try:
+        assert tr.side_policies(Core(), lambda: "agent", [[1], [2]], 1) == (("model", 2), ("model", 1))
+    finally:
+        tr._W.pop("move_policy", None)

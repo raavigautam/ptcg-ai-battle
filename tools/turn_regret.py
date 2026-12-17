@@ -95,10 +95,18 @@ def agent_parts(folder: str | None):
     return core, factory
 
 
-def play_out(core, api, root, option: int, me: int, turn: int, factory, before: dict, judge) -> dict:
+def side_policies(core, factory, decks: list, seat: int):
+    """(ours, theirs) for one rollout: with --move-models, step 3a's move model for each side's own
+    deck (tools/move_policy.py); else the agent's or generic policy for us and generic_choice for them."""
+    mp = _W.get("move_policy")
+    if mp is not None:
+        return mp.policy_for(decks[seat]), mp.policy_for(decks[1 - seat])
+    return factory(), core.generic_choice
+
+
+def play_out(core, api, root, option: int, me: int, turn: int, policies, before: dict, judge) -> dict:
     """Step `option` from the root, play to the end of our turn and then to the start of our next."""
     st = api.search_step(root.searchId, [option])
-    policies = (factory(), core.generic_choice)
     st1 = core.rollout(st, me, turn + 1, policies)
     o1 = core.to_dict(st1.observation)
     st2 = core.rollout(st1, me, turn + 2, policies)
@@ -133,7 +141,8 @@ def probe_decision(ln: dict, decks: list, seat: int, folder: str, args, rng, cha
                 if c in refused:
                     continue
                 try:
-                    r = play_out(core, api, root, c, me, turn, factory, obs, _W["judge"])
+                    r = play_out(core, api, root, c, me, turn, side_policies(core, factory, decks, seat),
+                                 obs, _W["judge"])
                 except ValueError:
                     refused.add(c)
                     continue
@@ -229,6 +238,11 @@ def init_worker(args):
     from cg import api
 
     _W.update(api=api, args=args, judge=tm.Judge(args.judge))
+    if args.move_models:  # step 3a's move models play both sides of every rollout
+        sys.path.insert(0, str(ROOT / "tools"))
+        from move_policy import MovePolicy
+
+        _W["move_policy"] = MovePolicy(args.move_models)
     if _W["judge"].model is None:
         print(f"judge value model not loaded: {_W['judge'].error}", flush=True)
 
@@ -249,6 +263,9 @@ def main():
     ap.add_argument("--worlds", type=int, default=16, help="sampled worlds per decision (even)")
     ap.add_argument("--k", type=int, default=10, help="options compared per decision")
     ap.add_argument("--max-games", type=int, default=0)
+    ap.add_argument("--move-models", default="",
+                    help="step 3a's move models (dir with index.json): both sides of every rollout play their own "
+                         "deck's model (tools/move_policy.py) instead of the agent's / generic policy")
     ap.add_argument("--policy", choices=["auto", "generic"], default="auto",
                     help="rollout policy for the probed side: the replay's agent folder (auto) or generic_choice")
     ap.add_argument("--core", default=str(ROOT / "agent"),
