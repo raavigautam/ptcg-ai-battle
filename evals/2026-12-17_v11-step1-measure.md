@@ -193,5 +193,6 @@ The deck-low flag is more useful on 12-16 (7.2% against 0.7%) because that day h
 
 **How to run the comparison:** `MOVE_MODELS=<dir> ./scripts/turn_measure_daily.sh`. It runs
 `turn_regret.py --move-models`, and step 3a's `tools/move_policy.py` plays both sides with their own deck's
-model. The day, the 200 episodes, the 150 probed games and the sampled worlds are the same as the generic
-baseline, so the two compare pair for pair. The report is `turn_metrics_daily-top-move.json`.
+model. The day, the 200 episodes, the 150 probed games, the turns and the hidden-card samples are the
+same as the generic baseline; only the engine's own draws inside a search are not seeded. The two compare
+turn by turn. The report is `turn_metrics_daily-top-move.json`.
