@@ -346,6 +346,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   Second recipe: `--days 15 --gen-seats 2000 --finetune ...` downloads 15 daily datasets (~0.7 GB each), scans
   ~27,000 episodes, trains generalists one at a time on all CPUs and fine-tunes per deck: roughly 1.5-2.5 hours on
   8 CPUs (not yet measured); `--probe-days` checks how far back the daily datasets download.
+  The first such run (`3c030d26`) was killed at the 8 GB limit in pass 2; decisions now go to float16 shards in
+  `logs/opponent_data/shards/` (uploaded with the run's logs) and the parent stays ~50 MB; `--pass-workers` caps
+  the replay readers. All 79 listed daily datasets (back to 2026-09-29) still download.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs

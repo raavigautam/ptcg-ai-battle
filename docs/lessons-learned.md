@@ -339,6 +339,13 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-17 · A data pass that returned Python dicts per decision ran out of memory, and its workers
+  outlived it.** v11 step 3a's 15-day run sent ~1M training decisions from pool workers to the parent as dicts
+  (~8 KB each in the parent; measured 243 MB for 24k locally) and was killed at the container's 8 GB in pass 2,
+  before any training; the orphaned workers kept the container alive for 3 hours. Now: workers write compact
+  float16 array shards to disk and return paths, training reads arrays, pool workers die with their parent
+  (`PR_SET_PDEATHSIG`), and a run's memory is measured on a scaled fake run before it goes to Railway.
+
 - **2026-12-17 · A run that uploads only at its end loses everything when stopped.** The v9.3 build
   trained its value model in its first hours, then spent hours more on A/Bs; the owner stopped it to
   free Railway, and the weights (and the extracted data) went with the container. Now: runs checkpoint

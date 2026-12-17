@@ -66,6 +66,27 @@ Risk: memory (about 400k generalist decisions); `--gen-seats` is the knob. Start
 `0793820` (deployment `b9943cc8`), replacing the `cdc7c11` run a minute in, with step 0's field check after it.
 `--episode-half pilot|agent` (next commit) splits the training episodes between pilots and in-agent models.
 
+### Run `20261217-071647_3c030d26-32ad-40` (0793820, 4-size sweep): out of memory before training
+
+- `DAYS used` 2026-12-16 (test) back to 2026-12-02, none failed. `PROBE`: 79 of 79 daily manifests download,
+  and the oldest day's zip (2026-09-29, 0.37 GB) too: every day back to the start is available.
+- Scanned 27,556 episodes (51,498 train seats, 3,614 test seats) in 1,412 s.
+- Catalogue (newest 3 training days): 39 lists cover 10,957 of 10,968 seats; 99.86% of test-day seats play
+  an exact list in it. Field: 756 27.7%, 678 24.0%, 121 22.3%, 272 9.3%, 96 5.8%, 1406 3.5%, 140 3.2%,
+  849 2.5%; `HELD_OUT 140,849`.
+- Pass 2 was killed at 3,000 of 4,590 episodes (container limit 8 GB). Workers returned every training
+  decision to the parent as a dict (~8 KB each in the parent, measured locally: 243 MB for 24k decisions),
+  about a million of them; the workers then outlived the killed parent and held the container for hours.
+
+**Fix (next commit):** workers write each episode's decisions to a small float16 array shard on disk
+(`logs/opponent_data/shards/<tag>/<episode>.npz`) and return only its path; training loads arrays (no dict
+per decision) and standardizes them in float16 chunks (`fit_arrays`, the same network and Adam as
+`train_deck_policy.train`); pool workers ask the kernel to kill them if the parent dies (`PR_SET_PDEATHSIG`);
+`--pass-workers` lowers the replay readers if needed. Measured on a scaled fake run (8 workers): parent
+46-50 MB whatever the data size (old: 243 MB at 24k decisions), process tree 404-466 MB (old 1,337 MB).
+Estimated trainer peak for 2,000 generalist seat-matches (~500k decisions at ~12 options, 100 state + 82
+option features): ~2.3 GB plus ~1 GB while loading.
+
 ## Results
 
 Pending.

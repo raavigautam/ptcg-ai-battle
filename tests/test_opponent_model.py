@@ -121,15 +121,16 @@ def test_move_model_trains_on_decision_rows_and_scores_seen_and_new_teams(tmp_pa
         for i, r in enumerate(rows):
             r["ep"] = i  # spread the validation split
         monkeypatch.setattr(om, "DATA_DIR", tmp_path)
-        train = om.save_rows(rows[:240], "train")
+        train = om.write_shards({"deck-1": rows[:240]}, 0)["deck-1"][0]
         test_rows = rows[240:]
         for r in test_rows[:30]:
             r["team"] = "t2"
-        test = om.save_rows(test_rows, "test")
-        job = {"name": "arch-1", "train": str(train), "deck": [1] * 60, "out": str(tmp_path / "m.npz"),
-               "args": {"hidden": "16", "epochs": 30, "batch": 32, "lr": 3e-3, "l2": 0.0, "patience": 30,
-                        "val_frac": 0.1, "seed": 0},
-               "tests": {1: {"file": str(test), "seen_teams": ["t1"]}}}
+        test = om.write_shards({"test-1": test_rows}, 1)["test-1"][0]
+        d = om.load_shards([train])
+        assert d.S.dtype.name == "float16" and len(d.label) == 240 and d.team[0] == "t1"
+        job = {"name": "arch-1", "files": [train], "deck": [1] * 60, "out": str(tmp_path / "m.npz"),
+               "args": {"hidden": "16", "epochs": 30, "batch": 32, "lr": 3e-3, "l2": 0.0, "patience": 30, "seed": 0},
+               "tests": {1: {"files": [test], "seen_teams": ["t1"]}}}
         res = om.train_move_model(job)
         t = res["tests"]["1"]
         assert t["all"]["all"]["n"] == 60 and t["all"]["all"]["top1"] > 0.9

@@ -36,11 +36,10 @@ links after upload); the decision records go to logs/opponent_data/. Card ids on
 import argparse
 import bisect
 import collections
-import gzip
+import gc
 import json
 import math
 import os
-import pickle
 import random
 import shutil
 import subprocess
@@ -393,8 +392,8 @@ def merge_max(a: dict, b: dict) -> dict:
 
 # ---------- move-model decisions ----------
 
-def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split: str, tags=(), weight=1.0,
-                  half=False) -> list[dict]:
+def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split: str, tags=(),
+                  weight=1.0) -> list[dict]:
     """Compact policy records (tools/train_deck_policy.py) of one seat's decisions in a match: single
     picks, multi-card picks (target spread over the picked options) and, for multi-card picks with 2+
     allowed counts, a count record (how many cards they took; the pilot's count model learns it)."""
@@ -432,8 +431,6 @@ def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split:
                 if c is not None:
                     c.update({"team": team, "arch": arch, "split": split, "game": g, "tags": list(tags), "w": weight,
                               "fms": round((time.perf_counter() - t0) * 1000, 3)})
-                    if half:  # memory: many days of decisions; featurize() turns them back to float32
-                        c["s"], c["o"] = c["s"].astype("float16"), c["o"].astype("float16")
                     rows.append(c)
     return rows
 
@@ -454,12 +451,16 @@ def work_task(spec: dict) -> dict:
             out["stats"] = stats_from_games(games, decks)
         if spec.get("eval"):
             out["eval"] = [eval_match(games, decks, v) for v in (0, 1)]
-        rows = []
+        by_tag: dict = collections.defaultdict(list)
         for seat, team, arch, *more in spec.get("rows", []):
             tags, weight = (more + [(), 1.0])[:2] if more else ((), 1.0)
-            rows += decision_rows(games, seat, spec["ep"] * 2 + seat, team, arch, spec["split"], tags, weight,
-                                  spec.get("half", False))
-        out["rows"] = rows
+            for r in decision_rows(games, seat, spec["ep"] * 2 + seat, team, arch, spec["split"], tags, weight):
+                for tag in r.pop("tags", []):
+                    by_tag[tag].append(r)
+        del replay, games
+        out["shards"] = write_shards(by_tag, spec["ep"])  # to disk: the parent only gets paths
+        del by_tag
+        gc.collect()
         out["s"] = time.perf_counter() - t0
         return out
     except Exception as e:  # noqa: BLE001 - one bad file is counted, the run goes on
@@ -520,54 +521,252 @@ def net_from(path: str):
     return SimpleNamespace(W=W, b=b), tuple(a[k].astype(np.float64) for k in ("s_mean", "s_std", "o_mean", "o_std"))
 
 
+# ---------- decision shards (memory: arrays on disk, never a dict per decision in the parent) ----------
+
+def shard_dir() -> Path:
+    return DATA_DIR / "shards"
+
+
+def pack(rows: list[dict]) -> dict:
+    """Compact records (decision_rows) -> arrays: single and multi-card picks (S, O float16 and their
+    per-decision fields) and pick-count records (c_*)."""
+    import numpy as np
+    picks = [r for r in rows if r.get("kind") != "count"]
+    counts = [r for r in rows if r.get("kind") == "count"]
+    teams = sorted({r.get("team", "") for r in rows})
+    tix = {t: i for i, t in enumerate(teams)}
+    a: dict = {"teams": np.array(teams if teams else [""])}
+
+    def block(rs, p):
+        if not rs:
+            return
+        n_opt = np.array([len(r["o"]) for r in rs], dtype=np.int32)
+        a[p + "S"] = np.stack([np.asarray(r["s"], dtype=np.float16) for r in rs])
+        a[p + "O"] = np.concatenate([np.asarray(r["o"], dtype=np.float16).reshape(len(r["o"]), -1) for r in rs])
+        a[p + "n"] = n_opt
+        a[p + "T"] = np.concatenate([np.asarray(r["target"] if r.get("target") else
+                                                [float(i == r["label"]) for i in range(len(r["o"]))], dtype=np.float16)
+                                     for r in rs])
+        a[p + "label"] = np.array([r["label"] for r in rs], dtype=np.int32)
+        a[p + "ctx"] = np.array([r.get("ctx") if r.get("ctx") is not None else -1 for r in rs], dtype=np.int16)
+        a[p + "turn"] = np.array([r.get("turn") or 0 for r in rs], dtype=np.int16)
+        a[p + "ep"] = np.array([r["ep"] for r in rs], dtype=np.int64)
+        a[p + "game"] = np.array([r.get("game", 0) for r in rs], dtype=np.int8)
+        a[p + "w"] = np.array([r.get("w", 1.0) for r in rs], dtype=np.float32)
+        a[p + "fms"] = np.array([r.get("fms", 0.0) for r in rs], dtype=np.float32)
+        a[p + "team"] = np.array([tix[r.get("team", "")] for r in rs], dtype=np.int32)
+        a[p + "multi"] = np.array([bool(r.get("picks")) for r in rs], dtype=np.bool_)
+
+    block([r for r in picks if len(r["o"]) and 0 <= r["label"] < len(r["o"])], "")
+    block([r for r in counts if len(r["o"]) and 0 <= r["label"] < len(r["o"])], "c_")
+    return a
+
+
+def write_shards(rows_by_tag: dict, ep: int) -> dict:
+    """One small .npz per (episode, tag) under logs/opponent_data/shards/<tag>/; returns {tag: (path, decisions)}."""
+    import numpy as np
+    out = {}
+    for tag, rows in rows_by_tag.items():
+        if not rows:
+            continue
+        folder = shard_dir() / tag
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{ep}.npz"
+        a = pack(rows)
+        np.savez(path, **a)
+        out[tag] = (str(path), len(a.get("label", [])))
+    return out
+
+
+def load_shards(files: list[str], prefix: str = "", limit: int | None = None):
+    """Concatenate shards' arrays (prefix '' picks, 'c_' counts) into one SimpleNamespace, team names
+    resolved; seg maps option rows to decisions. limit: stop after that many decisions."""
+    import numpy as np
+    parts, n = [], 0
+    for f in files:
+        with np.load(f) as z:
+            if prefix + "S" not in z.files:
+                continue
+            d = {k[len(prefix):]: z[k] for k in z.files if k.startswith(prefix) and (prefix or not k.startswith("c_"))}
+            names = [str(t) for t in z["teams"]]
+        d["team"] = np.array([names[i] for i in d["team"]], dtype=object)
+        parts.append(d)
+        n += len(d["label"])
+        if limit and n >= limit:
+            break
+    if not parts:
+        return None
+    keys = ("S", "O", "n", "T", "label", "ctx", "turn", "ep", "game", "w", "fms", "team", "multi")
+    data = SimpleNamespace(**{k: np.concatenate([p[k] for p in parts]) for k in keys})
+    del parts
+    data.seg = np.repeat(np.arange(len(data.n)), data.n)
+    data.starts = np.r_[0, np.cumsum(data.n)[:-1]]
+    return data
+
+
+def meta_of(d) -> dict:
+    """tools/train_deck_policy.evaluate's meta for loaded arrays (no fallback move: base -1)."""
+    import numpy as np
+    picks = [sorted(np.flatnonzero(d.T[s:s + k] > 0).tolist()) if m else None
+             for s, k, m in zip(d.starts, d.n, d.multi, strict=True)]
+    n = len(d.label)
+    return {"label": d.label, "base": np.full(n, -1), "ctx": d.ctx, "ep": d.ep, "src": np.array(["kaggle"] * n),
+            "picks": picks, "base_picks": [[] for _ in range(n)], "w": d.w}
+
+
+# ---------- move models: training on arrays ----------
+
+def chunk_stats(X, rows=None, chunk: int = 200_000):
+    """Mean and std (float64) of X's rows (all, or the boolean mask `rows`), in chunks."""
+    import numpy as np
+    s = np.zeros(X.shape[1])
+    s2 = np.zeros(X.shape[1])
+    cnt = 0
+    for i in range(0, len(X), chunk):
+        x = X[i:i + chunk].astype(np.float64)
+        if rows is not None:
+            x = x[rows[i:i + chunk]]
+        s += x.sum(axis=0)
+        s2 += (x * x).sum(axis=0)
+        cnt += len(x)
+    mean = s / max(cnt, 1)
+    std = np.sqrt(np.maximum(s2 / max(cnt, 1) - mean * mean, 0.0))
+    return mean, np.where(std < 1e-6, 1.0, std)
+
+
+def standardized(X, mean, std, chunk: int = 200_000):
+    """(X - mean) / std as float16, in chunks (the training copy; batches are cast to float32)."""
+    import numpy as np
+    out = np.empty(X.shape, dtype=np.float16)
+    for i in range(0, len(X), chunk):
+        out[i:i + chunk] = ((X[i:i + chunk].astype(np.float32) - mean) / std).astype(np.float16)
+    return out
+
+
+def fit_arrays(d, train_dec, val_dec, hidden: str, epochs: int, batch: int, lr: float, l2: float, patience: int,
+               seed: int, init=None, log=None):
+    """tools/train_deck_policy.train's listwise MLP and Adam, on loaded arrays with float16 standardized
+    inputs (several times less memory than lists of records). Returns (net, norms, val_top1)."""
+    import numpy as np
+    import train_deck_policy as tdp
+    rng = np.random.default_rng(seed)
+    if init is not None:
+        norms = init[1]
+    else:
+        tr = np.zeros(len(d.label), dtype=bool)
+        tr[train_dec] = True
+        norms = (*chunk_stats(d.S, tr), *chunk_stats(d.O, tr[d.seg]))
+    s_mean, s_std, o_mean, o_std = norms
+    Xs, Xo = standardized(d.S, s_mean, s_std), standardized(d.O, o_mean, o_std)
+    net = tdp.Net([d.S.shape[1] + d.O.shape[1], *[int(h) for h in hidden.split(",") if h], 1], rng)
+    if init is not None:
+        net.W, net.b = [W.copy() for W in init[0].W], [b.copy() for b in init[0].b]
+    T, w = d.T.astype(np.float32), d.w.astype(np.float64)
+
+    def xb(decs):
+        rows, local = tdp.batch_rows(d.starts, d.n, decs)
+        X = np.hstack([Xs[d.seg[rows]], Xo[rows]]).astype(np.float32)
+        return X, local, T[rows], w[decs]
+
+    val = val_dec[:20000]
+    m = [np.zeros_like(W) for W in net.W] + [np.zeros_like(b) for b in net.b]
+    v = [np.zeros_like(x) for x in m]
+    step, best, best_state, bad = 0, np.inf, None, 0
+    for epoch in range(epochs):
+        order = rng.permutation(train_dec)
+        for k in range(0, len(order), batch):
+            decs = order[k:k + batch]
+            X, local, Tb, wb = xb(decs)
+            hs, p, _ = tdp.loss_and_probs(net, X, local, Tb, wb, len(decs))
+            dz = wb[local] * (p * np.bincount(local, weights=Tb, minlength=len(decs))[local] - Tb) / wb.sum()
+            gW, gb = net.grads(hs, dz)
+            grads = [g + l2 * W for g, W in zip(gW, net.W, strict=True)] + gb
+            step += 1
+            for i, (P, g) in enumerate(zip(net.W + net.b, grads, strict=True)):
+                m[i] = 0.9 * m[i] + 0.1 * g
+                v[i] = 0.999 * v[i] + 0.001 * g * g
+                P -= lr * (m[i] / (1 - 0.9 ** step)) / (np.sqrt(v[i] / (1 - 0.999 ** step)) + 1e-8)
+        vl = 0.0
+        if len(val):
+            X, local, Tb, wb = xb(val)
+            vl = tdp.loss_and_probs(net, X, local, Tb, wb, len(val))[2]
+        if log:
+            log(f"epoch {epoch + 1}: val loss {vl:.4f}")
+        if vl < best - 1e-4:
+            best, bad = vl, 0
+            best_state = ([W.copy() for W in net.W], [b.copy() for b in net.b])
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+    if best_state:
+        net.W, net.b = best_state
+    val_top1 = None
+    if len(val):
+        X, _, _, _ = xb(val)
+        z = net.forward(X)[-1][:, 0]
+        off = np.r_[0, np.cumsum(d.n[val])]
+        hits = 0
+        for j, dd in enumerate(val):
+            zz = z[off[j]:off[j + 1]]
+            t = d.T[d.starts[dd]:d.starts[dd] + d.n[dd]]
+            if d.multi[dd]:
+                want = np.flatnonzero(t > 0)
+                hits += sorted(np.argsort(-zz, kind="stable")[:len(want)].tolist()) == want.tolist()
+            else:
+                hits += int(np.argmax(zz)) == int(d.label[dd])
+        val_top1 = round(hits / len(val), 4)
+    return net, norms, val_top1
+
+
 def train_move_model(job: dict) -> dict:
-    """Train one listwise policy (and its pick-count model) on a file of train records and score it
-    on test records. The weights file has agent/policy_weights.npz's layout (policy_model.PolicyModel).
-    job: name, train (records file), deck, args (train_deck_policy args), out, tests; optional init (a
-    model file to fine-tune from), threads (BLAS threads), fraction (use that share of the train records)."""
+    """Train one listwise policy (and its pick-count model) on decision shards and score it on test shards.
+    The weights file has agent/policy_weights.npz's layout (policy_model.PolicyModel).
+    job: name, files (shards) or groups ([files...] per deck, each capped at per_group decisions), deck, args,
+    out, tests; optional init (a model file to fine-tune from), threads (BLAS threads), fraction (share of
+    the episodes), attacker."""
     try:  # BLAS threads: 1 for jobs run side by side, all CPUs for a generalist trained alone
         from threadpoolctl import threadpool_limits
         limit = threadpool_limits(job.get("threads", 1))
     except ImportError:
         limit = None
     import numpy as np
-    import policy_model
     import train_deck_policy as tdp
     t0 = time.time()
-    with gzip.open(job["train"], "rb") as f:
-        rows = pickle.load(f)
+    a = {"count_hidden": "32,16", "batch": 256, "lr": 1e-3, "l2": 1e-4, "patience": 3, "seed": 0, **job["args"]}
+    files = list(job.get("files") or [])
+    for group in job.get("groups") or []:  # the pooled generic: each deck capped (~250 decisions per shard)
+        files += group[:max(1, job.get("per_group", 10**9) // 250)]
     if job.get("fraction", 1.0) < 1.0:
-        eps = sorted({r["ep"] for r in rows})
-        random.Random(0).shuffle(eps)
-        keep = set(eps[:max(1, int(len(eps) * job["fraction"]))])
-        rows = [r for r in rows if r["ep"] in keep]
-    counts = [r for r in rows if r.get("kind") == "count"]
-    rows = [r for r in rows if r.get("kind") != "count"]
-    S, O, seg, T, meta = tdp.featurize(rows)
-    del rows
-    if len(S) < 200:
-        return {"name": job["name"], "skipped": f"{len(S)} train decisions"}
-    vm = tdp.val_mask(meta["ep"], 0.1)
-    args = SimpleNamespace(**{"count_hidden": "32,16", "val_frac": 0.1, **job["args"]})
+        files = sorted(files)
+        random.Random(0).shuffle(files)
+        files = files[:max(1, int(len(files) * job["fraction"]))]
+    d = load_shards(files)
+    if d is None or len(d.label) < 200:
+        return {"name": job["name"], "skipped": f"{0 if d is None else len(d.label)} train decisions"}
+    vm = (d.ep.astype(np.uint64) * np.uint64(2654435761) % np.uint64(2**32)).astype(np.float64) / 2**32 < 0.1
+    train_dec, val_dec = np.flatnonzero(~vm), np.flatnonzero(vm)
     init = net_from(job["init"]) if job.get("init") else None
-    net, norms = tdp.train(S, O, seg, T, meta["w"].astype(np.float64), np.flatnonzero(~vm), np.flatnonzero(vm), args,
-                           np.random.default_rng(args.seed), init=init)
+    net, norms, val_top1 = fit_arrays(d, train_dec, val_dec, a["hidden"], a["epochs"], a["batch"], a["lr"], a["l2"],
+                                      a["patience"], a["seed"], init)
+    n_train = len(train_dec)
+    del d
     arrays = tdp.export(net, norms, job["deck"])
-    val = np.flatnonzero(vm)
-    val_top1 = None
-    if len(val):
-        r = tdp.evaluate(policy_model.PolicyModel(arrays), S, O, seg, meta, val[:20000])
-        val_top1 = (r.get("all") or {}).get("top1")
-    n_train = int((~vm).sum())
-    del S, O, seg, T, meta
-    arrays.update(tdp.fit_count(counts, args)[0])
+    c = load_shards(files, "c_")
+    n_counts = 0 if c is None else len(c.label)
+    if c is not None and n_counts >= 50:
+        cvm = (c.ep.astype(np.uint64) * np.uint64(2654435761) % np.uint64(2**32)).astype(np.float64) / 2**32 < 0.1
+        cnet, cnorms, _ = fit_arrays(c, np.flatnonzero(~cvm), np.flatnonzero(cvm), a["count_hidden"], a["epochs"],
+                                     a["batch"], a["lr"], a["l2"], a["patience"], a["seed"] + 1)
+        arrays.update(tdp.export_count(cnet, cnorms))
+    del c
     arrays["attacker"] = np.array(job.get("attacker", -1))
     path = Path(job["out"])
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, **arrays)
     params = sum(int(np.prod(arrays[k].shape)) for k in arrays if k[:1] in "Wb" and k[1:].isdigit())
-    out = {"name": job["name"], "weights": str(path), "train_decisions": n_train, "train_counts": len(counts),
-           "count_model": "c_W0" in arrays, "hidden": args.hidden, "params": params, "val_top1": val_top1,
+    out = {"name": job["name"], "weights": str(path), "train_decisions": n_train, "train_counts": n_counts,
+           "count_model": "c_W0" in arrays, "hidden": a["hidden"], "params": params, "val_top1": val_top1,
            "init": Path(job["init"]).name if job.get("init") else None, "fraction": job.get("fraction", 1.0),
            "train_s": round(time.time() - t0), **score_model(path, job["tests"])}
     if limit is not None:
@@ -575,76 +774,62 @@ def train_move_model(job: dict) -> dict:
     return out
 
 
-def turn_agreement(model, S, O, seg, meta, rows: list[dict]) -> dict:
+def turn_agreement(model, d, decs) -> dict:
     """Whole turns (teacher forced): share of a player's turns in which the model's top choice matched
     every one of their decisions (a multi-card pick: the top k with their k equals their set)."""
     import numpy as np
-    lens = np.bincount(seg, minlength=len(S))
-    starts = np.r_[0, np.cumsum(lens)[:-1]]
     turns: dict = {}
-    for d in range(len(S)):
-        z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
-        rank = list(np.argsort(-z, kind="stable"))
-        picks = meta["picks"][d]
-        hit = sorted(rank[:len(picks)]) == picks if picks else rank[0] == int(meta["label"][d])
-        r = rows[d]
-        key = (r.get("ep"), r.get("game"), r.get("turn"))
+    for dd in decs:
+        s, k = d.starts[dd], d.n[dd]
+        z = model.logits(d.S[dd], d.O[s:s + k])
+        if d.multi[dd]:
+            want = np.flatnonzero(d.T[s:s + k] > 0)
+            hit = sorted(np.argsort(-z, kind="stable")[:len(want)].tolist()) == want.tolist()
+        else:
+            hit = int(np.argmax(z)) == int(d.label[dd])
+        key = (int(d.ep[dd]), int(d.game[dd]), int(d.turn[dd]))
         turns[key] = turns.get(key, True) and bool(hit)
-    main = {k: v for k, v in turns.items() if k[2] and k[2] > 0}
+    main = {k: v for k, v in turns.items() if k[2] > 0}
     return {"turns": len(main), "whole_turn": round(sum(main.values()) / len(main), 4) if main else None}
 
 
 def score_model(path: Path, tests: dict) -> dict:
-    """Held-out top-1 / top-3 per test file (archetype): all decisions, the main step, multi-card sets,
-    pick counts and whole turns, for all test seats and split into teams seen / new in training."""
+    """Held-out top-1 / top-3 per test archetype: all decisions, the main step, multi-card sets, pick counts,
+    whole turns and ms per decision, for all test seats and split into teams seen / new in training."""
     import numpy as np
     import policy_model
     import train_deck_policy as tdp
     model = policy_model.PolicyModel.load(path)
     res = {}
     for arch, info in tests.items():
-        with gzip.open(info["file"], "rb") as f:
-            rows = pickle.load(f)
+        d = load_shards(info["files"])
+        if d is None:
+            continue
+        meta = meta_of(d)
         seen = set(info.get("seen_teams") or [])
-        parts = {"all": rows}
-        known = [r for r in rows if r.get("team") in seen]
-        if known and len(known) < len(rows):
-            parts["seen teams"] = known
-            parts["new teams"] = [r for r in rows if r.get("team") not in seen]
+        known = np.array([t in seen for t in d.team])
+        alld = np.arange(len(d.label))
+        parts = {"all": alld}
+        if known.any() and not known.all():
+            parts["seen teams"], parts["new teams"] = alld[known], alld[~known]
+        c = load_shards(info["files"], "c_")
         out = {}
-        for name, rs in parts.items():
-            picks = [r for r in rs if r.get("kind") != "count"]
-            counts = [r for r in rs if r.get("kind") == "count"]
-            S, O, seg, _, meta = tdp.featurize(picks)
-            if not len(S):
-                continue
+        for name, decs in parts.items():
             t1 = time.perf_counter()
-            r = tdp.evaluate(model, S, O, seg, meta, np.arange(len(S)))
-            fwd_ms = (time.perf_counter() - t1) * 1000 / len(S)
+            r = tdp.evaluate(model, d.S, d.O, d.seg, meta, decs)
+            fwd_ms = (time.perf_counter() - t1) * 1000 / max(1, len(decs))
             o = {g: r[g] for g in ("all", "ctx 0", "multi all") if g in r}
             single, multi = r.get("all") or {}, r.get("multi all") or {}
             n1, n2 = single.get("n", 0), multi.get("n", 0)
             o["every"] = {"n": n1 + n2, "top1": round((single.get("top1", 0) * n1 + multi.get("set_true_k", 0) * n2)
                                                       / max(1, n1 + n2), 4)}
-            o["ms"] = {"forward": round(fwd_ms, 3), "features": mean(x.get("fms") for x in picks)}
-            kept = [x for x in picks if len(x["o"]) and 0 <= x["label"] < len(x["o"])]
-            if len(kept) == len(S):
-                o["turns"] = turn_agreement(model, S, O, seg, meta, kept)
-            if counts and model.count_net is not None:
-                cS, cC, cseg, _, cmeta = tdp.featurize(counts)
-                if len(cS):
-                    o.update(tdp.evaluate_count(model, cS, cC, cseg, cmeta, np.arange(len(cS))))
+            o["ms"] = {"forward": round(fwd_ms, 3), "features": round(float(d.fms[decs].mean()), 3) if len(decs) else None}
+            o["turns"] = turn_agreement(model, d, decs)
+            if name == "all" and c is not None and model.count_net is not None:
+                o.update(tdp.evaluate_count(model, c.S, c.O, c.seg, meta_of(c), np.arange(len(c.label))))
             out[name] = o
         res[str(arch)] = out
     return {"tests": res}
-
-
-def save_rows(rows: list[dict], name: str) -> Path:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    path = DATA_DIR / f"{name}.pkl.gz"
-    with gzip.open(path, "wb") as f:
-        pickle.dump(rows, f, protocol=pickle.HIGHEST_PROTOCOL)
-    return path
 
 
 # ---------- report ----------
@@ -783,8 +968,21 @@ def checkpoint() -> None:
     subprocess.run(["bash", str(ROOT / "scripts" / "checkpoint.sh")], check=False)
 
 
+def die_with_parent(init=None, *initargs) -> None:
+    """Pool worker initializer: the kernel kills this worker if the parent dies (an out-of-memory kill left
+    workers holding the container open for hours, 2026-12-17), then the caller's own initializer."""
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        pass  # not Linux: nothing to do
+    if init is not None:
+        init(*initargs)
+
+
 def run_pool(fn, specs, workers, init=None, initargs=()):
-    with ProcessPoolExecutor(workers, initializer=init, initargs=initargs) as ex:
+    with ProcessPoolExecutor(workers, initializer=die_with_parent, initargs=(init, *initargs)) as ex:
         yield from ex.map(fn, specs, chunksize=2)
 
 
@@ -846,6 +1044,8 @@ def main() -> int:
                          "pilots, agent for the models inside our agent; the test day is scored whole")
     ap.add_argument("--no-moves", action="store_true", help="skip the move models")
     ap.add_argument("--workers", type=int, default=0)
+    ap.add_argument("--pass-workers", type=int, default=0,
+                    help="processes reading replays in passes 2-3 (each holds one parsed replay); 0 = --workers")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     if not vf.has_table():
@@ -965,57 +1165,60 @@ def main() -> int:
     test_eps = [e for e in episodes if e["day"] == test_day]
     stats_keys = {(e["day"], e["ep"]) for e in pick(belief_eps, args.stats_episodes)}
     eval_keys = {(e["day"], e["ep"]) for e in pick(test_eps, args.eval_episodes)}
-    half = bool(args.gen_seats)
+    seen_teams = collections.defaultdict(set)  # teams each deck's model trains on (seen vs new teams)
+    for key, seat_map in want.items():
+        if key[0] != test_day:
+            for team, arch, tags in seat_map.values():
+                if f"deck-{arch}" in tags:
+                    seen_teams[str(arch)].add(team)
+    seen_teams = {a: sorted(t) for a, t in seen_teams.items()}
+    shutil.rmtree(shard_dir(), ignore_errors=True)
 
     def row_specs(key, split):
         return [(seat, team, arch, sorted(tags), weight(key[0])) for seat, (team, arch, tags) in want.get(key, {}).items()]
 
     # pass 2: training days (rates from the newest days, train records from all)
     acc = {"rev": {}, "play": {}}
-    rows_by: dict = collections.defaultdict(list)
+    train_files: dict = collections.defaultdict(list)
+    counts: collections.Counter = collections.Counter()
     keys2 = sorted(stats_keys | {k for k in want if k[0] != test_day})
     specs = [{**{k: by_key[key][k] for k in ("zip", "file", "ep")}, "stats": key in stats_keys,
-              "rows": row_specs(key, "train"), "split": "train", "half": half} for key in keys2]
+              "rows": row_specs(key, "train"), "split": "train"} for key in keys2]
     status = collections.Counter()
-    for i, res in enumerate(run_pool(work_task, specs, workers), 1):
+    for i, res in enumerate(run_pool(work_task, specs, args.pass_workers or workers), 1):
         status[res["status"][:60]] += 1
         if "stats" in res:
             merge_stats(acc, res["stats"])
-        for r in res.get("rows", []):
-            for tag in r.pop("tags", []):
-                rows_by[tag].append(r)
+        for tag, (path, n) in (res.get("shards") or {}).items():
+            train_files[tag].append(path)
+            counts[tag] += n
         if i % 500 == 0:
             print(f"  pass 2: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s", flush=True)
     rates = fit_rates(acc)
     print(f"Pass 2: {len(specs)} episodes {dict(status)}; rates for {len(rates.reveal)} cards; "
-          f"records {({k: len(v) for k, v in rows_by.items()})}, {time.time() - t0:.0f} s", flush=True)
+          f"decisions {dict(counts)}, {time.time() - t0:.0f} s", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "deck_belief.json").write_text(json.dumps(
         {"test_day": test_day, "train_days": sorted(belief_set, reverse=True), "catalogue": catalogue,
          "rates": rates.to_json(), "field": field}, separators=(",", ":")))
-    train_files = {tag: save_rows(rs, f"train_{tag}") for tag, rs in rows_by.items()}
-    seen_teams = {tag[5:]: sorted({r["team"] for r in rs}) for tag, rs in rows_by.items() if tag.startswith("deck-")}
-    del rows_by
     checkpoint()
 
     # pass 3: test day (evaluation, test records)
-    evals, test_rows = [], collections.defaultdict(list)
+    evals, test_files = [], collections.defaultdict(list)
     keys3 = sorted(eval_keys | {k for k in want if k[0] == test_day})
     specs = [{**{k: by_key[key][k] for k in ("zip", "file", "ep")}, "eval": key in eval_keys,
-              "rows": row_specs(key, "test"), "split": "test", "half": half} for key in keys3]
+              "rows": row_specs(key, "test"), "split": "test"} for key in keys3]
     status = collections.Counter()
-    for i, res in enumerate(run_pool(work_task, specs, workers, eval_init, (catalogue, rates.to_json())), 1):
+    for i, res in enumerate(run_pool(work_task, specs, args.pass_workers or workers, eval_init,
+                                     (catalogue, rates.to_json())), 1):
         status[res["status"][:60]] += 1
         evals += res.get("eval", [])
-        for r in res.get("rows", []):
-            for tag in r.pop("tags", []):
-                test_rows[tag[5:]].append(r)  # test-<a> -> <a>, test-all -> all
+        for tag, (path, _) in (res.get("shards") or {}).items():
+            test_files[tag[5:]].append(path)  # test-<a> -> <a>, test-all -> all
         if i % 200 == 0:
             print(f"  pass 3: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s", flush=True)
     print(f"Pass 3: {len(specs)} episodes {dict(status)}; {len(evals)} seat views, {time.time() - t0:.0f} s", flush=True)
     reads, hands = aggregate_reads(evals), aggregate_hands(evals)
-    test_files = {a: save_rows(rs, f"test_{a}") for a, rs in test_rows.items()}
-    del test_rows
     summary = {"test_day": test_day, "train_days": train_days, "failed_days": failed, "belief_days": sorted(belief_set),
                "half_life": args.half_life, "episode_half": args.episode_half, "episodes": len(episodes), "train_seats": len(train_seats),
                "test_seats": len(test_seats), "catalogue_lists": len(catalogue), "test_exact_coverage": coverage,
@@ -1036,38 +1239,29 @@ def train_all(args, field, train_files, test_files, seen_teams, workers) -> list
     """Separate small models per field deck; with --gen-seats, generalists (each size, the learning
     curve) trained one at a time on all CPUs, then the best one fine-tuned per deck (--finetune)."""
     targs = {"hidden": args.hidden, "epochs": args.epochs, "batch": 256, "lr": 1e-3, "l2": 1e-4,
-             "patience": args.patience, "val_frac": 0.1, "seed": args.seed}
-    tests = {a: {"file": str(p), "seen_teams": seen_teams.get(a, [])} for a, p in test_files.items()}
+             "patience": args.patience, "seed": args.seed}
+    tests = {a: {"files": fs, "seen_teams": seen_teams.get(a, [])} for a, fs in test_files.items()}
     mm = OUT / "move_models"
     jobs = []
     for f in field:
         a = str(f["attacker"])
         if f["held_out"] or f"deck-{a}" not in train_files:
             continue
-        jobs.append({"name": f"arch-{a}", "attacker": int(a), "train": str(train_files[f"deck-{a}"]), "deck": f["modal"],
+        jobs.append({"name": f"arch-{a}", "attacker": int(a), "files": train_files[f"deck-{a}"], "deck": f["modal"],
                      "args": targs, "out": str(mm / f"arch-{a}.npz"), "tests": {a: tests[a]} if a in tests else {}})
     moves: list[dict] = []
-    if not args.gen_seats:  # the first run's pooled generic model
-        generic = []
-        for f in field:
-            key = f"deck-{f['attacker']}"
-            if f["held_out"] or key not in train_files:
-                continue
-            with gzip.open(train_files[key], "rb") as fh:
-                rs = pickle.load(fh)
-            random.Random(args.seed).shuffle(rs)
-            generic += rs[:args.generic_per_deck]
-        if generic:
-            gen_file = save_rows(generic, "train_generic")
-            del generic
-            jobs.append({"name": "generic", "train": str(gen_file), "deck": field[0]["modal"], "args": targs,
-                         "out": str(mm / "generic.npz"), "tests": tests})
+    if not args.gen_seats:  # the first run's pooled generic model: each deck capped
+        groups = [sorted(train_files[f"deck-{f['attacker']}"]) for f in field
+                  if not f["held_out"] and f"deck-{f['attacker']}" in train_files]
+        if groups:
+            jobs.append({"name": "generic", "groups": groups, "per_group": args.generic_per_deck, "deck": field[0]["modal"],
+                         "args": targs, "out": str(mm / "generic.npz"), "tests": tests})
     run_jobs(jobs, workers, moves)
     if args.gen_seats and "gen" in train_files:
         gjobs = []
         sizes = [h for h in args.gen_hidden.split(";") if h.strip()]
         for k, h in enumerate(sizes):
-            gjobs.append({"name": f"gen-{k}", "train": str(train_files["gen"]), "deck": field[0]["modal"],
+            gjobs.append({"name": f"gen-{k}", "files": train_files["gen"], "deck": field[0]["modal"],
                           "args": {**targs, "hidden": h, "epochs": args.gen_epochs, "batch": 1024},
                           "out": str(mm / f"gen-{k}.npz"), "tests": tests, "threads": workers})
         for frac in [float(x) for x in args.curve.split(",") if x.strip()]:
@@ -1092,7 +1286,7 @@ def run_jobs(jobs: list[dict], workers: int, moves: list[dict]) -> None:
     if not jobs:
         return
     print(f"Training {len(jobs)} move models ({min(workers, len(jobs))} at a time): {[j['name'] for j in jobs]}", flush=True)
-    with ProcessPoolExecutor(min(workers, len(jobs))) as ex:
+    with ProcessPoolExecutor(min(workers, len(jobs)), initializer=die_with_parent) as ex:
         for res in ex.map(train_move_model, jobs):
             moves.append(res)
             brief = {k: res.get(k) for k in ("hidden", "params", "train_decisions", "val_top1", "train_s", "skipped")}
