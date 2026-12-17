@@ -26,8 +26,8 @@ def teardown_function():
     tpm.teardown_function()
 
 
-def test_main_runs_end_to_end(tmp_path, monkeypatch):
-    WORK = tmp_path
+def fake_days(WORK, monkeypatch):
+    """Three fake daily zips of synthetic replays, wired into the tool."""
     rng = random.Random(1)
     DECKS = [[1] * 4 + [2] * 10 + [3] * 30 + [4] * 8 + [5] * 8,
              [6] * 4 + [2] * 12 + [3] * 28 + [4] * 8 + [5] * 8,
@@ -98,6 +98,11 @@ def test_main_runs_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(om, "OUT", WORK / "out")
     monkeypatch.setattr(om, "DATA_DIR", WORK / "data")
     monkeypatch.setattr(om, "checkpoint", lambda: None)
+
+
+def test_main_runs_end_to_end(tmp_path, monkeypatch):
+    WORK = tmp_path
+    fake_days(WORK, monkeypatch)
     monkeypatch.setattr(sys, "argv", ["opponent_model.py", "--days", "3", "--workers", "2", "--train-seats", "30", "--test-seats", "20",
                 "--held-out", "2", "--min-share", "0.0", "--epochs", "3"])
     assert om.main() == 0
@@ -119,3 +124,27 @@ def test_main_runs_end_to_end(tmp_path, monkeypatch):
     model = policy_model.PolicyModel.load(WORK / "out" / "move_models" / "arch-1.npz")
     assert len(model.ranking(tpm.position())) == 8
     assert (WORK / "out" / "deck_belief.json").exists() and (WORK / "out" / "move_models" / "arch-1.npz").exists()
+
+
+def test_generalist_curve_and_finetune(tmp_path, monkeypatch):
+    WORK = tmp_path
+    fake_days(WORK, monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["opponent_model.py", "--days", "3", "--workers", "2", "--train-seats", "30",
+                                      "--test-seats", "20", "--held-out", "2", "--min-share", "0.0", "--epochs", "2",
+                                      "--gen-seats", "60", "--gen-test-seats", "30", "--gen-hidden", "16;32,16",
+                                      "--gen-epochs", "2", "--curve", "0.5", "--finetune", "--ft-epochs", "2",
+                                      "--half-life", "1", "--belief-days", "1"])
+    assert om.main() == 0
+    res = json.loads((WORK / "out" / "opponent_model.json").read_text())
+    by = {m["name"]: m for m in res["move_models"]}
+    assert {"arch-1", "gen-0", "gen-1", "gen-0-0.5", "generic", "ft-1"} <= set(by)
+    assert by["generic"]["copy_of"] in ("gen-0", "gen-1") and by["ft-1"]["init"] == f"{by['generic']['copy_of']}.npz"
+    assert by["gen-0-0.5"]["train_decisions"] < by["gen-0"]["train_decisions"]
+    every = by["gen-1"]["tests"]["all"]["all"]
+    assert every["every"]["n"] > 0 and every["ms"]["forward"] > 0 and every["ms"]["features"] > 0
+    assert "2" in by["gen-0"]["tests"]  # held-out deck scored by the generalists
+    assert res["summary"]["belief_days"] == ["2026-12-15"]
+    index = json.loads((WORK / "out" / "move_models" / "index.json").read_text())
+    assert index["decks"]["1"]["weights"] == "ft-1.npz" and index["decks"]["2"]["weights"] == "generic.npz"
+    text = (WORK / "out" / "opponent_model.md").read_text()
+    assert "Generalist and fine-tuning" in text

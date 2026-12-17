@@ -343,6 +343,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   coordinator session. ~45-60 minutes on 8 CPUs with `--days 4`.
   `agents/move_pilot` plays those models as step 0's pilots (`scripts/field_check.sh PILOT=agents/move_pilot`,
   weights committed under `agents/move_pilot/move_models/` after the run; `MOVE_PILOT_SEARCH=1` adds search).
+  Second recipe: `--days 15 --gen-seats 2000 --finetune ...` downloads 15 daily datasets (~0.7 GB each), scans
+  ~27,000 episodes, trains generalists one at a time on all CPUs and fine-tunes per deck: roughly 1.5-2.5 hours on
+  8 CPUs (not yet measured); `--probe-days` checks how far back the daily datasets download.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs

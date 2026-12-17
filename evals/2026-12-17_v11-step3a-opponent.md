@@ -53,6 +53,17 @@ Pending: sent to the coordinator.
 episodes parsed for rates, decisions and scoring, 11 small models). Outputs:
 `reports/artifacts/opponent_model.md` / `.json`, `deck_belief.json`, `move_models/*.npz`.
 
+## Second run: generalist and fine-tuning (queued)
+
+After the forum post (v11 5.1), the coordinator asked for 14+ training days weighted toward recent days,
+one generalist model fine-tuned per deck against the separate small models, top-1 on every decision, a
+larger network if accuracy still climbs with data, and ms per decision. Built in `tools/opponent_model.py`
+(`--gen-seats`, `--gen-hidden`, `--curve`, `--finetune`, `--half-life`, `--probe-days`; `train_deck_policy.train`
+takes an `init` model; its standardized inputs are float32 to halve memory). Tested end to end on fake daily
+zips (`tests/test_opponent_model_main.py`). Command:
+`python tools/build_card_table.py && python tools/opponent_model.py --days 15 --probe-days --half-life 7 --train-seats 300 --test-seats 80 --gen-seats 2000 --gen-test-seats 600 --gen-hidden "256,128,64;128,64;512,256,128" --curve 0.25,0.5 --finetune`.
+Risk: memory (about 400k generalist decisions); `--gen-seats` is the knob.
+
 ## Results
 
 Pending.
