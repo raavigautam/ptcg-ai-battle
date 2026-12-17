@@ -8,8 +8,8 @@ first, {"date", "daily_dataset_slug"}), "input" (mount root), "out" (output fold
   seat not ours through opponent_model.work_task (decision_rows -> float16 shards). Writes stage1.json:
   manifest episodes, scanned / skipped, seats, decisions by kind (single picks, multi-card picks, count
   records, picks with 2+ options), seconds and CPUs. Check: seats match step 3a's count for that day.
-- stage 2 {"args": [...opponent_model arguments...], "expect": {"model", "val_top1", "train_decisions",
-  "test_every_top1", "tol"}}: runs opponent_model.main with those arguments (the generalist recipe of
+- stage 2 {"args": [...opponent_model arguments...], "expect": {"tol", "models": {name: {"val_top1",
+  "train_decisions", "test_every_top1"}}}}: runs opponent_model.main with those arguments (the generalist recipe of
   run 2c144a62) and writes stage2.json: each move model's val top-1, train decisions and test-day top-1
   on every decision, and the same-result check against `expect`.
 
@@ -133,18 +133,22 @@ def stage2(cfg: dict, st: Status, out: Path) -> bool:
         models[m["name"]] = {k: m.get(k) for k in ("hidden", "params", "train_decisions", "val_top1", "train_s")}
         models[m["name"]]["test_every_top1"], models[m["name"]]["test_every_n"] = every.get("top1"), every.get("n")
     exp = cfg.get("expect") or {}
-    got = models.get(exp.get("model"), {})
     tol = exp.get("tol", 0.01)
+    wants = exp.get("models") or ({exp["model"]: exp} if exp.get("model") else {})
     checks = {}
-    for k in ("val_top1", "test_every_top1"):
-        if exp.get(k) is not None:
-            checks[k] = {"got": got.get(k), "want": exp[k],
-                         "ok": got.get(k) is not None and abs(got[k] - exp[k]) <= tol}
-    if exp.get("train_decisions") is not None:
-        checks["train_decisions"] = {"got": got.get("train_decisions"), "want": exp["train_decisions"],
-                                     "ok": got.get("train_decisions") == exp["train_decisions"]}
+    for name, w in wants.items():
+        got = models.get(name, {})
+        for k in ("val_top1", "test_every_top1"):
+            if w.get(k) is not None:
+                checks[f"{name} {k}"] = {"got": got.get(k), "want": w[k],
+                                         "ok": got.get(k) is not None and abs(got[k] - w[k]) <= tol}
+        if w.get("train_decisions") is not None:
+            checks[f"{name} train_decisions"] = {"got": got.get("train_decisions"), "want": w["train_decisions"],
+                                                 "ok": got.get("train_decisions") == w["train_decisions"]}
+        if not got:
+            checks[f"{name} trained"] = {"got": None, "ok": False}
     st.update(summary=res.get("summary"), models=models, checks=checks, rc=rc, done=True,
-              ok=rc == 0 and bool(got) and all(c["ok"] for c in checks.values()))
+              ok=rc == 0 and bool(wants) and all(c["ok"] for c in checks.values()))
     return st.data["ok"]
 
 

@@ -36,14 +36,18 @@ BUILD = ROOT / "dist" / "v12_kernel"
 FETCH = ROOT / "reports" / "artifacts" / "v12"
 SLUG = "ptcg-v12-stage{stage}"
 
-# Run 20261217-155431_2c144a62-cac6-44's generalist recipe (step 3a), cut to the generalists: no per-deck
-# models (--train-seats 0 --test-seats 0; pick() shuffles the whole list whatever k, so the generalist's
-# seats are the same), and only the sizes up to 128-64. Set from that run's RUN_CMD.
-STAGE2_ARGS = ["--days", "15", "--half-life", "7", "--gen-seats", "2000", "--gen-test-seats", "600",
-               "--gen-hidden", "256,128,64;128,64", "--train-seats", "0", "--test-seats", "0",
-               "--stats-episodes", "200", "--eval-episodes", "50"]
-STAGE2_EXPECT = {"model": "gen-1", "val_top1": 0.546, "train_decisions": 324223, "test_every_top1": None, "tol": 0.01}
-STAGE1_EXPECT = {"test_seats": 3614}  # run 3c030d26: 3,614 test seats on 2026-12-16
+# Run 20261217-155431_2c144a62-cac6-44's generalist recipe (step 3a, commit 18cec87; its RUN_CMD from the
+# coordinator), cut to the generalists: no per-deck models (--train-seats 0 --test-seats 0; pick() shuffles the
+# whole list whatever k, so the generalist's seats are the same), the first two sizes in the same order (gen-0
+# 256-128-64, gen-1 128-64), no curve or fine-tunes, fewer rate/eval episodes (they don't touch the move models).
+STAGE2_ARGS = ["--days", "15", "--half-life", "7", "--episode-half", "pilot", "--gen-seats", "2000",
+               "--gen-test-seats", "600", "--gen-hidden", "256,128,64;128,64", "--train-seats", "0",
+               "--test-seats", "0", "--stats-episodes", "200", "--eval-episodes", "50"]
+# Its log: gen-0 val top-1 0.5506, gen-1 0.5462, both on 324,223 train decisions. Test-day "every" top-1 is
+# added (--expect) once the run's opponent_model.json is in.
+STAGE2_EXPECT = {"tol": 0.01, "models": {"gen-0": {"val_top1": 0.5506, "train_decisions": 324223},
+                                         "gen-1": {"val_top1": 0.5462, "train_decisions": 324223}}}
+STAGE1_EXPECT = {"test_seats": 3614}  # runs 3c030d26 and 2c144a62: 3,614 test seats on 2026-12-16
 
 
 def commit() -> str:
@@ -107,8 +111,10 @@ def config(args, days: list[dict]) -> dict:
     if args.stage == 1:
         cfg.update(day=args.test_day, expect=STAGE1_EXPECT)
     else:
+        extra = json.loads(args.expect) if args.expect else {}  # e.g. {"gen-1": {"test_every_top1": 0.55}}
+        models = {m: {**w, **extra.get(m, {})} for m, w in STAGE2_EXPECT["models"].items()}
         cfg.update(args=json.loads(args.om_args) if args.om_args else STAGE2_ARGS,
-                   expect={**STAGE2_EXPECT, **(json.loads(args.expect) if args.expect else {})})
+                   expect={**STAGE2_EXPECT, "models": models})
     return cfg
 
 
@@ -167,7 +173,7 @@ def main() -> int:
     ap.add_argument("--test-day", default="2026-12-16")
     ap.add_argument("--train-days", type=int, default=14)
     ap.add_argument("--om-args", help="stage 2: opponent_model arguments as a JSON list (default: STAGE2_ARGS)")
-    ap.add_argument("--expect", help="stage 2: JSON merged into STAGE2_EXPECT")
+    ap.add_argument("--expect", help='stage 2: per-model checks merged into STAGE2_EXPECT, e.g. {"gen-1": {"test_every_top1": 0.55}}')
     ap.add_argument("--days-json", help="day list instead of the index (tests)")
     ap.add_argument("--user", help="Kaggle username (default: KAGGLE_USERNAME, then `kaggle config view`)")
     args = ap.parse_args()

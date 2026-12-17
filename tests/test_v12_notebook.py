@@ -88,7 +88,7 @@ def test_stage2_trains_generalist_and_checks(tmp_path, monkeypatch):
             "--min-share", "0.0", "--gen-seats", "60", "--gen-test-seats", "30", "--gen-hidden", "16;32,16",
             "--gen-epochs", "2", "--stats-episodes", "10", "--eval-episodes", "5"]
     cfg = {"stage": 2, "commit": "abc", "days": days, "input": str(tmp_path / "input"), "out": str(tmp_path / "out"),
-           "work": str(tmp_path / "work"), "args": args, "expect": {"model": "gen-1", "val_top1": 0.0, "tol": 1.0}}
+           "work": str(tmp_path / "work"), "args": args, "expect": {"tol": 1.0, "models": {"gen-0": {"val_top1": 0.0}, "gen-1": {"val_top1": 0.0}}}}
     (tmp_path / "c.json").write_text(json.dumps(cfg))
     monkeypatch.setattr(sys, "argv", ["v12_stage.py", str(tmp_path / "c.json")])
     assert v12_stage.main() == 0
@@ -131,3 +131,17 @@ def test_bundle_holds_code_and_table_only(tmp_path, monkeypatch):
         names = tar.getnames()
     assert "tools/opponent_model.py" in names and "tools/v12_stage.py" in names and "agent/card_table.json" in names
     assert all(n.endswith((".py", "card_table.json")) for n in names)
+
+
+def test_stage2_expect_merges_per_model(tmp_path, monkeypatch):
+    rows = [{"date": f"2026-12-{d:02d}", "daily_dataset_slug": f"day-{d}"} for d in range(1, 18)]
+    (tmp_path / "days.json").write_text(json.dumps(rows))
+    monkeypatch.setattr(nb, "bundle", lambda: base64.b64encode(b"x").decode())
+    monkeypatch.setattr(nb, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(sys, "argv", ["v12_notebook.py", "build", "--stage", "2", "--days-json", str(tmp_path / "days.json"),
+                                      "--user", "someone", "--expect", '{"gen-1": {"test_every_top1": 0.55}}'])
+    assert nb.main() == 0
+    src = (tmp_path / "build" / "stage2" / "kernel.py").read_text()
+    cfg = json.loads(src.split("r'''", 1)[1].split("'''", 1)[0])
+    assert cfg["expect"]["models"]["gen-1"] == {"val_top1": 0.5462, "train_decisions": 324223, "test_every_top1": 0.55}
+    assert "--episode-half" in cfg["args"] and cfg["args"][cfg["args"].index("--gen-hidden") + 1] == "256,128,64;128,64"
