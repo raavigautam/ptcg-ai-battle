@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (runs checkpoint logs/ and reports/ every 10 minutes and on stop; v11 step 0 tooling).
+Last updated: 2026-12-17 (runs checkpoint their outputs; v11 step 0 redesigned on real matchup data).
 
 ## 1. Why it's built this way
 
@@ -334,6 +334,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
+  `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
+  `972b2811`, `445f55f8`, the second stopped by step 1's run `31975f2c`). Step 0 now checks pilots
+  against the real deck-vs-deck matchup matrix of the daily leaderboard games ([strategy](strategy/v11.md) §12).
 
 - 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
   outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`
