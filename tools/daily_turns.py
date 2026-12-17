@@ -13,7 +13,7 @@ the summary prints the share of decisions that carry it, which decides whether t
 can restart from top players' positions (turn_regret's gap to top players).
 
 Railway (Kaggle token). Usage:
-  python tools/daily_turns.py --days 2 --episodes 400 [--top-frac 0.3] [--skip-days 0]
+  python tools/daily_turns.py --days 2 --episodes 400 [--top-frac 0.3] [--skip-days 0 | --date 2026-12-16]
 Writes replays/<stamp>_daily-top/e<episode>_g<game>.jsonl.gz and prints one summary line.
 """
 
@@ -59,6 +59,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=int, default=2)
     ap.add_argument("--skip-days", type=int, default=0, help="skip the newest N days (e.g. kept for testing)")
+    ap.add_argument("--date", default="", help="comma-separated dataset dates (YYYY-MM-DD) to read instead of the "
+                                               "newest days, e.g. a day held out from a model being measured")
     ap.add_argument("--episodes", type=int, default=400, help="episodes in total")
     ap.add_argument("--top-frac", type=float, default=0.3)
     ap.add_argument("--no-keep-input", action="store_true", help="drop search_begin_input (smaller files)")
@@ -70,7 +72,14 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     index = sorted(csv_file(INDEX, "manifest.csv"), key=lambda r: r["date"], reverse=True)
     index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")]
-    index = index[args.skip_days: args.skip_days + args.days]
+    if args.date:
+        want = {d.strip() for d in args.date.split(",") if d.strip()}
+        index = [d for d in index if d["date"][:10] in want]
+        missing = want - {d["date"][:10] for d in index}
+        if missing:
+            print(f"dates not in the index: {sorted(missing)}", flush=True)
+    else:
+        index = index[args.skip_days: args.skip_days + args.days]
     per_day = max(1, args.episodes // max(1, len(index)))
     c = collections.Counter()
     for day in index:
