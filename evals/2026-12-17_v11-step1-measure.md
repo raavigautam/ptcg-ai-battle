@@ -1,4 +1,4 @@
-# v11 step 1: the measurement layer (built; first run pending)
+# v11 step 1: the measurement layer (built; first run on top players' games done)
 
 [Strategy](../docs/strategy/v11.md), sections 6 and 8 step 1. Branch `claude/v11-step1-measure`, PR #33.
 
@@ -77,10 +77,79 @@ No agent's play changes.
 | Observe -> measure (coverage per layer) | Yes | Yes |
 | Read: deck, hidden cards, their reply | Step 3a builds and scores these on daily games | When the agent has them |
 
-## Run (pending)
+## First run: top players' games (2026-12-17)
 
-`./scripts/turn_measure_daily.sh` on Railway, started by the coordinator. It reads the newest 2
-daily datasets, 400 top episodes (about 1,000 games), and probes 150 games with turn_regret.
-Estimate: download and rebuild ~5 minutes; turn_metrics a minute or two; turn_regret up to 1.2M
-generic rollouts, roughly 10-30 minutes on 8 CPUs, only if the search input is present. Results go
-here and into section 6.
+Run `20261217-064319_31975f2c-7353-4f`, commit `100395d`, `./scripts/turn_measure_daily.sh` with its
+defaults, exit 0. The script asked for 2 days of 200 episodes each. Kaggle didn't serve 2026-12-16 yet
+(not found), so the data is 200 episodes from the 2026-12-15 dataset: the top 30% by avg_score,
+1,402-1,508. That gives 499 games and 6,105 turns, both seats, with 0 episodes not done and 0 errors.
+**100% of the 93,019 decisions carry `search_begin_input`**: the forward model can restart from top
+players' positions. The probe covered 1,171 turns from 150 games in 24 minutes, with 0 games failed.
+The judge was v8's value model; its training data was extracted on 2026-12-15, so this day is very
+likely held out. The summary JSON is `reports/artifacts/turn_metrics_daily.json` in the run.
+
+### What top players' turns look like (won games / lost games)
+
+| Per turn | Won | Lost |
+|---|---|---|
+| Attacked | 80.2% | 60.3% |
+| Knocked something out | 53.2% | 28.9% |
+| Attacked for 0 | 2.3% | 3.1% |
+| Damage dealt (mean) | 118 | 80 |
+| Prizes taken / taken in the reply | 0.91 / 0.40 | 0.44 / 0.99 |
+| 2-turn prize difference | +0.51 | −0.55 |
+| Turn gain (judge win chance, start of turn to after the reply) | +0.076 | −0.083 |
+| Gust with no attack | 0.6% | 3.7% |
+| Switched the Active, no attack this turn or next | 0.9% | 3.6% |
+| Bench empty at turn end | 0.3% | 2.2% |
+| Ended with an attack available | 1.3% | 2.7% |
+| Supporter left unplayed | 10.1% | 5.6% |
+| Bench room with a Basic in hand | 27.9% | 28.3% |
+
+These are counts on turns, and losing positions cause some of them. The "intuition" counts (gust with
+no attack, switch then no attack, empty bench, unused attack) are 3-6 times as common in lost games.
+They are leads for stage 1 scored tests, not rules. Leaving bench room is equally common in won and
+lost games, so it is not a mistake signal for top players. They choose to go first every time and win
+51.9% going first.
+
+### Does each layer predict what happened?
+
+- **Race / win chance (judge).** AUC 0.820 overall: 0.695 on turns 1-6, 0.885 on turns 7-12, 0.954 on
+  turns 13+. It is well calibrated: 0.08 predicted → 0.11 won, 0.31 → 0.36, 0.50 → 0.52,
+  0.69 → 0.68, 0.93 → 0.92, slightly pessimistic below 0.5. The early game remains the weak phase,
+  as in v8 step 2.
+- **Non-prize endings.** 94% of games end on prizes, 5.6% with no Pokémon in play and 0.4% by deck
+  out. An empty bench at the end of a turn foresees an empty-board loss: 48.6% of those turns' players
+  later lost that way, against 0.7% of other turns. Deck ≤ 5 barely does: 1.4% against 0.2%, with 2
+  deck-outs in 499 games.
+- **Attack and prizes (simulated chain).** This plays the move actually made, then generic rollouts
+  for the rest of the turn and the reply, over 16 worlds. It is weak:
+  - Damage MAE 51 against a mean of 100.
+  - Knockout Brier 0.218. A constant guess at the 41.6% base rate scores 0.243, so the chain is only
+    10% better than no model.
+  - Prizes MAE 0.44 and reply prizes MAE 0.56, both on means of 0.68.
+  - Win chance after the reply MAE 0.177 against the judge's value of what happened.
+- **Gap to top players.** Our model's best option scores 0.106 of win chance above the move the top
+  player made, and is more than 5 points above it on 64% of turns. The gap is the same in won and
+  lost games (0.111 / 0.101), so it measures our model's error, not top players' mistakes. A real
+  mistake would show more often in losses. The cause is structural: the move is valued with
+  `generic_choice` playing the rest of the turn and the reply, so a top player's first move loses the
+  follow-up it was planned for.
+
+### What it means for the next steps
+
+1. **The simulated chain is the weakest link** (step 3b). Knockout prediction barely beats a constant,
+   and our turn valuation disagrees with strong players on two turns in three. The rollouts are the
+   problem: the rest of our turn and the opponent's reply are played by a generic policy. Step 3a's move
+   models for the rest of the turn and the reply, and step 4's whole-turn search, are what the gap and
+   the chain errors should be re-measured on. The same probe and the same day give a fixed baseline:
+   gap 0.106, knockout Brier 0.218, damage MAE 51.
+2. **The judge (direct win-chance model) is good enough to check the chain against**, except on turns
+   1-6 (AUC 0.695). Inputs for the early game (hand contents, deck belief) remain the gap there (4.6).
+3. **An empty bench at turn end** is the one strong non-prize risk signal: about half of those turns
+   lead to the empty-board loss. The race layer should carry it.
+4. The intuition counts that separate won from lost games give stage 1 scored tests their positions.
+   Those tests are on top players' turns, so the tests compare our choice with theirs.
+
+Limits: one day of data (2026-12-16 wasn't served yet); one judge, which judges in the terms of the
+players it was trained on; a gap measured from one deviation with generic play after it.

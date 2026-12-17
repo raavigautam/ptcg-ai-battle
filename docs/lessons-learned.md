@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-17 · One move followed by generic play is not a measure of a strong player's turn.** Scoring
+  top players' moves with `generic_choice` for the rest of the turn and the reply put our "best" option
+  0.106 win chance above theirs, the same in won and lost games, and the simulated knockout chance was
+  barely better than a constant (Brier 0.218 vs 0.243). A gap that doesn't differ between wins and losses
+  is the model's error. Now: rollouts that stand for a player use move models (step 3a), and a gap is
+  read against won-vs-lost before anyone calls it a mistake. ([record](../evals/2026-12-17_v11-step1-measure.md))
+
 - **2026-12-17 · Folding a long conversation into a strategy doc lost points, and the owner had to
   find them one by one.** The v11 doc missed how win chance is computed, abilities and retreat in the
   turn model, and per-link loop metrics; each surfaced only when the owner asked. Now: when a doc is
@@ -235,6 +242,13 @@ Don't paste licensed card data here.
   Now: every error analysis reads games with `tools/narrate.py`, not just counts tags.
 
 ## Engine and Kaggle
+
+- **2026-12-17 · Kaggle's daily replays keep the search input; I had written that they didn't.** Step 1's
+  first record said the gap to top players needed positions "Kaggle replays don't carry", unchecked:
+  `games_from_env` dropped `search_begin_input` before anyone looked. The first daily run found it on 100%
+  of 93,019 decisions, so the forward model restarts from any top player's position. Now: `games_from_env
+  (keep_input=True)` keeps it, and a claim about what a data source lacks is checked by counting first.
+  ([record](../evals/2026-12-17_v11-step1-measure.md))
 
 - **2026-12-17 · The daily index lists a day before its dataset can be downloaded.** v9.3's build read
   2026-12-16's manifest (1,807 episodes) at 00:53 UTC, but the whole-day download answered "not found",
