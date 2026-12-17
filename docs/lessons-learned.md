@@ -11,6 +11,13 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-17 · One move followed by generic play is not a measure of a strong player's turn.** Scoring
+  top players' moves with `generic_choice` for the rest of the turn and the reply put our "best" option
+  0.106 win chance above theirs, the same in won and lost games, and the simulated knockout chance was
+  barely better than a constant (Brier 0.218 vs 0.243). A gap that doesn't differ between wins and losses
+  is the model's error. Now: rollouts that stand for a player use move models (step 3a), and a gap is
+  read against won-vs-lost before anyone calls it a mistake. ([record](../evals/2026-12-17_v11-step1-measure.md))
+
 - **2026-12-17 · Folding a long conversation into a strategy doc lost points, and the owner had to
   find them one by one.** The v11 doc missed how win chance is computed, abilities and retreat in the
   turn model, and per-link loop metrics; each surfaced only when the owner asked. Now: when a doc is
@@ -236,6 +243,13 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-17 · Kaggle's daily replays keep the search input; I had written that they didn't.** Step 1's
+  first record said the gap to top players needed positions "Kaggle replays don't carry", unchecked:
+  `games_from_env` dropped `search_begin_input` before anyone looked. The first daily run found it on 100%
+  of 93,019 decisions, so the forward model restarts from any top player's position. Now: `games_from_env
+  (keep_input=True)` keeps it, and a claim about what a data source lacks is checked by counting first.
+  ([record](../evals/2026-12-17_v11-step1-measure.md))
+
 - **2026-12-17 · The daily index lists a day before its dataset can be downloaded.** v9.3's build read
   2026-12-16's manifest (1,807 episodes) at 00:53 UTC, but the whole-day download answered "not found",
   and the 429 back-off retried it for ~33 minutes (60+120+300+600+900 s) before skipping the day. Now:
@@ -345,6 +359,12 @@ Don't paste licensed card data here.
   before any training; the orphaned workers kept the container alive for 3 hours. Now: workers write compact
   float16 array shards to disk and return paths, training reads arrays, pool workers die with their parent
   (`PR_SET_PDEATHSIG`), and a run's memory is measured on a scaled fake run before it goes to Railway.
+
+- **2026-12-17 · A killed step left a run billed and idle for 3 hours.** v11 step 3a's data pass hit
+  the 8 GB memory limit and was killed; its worker processes lived on holding ~6 GB and the output
+  pipe, and the entrypoint waited on `tee`, so the container never exited. Now: `RUN_CMD` runs in its own
+  process group, the entrypoint waits on it and kills the group afterwards. Also: memory per worker
+  is checked before a run that reads tens of thousands of episodes (8 workers × ~1 GB filled the limit).
 
 - **2026-12-17 · A run that uploads only at its end loses everything when stopped.** The v9.3 build
   trained its value model in its first hours, then spent hours more on A/Bs; the owner stopped it to

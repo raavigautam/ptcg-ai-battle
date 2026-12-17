@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (runs checkpoint their outputs; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool and move-model pilot).
+Last updated: 2026-12-17 (RUN_CMD runs in its own process group; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool, move-model pilot, memory-safe shards).
 
 ## 1. Why it's built this way
 
@@ -349,6 +349,23 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   The first such run (`3c030d26`) was killed at the 8 GB limit in pass 2; decisions now go to float16 shards in
   `logs/opponent_data/shards/` (uploaded with the run's logs) and the parent stays ~50 MB; `--pass-workers` caps
   the replay readers. All 79 listed daily datasets (back to 2026-09-29) still download.
+
+- 2026-12-17: `railway/entrypoint.sh` runs `RUN_CMD` in its own process group (`setsid`), waits for it
+  rather than for `tee`, and kills the group when it ends or the container is stopped. Run
+  `20261217-071647_3c030d26-32ad-40` (v11 step 3a) was killed for memory at ~7.9 GB (the limit is 8 GB);
+  its worker processes kept the output pipe open and the container idled, billed, for 3 hours.
+
+- 2026-12-17: v11 step 1 ([record](../evals/2026-12-17_v11-step1-measure.md); owner: leaderboard data only,
+  measure only the new model). `tools/daily_turns.py` (Railway, Kaggle token) rebuilds the newest daily
+  datasets' top episodes as replays (`replays/daily-top`, both seats measured; `games_from_env(keep_input=True)`
+  keeps `search_begin_input` if Kaggle's log has it). `tools/turn_metrics.py` (no engine) labels every turn of
+  any replay folder: damage, knockouts, prizes over 2 turns, a judge value model's turn gain and calibration,
+  non-prize endings and their risk flags, end-of-turn tags, an agent's own chain prediction. `tools/turn_regret.py`
+  (engine) gives the gap to top players on daily games, or turn regret on an agent's games, plus simulated
+  chain predictions. `run_matches.py --search-inputs` keeps positions in replays; an agent's `LAST_PREDICTION`
+  is logged as `pred`; agents without `LAST_SEARCH` still get their search record (play unchanged).
+  `scripts/turn_measure_daily.sh` (`DAYS`, `EPISODES`, `TOP_FRAC`, `JUDGE`, `REGRET_GAMES`): ~20-40 minutes on
+  8 CPUs; `scripts/turn_measure.sh` does the same for the v11 agent's games once it exists.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
