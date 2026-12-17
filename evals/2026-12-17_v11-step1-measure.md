@@ -155,3 +155,38 @@ lost games, so it is not a mistake signal for top players. They choose to go fir
 
 Limits: one day of data (2026-12-16 wasn't served yet); one judge, which judges in the terms of the
 players it was trained on; a gap measured from one deviation with generic play after it.
+
+## Baseline on the held-out day, 2026-12-16 (the comparison point for steps 3a and 4)
+
+Run `20261217-103908_a02dd12d-f4ca-46`, commit `94036b0`, `./scripts/turn_measure_daily.sh` with its
+defaults (`DATE=2026-12-16`), exit 0. 2026-12-16 is step 3a's test day, which its models never trained
+on. The run read 200 of the day's 1,807 episodes (the top by avg_score, 1,394-1,527): 506 games, 6,456
+turns, 0 errors, 100% of 94,290 decisions with `search_begin_input`. The probe covered 1,160 turns from
+150 games in 25 minutes, with 0 games failed. Numbers are taken from the run's `turn_metrics_daily.json`.
+
+| Metric | 2026-12-15 (first run) | **2026-12-16 (baseline)** |
+|---|---|---|
+| Judge AUC: all / turns 1-6 / 7-12 / 13+ | 0.820 / 0.695 / 0.885 / 0.954 | **0.823 / 0.700 / 0.884 / 0.940** |
+| Judge calibration (predicted → won, lowest and highest bins) | 0.08 → 0.11, 0.93 → 0.92 | 0.08 → 0.11, 0.93 → 0.91 |
+| Turn gain, won / lost games | +0.076 / −0.083 | +0.073 / −0.079 |
+| Gap to top players: mean (won / lost), turns over 5 points | 0.106 (0.111 / 0.101), 64% | **0.110 (0.108 / 0.113), 65%** |
+| Simulated chain: damage MAE (mean damage) | 51 (100) | **51 (96)** |
+| Simulated chain: knockout Brier (constant guess) | 0.218 (0.243) | **0.220 (0.240)** |
+| Simulated chain: prizes / reply prizes MAE | 0.44 / 0.56 | **0.46 / 0.59** |
+| Simulated chain: win chance after the reply, MAE vs judge | 0.177 | **0.186** |
+| Empty bench at turn end → later empty-board loss (other turns) | 48.6% (0.7%), 74 turns | 43.9% (0.6%), 57 turns |
+| Deck ≤ 5 at turn end → later deck-out (other turns) | 1.4% (0.2%) | 7.2% (0.7%); 6 deck-outs in 506 games |
+| Games ending on prizes / no Pokémon / deck out | 94.0% / 5.6% / 0.4% | 94.9% / 4.0% / 1.2% |
+
+The two days agree on everything the step 1 findings rest on:
+- The judge is calibrated and weak only early.
+- The simulated chain with generic rollouts is barely better than a constant (knockout Brier 0.220
+  against 0.240).
+- The gap to top players does not separate won from lost games, so it measures our model's error.
+- An empty bench at turn end is the strong non-prize warning.
+
+The deck-low flag is more useful on 12-16 (7.2% against 0.7%) because that day had more deck-outs.
+
+**Bar for steps 3a and 4** (the same probe on 2026-12-16, with their move models or search in place of
+`generic_choice`): knockout Brier below 0.220 and damage MAE below 51; the gap to top players below
+0.110 and, unlike today, larger in lost games than in won ones.
