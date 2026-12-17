@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (runs checkpoint logs/ and reports/ every 10 minutes and on stop; v11 step 0 tooling; v11 step 3a opponent model tool).
+Last updated: 2026-12-17 (runs checkpoint their outputs; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool and move-model pilot).
 
 ## 1. Why it's built this way
 
@@ -341,6 +341,15 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   scores them on the test day; report and weights in `reports/artifacts/` (`opponent_model.*`, `deck_belief.json`,
   `move_models/`), decisions in `logs/opponent_data/`, checkpointed after each pass. Runs only through the
   coordinator session. ~45-60 minutes on 8 CPUs with `--days 4`.
+
+- 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
+  `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
+  `972b2811`, `445f55f8`, the second stopped by step 1's run `31975f2c`). Step 0 now checks pilots
+  against the real deck-vs-deck matchup matrix of the daily leaderboard games ([strategy](strategy/v11.md) §12).
+  `meta_report.py --write-decks` writes the matrix (`matchups` in `meta.json`, `MATCHUP` lines);
+  `scripts/field_check.sh` (Railway: Kaggle token, card data) plays every pair of the 8 field decks pilot vs
+  pilot and `tools/field_check.py` compares with the real rates. 28 pairs × 10 matches with two search
+  pilots at scale 0.3: roughly 45-90 minutes on 8 CPUs (not yet measured).
 
 - 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
   outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`
