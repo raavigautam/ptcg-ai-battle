@@ -1,0 +1,580 @@
+"""v11 step 4: whole-turn search (docs/strategy/v11.md 4.4, 4.5, 4.6).
+
+agent/main.py calls `decide(obs, ctx, budget_s)` at our decisions. For each candidate answer to the
+current decision it plays the rest of our turn and the opponent's reply in the engine's forward model,
+over several sampled worlds, and picks the candidate with the highest mean win chance after the reply.
+
+One world (hidden cards guessed once, `search_begin` once):
+1. Guess the hidden cards: the opponent's list from the deck belief (`ctx.sample_opp_deck`), their hand
+   weighted by `ctx.opp_hand_probs` (cards they had reason to play and didn't are less likely held),
+   our deck and prizes shuffled from what we haven't seen.
+2. For each root candidate: step it, then complete our turn as a small tree. At the first `WIDE_NODES`
+   of our later single-pick decisions the tree tries our policy's top `WIDTH` options (`ctx.ours_probs`,
+   or the policy's move and the generic move); deeper, the policy's move. Opponent decisions inside our
+   turn (a new Active after our knockout) are played by their move model.
+3. When the turn passes, the end-of-turn position is hashed: positions reached by different orders are
+   finished once per world. Finishing plays their reply with their deck's move model
+   (`ctx.theirs_for(deck)`), and our side with `ctx.ours` where the horizon covers it, to the start of
+   our next turn, then scores the leaf with `ctx.leaf` (the chain, or the value model): "win" is the
+   objective. A decided game scores 1 / 0.5 / 0.
+4. A candidate's value in the world is its best completion; its value overall the mean over worlds.
+
+The default move (`ctx.default`, the policy's) is kept unless the best candidate beats it by `MARGIN`
+win chance and by `Z` standard errors of the paired difference over at least `MIN_SWITCH_WORLDS`
+worlds, so a noisy search can't make play worse than the policy by luck.
+
+Width: the first world is played greedy (no branching after the root) and timed; later worlds branch
+only if the budget leaves room for at least `MIN_WIDE_WORLDS` of them at the measured cost.
+
+Bias, known: inside one world the completion tree knows that world's deck order, so a candidate's best
+completion can exploit a lucky draw. The same holds for every candidate, branching is shallow, and the
+mean over worlds averages it, but it slightly favours candidates followed by draw effects.
+
+Hard limits: never raises, always `search_end()`s what it begins, returns a choice valid for
+`obs["select"]` or None, and stops by min(ctx.deadline, start + budget_s) (one leaf may overrun by its
+reply; `GRACE_S` bounds that). Any field of `ctx` may be missing; each has a fallback.
+"""
+
+import json
+import math
+import os
+import random
+import time
+
+try:  # agent/search_core.py: the engine handle, hidden-card helpers, generic policy, value leaves
+    import search_core
+except ImportError:  # pragma: no cover - only without the agent folder on sys.path
+    search_core = None
+
+api = getattr(search_core, "api", None)
+
+OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
+
+# Engine constants (docs/game-rules.md).
+T_ATTACK, T_END = 13, 14
+X_MAIN, X_GO_FIRST = 0, 41
+
+MAX_CANDS = 8  # root candidates at a single pick (attacks and ending the turn are added on top)
+MAX_MULTI = 4  # root candidate sets at a multi-card pick
+WIDTH = 2  # options tried at a branching node of our turn
+WIDE_NODES = 2  # our decisions after the root that branch (deeper: the policy's move)
+MIN_ALT_P = 0.05  # an alternative option needs at least this policy probability
+MIN_WIDE_WORLDS = 3  # branch only if this many branching worlds fit in the budget
+WIDE_COST = 3.0  # a branching world's cost, in greedy worlds (for that check)
+MAX_WORLDS = 64
+MAX_STEPS = 400  # per line, to the leaf
+MARGIN = 0.02  # win chance the best candidate must gain over the default
+Z = 1.0  # ... and this many standard errors of the paired difference
+MIN_SWITCH_WORLDS = 2
+GRACE_S = 0.5  # a leaf's reply may overrun the deadline by at most this much
+
+_rng = random.Random()
+LAST_PLAN: dict = {}
+
+
+class OutOfTime(Exception):
+    pass
+
+
+def new_game() -> None:
+    """main.py calls this at each new game of the match."""
+    LAST_PLAN.clear()
+
+
+# ---------------------------------------------------------------- small helpers
+def _to_dict(o):
+    return search_core.to_dict(o) if search_core is not None else o
+
+
+def _is_valid(choice, select: dict) -> bool:
+    n = len(select["option"])
+    return (isinstance(choice, list) and all(isinstance(i, int) and 0 <= i < n for i in choice)
+            and len(set(choice)) == len(choice) and select["minCount"] <= len(choice) <= select["maxCount"])
+
+
+def _first(select: dict) -> list[int]:
+    n = len(select["option"])
+    return list(range(min(max(select["minCount"], min(1, select["maxCount"])), n)))
+
+
+def _generic(d: dict) -> list[int]:
+    try:
+        return search_core.generic_choice(d)
+    except Exception:  # noqa: BLE001
+        return _first(d["select"])
+
+
+def turn_player(cur: dict):
+    """Whose turn it is: the first player on odd turns, the other on even ones; None if unknown."""
+    fp, t = cur.get("firstPlayer"), cur.get("turn")
+    if fp is None or t is None or t < 1:
+        return None
+    return fp if t % 2 == 1 else 1 - fp
+
+
+def _cur(o):
+    """(turn, yourIndex, result) of a search state's observation (dataclass or dict)."""
+    c = o["current"] if isinstance(o, dict) else o.current
+    g = c.get if isinstance(c, dict) else lambda k, dv=None: getattr(c, k, dv)
+    res = g("result", -1)
+    return g("turn", 0), g("yourIndex", 0), -1 if res is None else res
+
+
+def _select(o):
+    return o.get("select") if isinstance(o, dict) else o.select
+
+
+def _key(d: dict) -> str:
+    """The end-of-turn position as a string: equal positions reached by different orders match."""
+    cur = {k: v for k, v in (d.get("current") or {}).items() if k not in ("logs",)}
+    return json.dumps([cur, d.get("select")], sort_keys=True, default=str)
+
+
+def terminal_win(res: int, me: int) -> float:
+    return 0.5 if res == 2 else (1.0 if res == me else 0.0)
+
+
+# ---------------------------------------------------------------- searchable decisions and candidates
+def searchable(obs: dict) -> str | None:
+    """Why this decision is not searched (None = search it)."""
+    if "turn_search" in OFF:
+        return "off"
+    if api is None or search_core is None:
+        return "no engine"
+    sel, cur = obs.get("select"), obs.get("current") or {}
+    if not sel or not obs.get("search_begin_input"):
+        return "no search input"
+    if cur.get("turn", 0) < 1 or sel.get("context") == X_GO_FIRST:
+        return "setup"
+    if len(sel.get("option") or []) < 2 or sel.get("maxCount", 0) < 1:
+        return "one option"
+    return None
+
+
+def _ranking(obs: dict, ctx) -> list[int]:
+    n = len(obs["select"]["option"])
+    r = getattr(ctx, "ranking", None)
+    if r and sorted(r) == list(range(n)):
+        return list(r)
+    probs = _probs(obs, ctx)
+    if probs:
+        return sorted(range(n), key=lambda i: -probs[i])
+    return list(range(n))
+
+
+def _probs(d: dict, ctx) -> list[float] | None:
+    f = getattr(ctx, "ours_probs", None)
+    if f is None:
+        return None
+    try:
+        p = f(d)
+        p = [float(x) for x in p] if p is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+    return p if p and len(p) == len(d["select"]["option"]) else None
+
+
+def candidates(obs: dict, ctx, default: list[int]) -> list[list[int]]:
+    """Root candidates, the default first. Single pick: the policy's top MAX_CANDS (all options if
+    fewer), plus every attack and ending the turn at the main step (goals first: attacks are always
+    compared). Multi-card pick: the default set, the policy's top k-1 and k+1, the generic set."""
+    sel = obs["select"]
+    lo, hi = sel["minCount"], sel["maxCount"]
+    order = _ranking(obs, ctx)
+    out: list[list[int]] = [list(default)]
+    if hi == 1:
+        idx = [i for i in order if [i] != default][: max(0, MAX_CANDS - 1)]
+        if sel.get("context") == X_MAIN:
+            idx += [i for i, o in enumerate(sel["option"]) if (o or {}).get("type") in (T_ATTACK, T_END)
+                    and i not in idx and [i] != default]
+        out += [[i] for i in idx]
+        if lo == 0 and default:
+            out.append([])
+        return [c for c in out if _is_valid(c, sel)]
+    k = len(default)
+    sets = [order[:k - 1], order[:k + 1], _generic(obs)]
+    seen = {tuple(sorted(default))}
+    for s in sets:
+        s = list(s)
+        if _is_valid(s, sel) and tuple(sorted(s)) not in seen and len(out) < MAX_MULTI:
+            seen.add(tuple(sorted(s)))
+            out.append(s)
+    return out
+
+
+# ---------------------------------------------------------------- hidden cards
+def _weighted_order(pool: list[int], weight, rng) -> list[int]:
+    """Pool ordered by weighted sampling without replacement (Efraimidis-Spirakis keys)."""
+    keyed = [(rng.random() ** (1.0 / max(1e-3, weight(c))), i, c) for i, c in enumerate(pool)]
+    return [c for _, _, c in sorted(keyed, reverse=True)]
+
+
+def world_guess(obs: dict, my_deck: list[int], opp_deck: list[int], hand_probs: dict | None, rng):
+    """Hidden-card guesses for search_begin, in its argument order (search_core.guesses, with the
+    opponent's hand drawn by `hand_probs` = {card: P(at least one copy in hand)} when given)."""
+    if not hand_probs:
+        return search_core.guesses(obs, my_deck, opp_deck, rng)
+    cur = obs["current"]
+    me = cur["yourIndex"]
+    mp, op = cur["players"][me], cur["players"][1 - me]
+    my_left = search_core.unseen(my_deck, search_core.visible_ids(cur, me, me), rng)
+    op_left = search_core.unseen(opp_deck, search_core.visible_ids(cur, 1 - me, me), rng)
+    my_fill = max(set(my_deck), key=my_deck.count)
+    op_fill = max(set(opp_deck), key=opp_deck.count)
+    copies: dict = {}
+    for c in op_left:
+        copies[c] = copies.get(c, 0) + 1
+
+    def per_copy(c):  # P(a given copy is in hand) from P(at least one copy is)
+        p = min(0.999, max(0.0, float(hand_probs.get(c, 0.0))))
+        return 1.0 - (1.0 - p) ** (1.0 / copies[c])
+
+    op_left = _weighted_order(op_left, per_copy, rng)
+    take = search_core.take
+    your_prize, my_left = take(my_left, sum(1 for c in mp["prize"] if c is None), my_fill)
+    your_deck, _ = take(my_left, mp["deckCount"], my_fill)
+    opp_hand, op_left = take(op_left, op["handCount"], op_fill)
+    rng.shuffle(op_left)
+    opp_prize, op_left = take(op_left, sum(1 for c in op["prize"] if c is None), op_fill)
+    opp_deck_g, _ = take(op_left, op["deckCount"], op_fill)
+    return your_deck, your_prize, opp_deck_g, opp_prize, opp_hand
+
+
+def _opp_deck(obs: dict, ctx, my_deck: list[int], rng) -> list[int]:
+    f = getattr(ctx, "sample_opp_deck", None)
+    if f is not None:
+        try:
+            d = list(f(rng))
+            if len(d) == 60:
+                return d
+        except Exception:  # noqa: BLE001, S110 - a belief failure falls back to the prior's guess
+            pass
+    cur = obs["current"]
+    me = cur["yourIndex"]
+    seen = search_core.seen_counts(cur, 1 - me, me)
+    return search_core.opponent_deck(seen, my_deck, search_core.load_prior(), rng)
+
+
+# ---------------------------------------------------------------- leaves
+def default_leaf(d: dict, me: int) -> dict:
+    """Without ctx.leaf: the value model's win chance, or v7's heuristic squashed to 0..1."""
+    model = search_core.leaf_model()
+    if model is not None:
+        try:
+            return {"win": float(model.value(d, me))}
+        except Exception:  # noqa: BLE001, S110 - a model failure falls back to the heuristic
+            pass
+    return {"win": 1.0 / (1.0 + math.exp(-search_core.heuristic(d, me) / 400.0))}
+
+
+class _Search:
+    """One decide() call: worlds, the completion tree, leaves, stats."""
+
+    def __init__(self, obs: dict, ctx, t_end: float):
+        self.obs, self.ctx, self.t_end = obs, ctx, t_end
+        cur = obs["current"]
+        self.me, self.turn = cur["yourIndex"], cur["turn"]
+        tp = turn_player(cur)
+        # Our turn: leaf at the start of our next turn. Their turn (we answer inside it): also through
+        # our next turn and their reply.
+        self.stop = self.turn + (2 if tp in (None, self.me) else 3)
+        self.my_deck = list(getattr(ctx, "my_deck", None) or [])
+        self.ours = getattr(ctx, "ours", None) or _generic
+        self.stats = {"steps": 0, "leaves": 0, "cache_hits": 0, "lines": 0, "policy_errors": 0,
+                      "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0}
+        self.theirs = _generic
+        self.cache: dict = {}
+        self.width = 1
+
+    # --- policies
+    def _ask(self, policy, d: dict) -> list[int]:
+        try:
+            ch = policy(d)
+        except Exception:  # noqa: BLE001 - a policy bug must not end the search
+            self.stats["policy_errors"] += 1
+            ch = None
+        if not _is_valid(ch, d["select"]):
+            if ch is not None:
+                self.stats["invalid"] += 1
+            ch = _generic(d)
+            if not _is_valid(ch, d["select"]):
+                ch = _first(d["select"])
+        return ch
+
+    def our_options(self, d: dict, branch: bool) -> list[list[int]]:
+        greedy = self._ask(self.ours, d)
+        sel = d["select"]
+        if not branch or self.width < 2 or sel["maxCount"] != 1 or len(sel["option"]) < 2:
+            return [greedy]
+        out = [greedy]
+        probs = _probs(d, self.ctx)
+        if probs:
+            for i in sorted(range(len(probs)), key=lambda i: -probs[i]):
+                if len(out) >= self.width:
+                    break
+                if [i] not in out and probs[i] >= MIN_ALT_P:
+                    out.append([i])
+        else:
+            g = _generic(d)
+            if g != greedy and _is_valid(g, sel):
+                out.append(g)
+        return out
+
+    # --- stepping
+    def _check_time(self, grace: float = 0.0) -> None:
+        if time.perf_counter() > self.t_end + grace:
+            raise OutOfTime
+
+    def step(self, st, choice):
+        self.stats["steps"] += 1
+        return api.search_step(st.searchId, choice)
+
+    def segment(self, st, branches_left: int, plan: list) -> tuple[float, dict, list]:
+        """Best (win, prediction, plan) over completions of our turn from state `st`."""
+        for _ in range(MAX_STEPS):
+            self._check_time()
+            o = st.observation
+            turn, who, res = _cur(o)
+            if res >= 0 or _select(o) is None or turn > self.turn:
+                return (*self.finish(st), plan)
+            d = _to_dict(o)
+            if who == self.me:
+                opts = self.our_options(d, branches_left > 0)
+                if len(opts) > 1:
+                    best = None
+                    for ch in opts:
+                        try:
+                            child = self.step(st, ch)
+                        except ValueError:  # the engine refuses this line
+                            continue
+                        r = self.segment(child, branches_left - 1, plan + [self._desc(d, ch)])
+                        if best is None or r[0] > best[0]:
+                            best = r
+                    if best is not None:
+                        return best
+                    opts = [_first(d["select"])]
+                ch = opts[0]
+                plan = plan + [self._desc(d, ch)]
+            else:
+                ch = self._ask(self.theirs, d)
+            st = self.step(st, ch)
+        return (*self.finish(st), plan)
+
+    @staticmethod
+    def _desc(d: dict, ch: list[int]):
+        opts = d["select"]["option"]
+        return {"context": d["select"].get("context"), "picks": [opts[i] for i in ch]}
+
+    def finish(self, st) -> tuple[float, dict]:
+        """Play from the end of our turn to the leaf and score it (once per position per world)."""
+        self.stats["lines"] += 1
+        o = st.observation
+        turn, _, res = _cur(o)
+        key = None
+        if res < 0 and _select(o) is not None:
+            key = _key(_to_dict(o))
+            if key in self.cache:
+                self.stats["cache_hits"] += 1
+                return self.cache[key]
+        for _ in range(MAX_STEPS):
+            o = st.observation
+            turn, who, res = _cur(o)
+            if res >= 0 or _select(o) is None or turn >= self.stop:
+                break
+            self._check_time(GRACE_S)
+            d = _to_dict(o)
+            st = self.step(st, self._ask(self.ours if who == self.me else self.theirs, d))
+        out = self.score(st)
+        if key is not None:
+            self.cache[key] = out
+        return out
+
+    def score(self, st) -> tuple[float, dict]:
+        self.stats["leaves"] += 1
+        d = _to_dict(st.observation)
+        res = _cur(d)[2]
+        if res >= 0:
+            w = terminal_win(res, self.me)
+            return w, {"win": w}
+        t = time.perf_counter()
+        pred = None
+        f = getattr(self.ctx, "leaf", None)
+        if f is not None:
+            try:
+                try:
+                    pred = f(d, self.me, root=self.obs)
+                except TypeError:
+                    pred = f(d, self.me)
+                w = float(pred["win"])
+                if not 0.0 <= w <= 1.0:
+                    raise ValueError("win out of range")
+            except Exception:  # noqa: BLE001 - a bad leaf falls back to the value model
+                self.stats["leaf_errors"] += 1
+                pred = None
+        if pred is None:
+            pred = default_leaf(d, self.me)
+        self.stats["leaf_ms"] += 1000 * (time.perf_counter() - t)
+        return float(pred["win"]), dict(pred)
+
+
+def _theirs_policy(ctx, deck):
+    f = getattr(ctx, "theirs_for", None)
+    if f is not None:
+        try:
+            p = f(deck)
+            if callable(p):
+                return p
+        except Exception:  # noqa: BLE001, S110 - a move-model failure plays the generic policy
+            pass
+    return _generic
+
+
+def _avg(preds: list[dict]) -> dict:
+    out: dict = {}
+    for k in {k for p in preds for k in p}:
+        vals = [float(p[k]) for p in preds if isinstance(p.get(k), (int, float))]
+        if vals:
+            out[k] = round(sum(vals) / len(vals), 4)
+    return out
+
+
+def choose_best(vals: dict, worlds: int) -> tuple[int, dict]:
+    """Index of the chosen candidate (0 = the default) and the statistics behind it.
+
+    vals[j] = the candidate's value in each completed world (same worlds for every candidate)."""
+    means = {j: sum(v) / len(v) for j, v in vals.items() if v}
+    if 0 not in means:
+        return 0, {"means": means}
+    best = max(means, key=lambda j: (means[j], j == 0))
+    st = {"means": means}
+    if best == 0 or worlds < MIN_SWITCH_WORLDS:
+        return 0, st
+    diffs = [a - b for a, b in zip(vals[best], vals[0])]
+    n = len(diffs)
+    mean = sum(diffs) / n
+    sd = math.sqrt(sum((x - mean) ** 2 for x in diffs) / (n - 1)) if n > 1 else 0.0
+    se = sd / math.sqrt(n)
+    st.update(diff=round(mean, 4), se=round(se, 4))
+    return (best if mean > MARGIN and mean > Z * se else 0), st
+
+
+def decide(obs: dict, ctx, budget_s: float):
+    """Whole-turn search at one decision. Returns (choice | None, info); never raises."""
+    t0 = time.perf_counter()
+    info: dict = {"errors": {}, "budget_s": round(float(budget_s or 0), 3)}
+    try:
+        why = searchable(obs)
+        if why is None and (budget_s or 0) <= 0:
+            why = "no budget"
+        default = list(getattr(ctx, "default", None) or [])
+        if why is None and not _is_valid(default, obs["select"]):
+            default = _generic(obs)
+        cands = candidates(obs, ctx, default) if why is None else []
+        if why is None and len(cands) < 2:
+            why = "one candidate"
+        if why is not None:
+            info["skipped"] = why
+            return None, info
+        deadline = getattr(ctx, "deadline", None)
+        t_end = t0 + float(budget_s)
+        if isinstance(deadline, (int, float)):
+            t_end = min(t_end, float(deadline))
+        rng = getattr(ctx, "rng", None) or _rng
+        return _run(obs, ctx, cands, t0, t_end, rng, info)
+    except Exception as e:  # noqa: BLE001 - search must never cost a match
+        key = f"{type(e).__name__}: {str(e)[:60]}"
+        info["errors"][key] = info["errors"].get(key, 0) + 1
+        info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
+        return None, info
+
+
+def _run(obs, ctx, cands, t0, t_end, rng, info):
+    s = _Search(obs, ctx, t_end)
+    if not s.my_deck:
+        info["skipped"] = "no deck"
+        return None, info
+    hp = None
+    f = getattr(ctx, "opp_hand_probs", None)
+    if f is not None:
+        try:
+            hp = dict(f() or {})
+        except Exception:  # noqa: BLE001
+            hp = None
+    obs_cls = api.to_observation_class(obs)
+    vals: dict = {j: [] for j in range(len(cands))}
+    preds: dict = {j: [] for j in range(len(cands))}
+    plans: dict = {}
+    refused: set = set()
+    worlds = {"greedy": 0, "wide": 0}
+    greedy_vals = None
+    world_s = None
+    while sum(worlds.values()) < MAX_WORLDS and time.perf_counter() < t_end:
+        tw = time.perf_counter()
+        opp = _opp_deck(obs, ctx, s.my_deck, rng)
+        s.theirs = _theirs_policy(ctx, opp)
+        s.cache = {}
+        guess = world_guess(obs, s.my_deck, opp, hp, rng)
+        root = api.search_begin(obs_cls, *guess, [])
+        got: dict = {}
+        try:
+            for j, c in enumerate(cands):
+                if j in refused:
+                    continue
+                try:
+                    st = s.step(root, c)
+                except ValueError:
+                    refused.add(j)
+                    continue
+                got[j] = s.segment(st, WIDE_NODES, [])
+        except OutOfTime:
+            got = {}
+        finally:
+            try:
+                api.search_end()
+            except Exception as e:  # noqa: BLE001
+                info["errors"][f"search_end {type(e).__name__}"] = 1
+        live = [j for j in range(len(cands)) if j not in refused]
+        if not live or any(j not in got for j in live):
+            break  # out of time mid-world: drop it
+        mode = "wide" if s.width > 1 else "greedy"
+        worlds[mode] += 1
+        for j in live:
+            vals[j].append(got[j][0])
+            preds[j].append(got[j][1])
+            plans[j] = got[j][2]
+        if world_s is None:  # first world, greedy: decide whether branching worlds fit
+            world_s = time.perf_counter() - tw
+            left = t_end - time.perf_counter()
+            if left >= MIN_WIDE_WORLDS * WIDE_COST * world_s:
+                s.width = WIDTH
+                greedy_vals = (vals, preds)
+                vals = {j: [] for j in range(len(cands))}
+                preds = {j: [] for j in range(len(cands))}
+    if worlds["wide"] < MIN_SWITCH_WORLDS and greedy_vals is not None:  # too few branching worlds:
+        gv, gp = greedy_vals  # pool them with the greedy one
+        for j in gv:
+            vals[j] = gv[j] + vals[j]
+            preds[j] = gp[j] + preds[j]
+    for j in refused:
+        vals.pop(j, None)
+    n = max((len(v) for v in vals.values()), default=0)
+    vals = {j: v for j, v in vals.items() if len(v) == n and n > 0}
+    info.update(cands=[c for c in cands], worlds=n, mode=dict(worlds), width=s.width,
+                world_ms=round(1000 * world_s, 1) if world_s else None, refused=sorted(refused), **s.stats)
+    info["leaf_ms"] = round(info["leaf_ms"], 1)
+    info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
+    if n == 0 or 0 not in vals:
+        info["skipped"] = "no world completed"
+        return None, info
+    j, st = choose_best(vals, n)
+    info["means"] = {str(k): round(v, 4) for k, v in st["means"].items()}
+    for k in ("diff", "se"):
+        if k in st:
+            info[k] = st[k]
+    info["chosen"] = cands[j]
+    info["changed"] = j != 0
+    info["prediction"] = _avg(preds[j])
+    info["plan"] = plans.get(j, [])
+    LAST_PLAN.clear()
+    LAST_PLAN.update(turn=s.turn, chosen=cands[j], plan=info["plan"])
+    return list(cands[j]), info
