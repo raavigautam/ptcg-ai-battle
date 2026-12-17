@@ -284,6 +284,24 @@ def evaluate(obs: dict, me: int, leaf: dict | None = None) -> float:
     return sum(eval_terms(obs, me).values())
 
 
+def leaf_score(obs: dict, me: int, leaf: dict | None = None, leaf_fn=None) -> float:
+    """`evaluate`, with a v11 leaf scorer tried first on non-terminal leaves (None or an error
+    falls back to `evaluate`; errors are counted in `leaf`)."""
+    res = obs["current"].get("result", -1) if leaf_fn is not None else None
+    if leaf_fn is not None and (res is None or res < 0):
+        try:
+            v = leaf_fn(obs, me)
+            if v is not None:
+                if leaf is not None:
+                    leaf["chain"] = leaf.get("chain", 0) + 1
+                return float(v)
+        except Exception as e:  # noqa: BLE001 - a bad leaf must never break a move
+            if leaf is not None:
+                key = f"leaf_fn {type(e).__name__}: {str(e)[:50]}"
+                leaf.setdefault("errors", {})[key] = leaf.setdefault("errors", {}).get(key, 0) + 1
+    return evaluate(obs, me, leaf)
+
+
 def pick(means: dict, v6_index: int, margin: float) -> int:
     """The best candidate by mean score, v6's move unless another beats it by `margin`."""
     best = max(means, key=lambda i: (means[i], i == v6_index))
@@ -355,13 +373,17 @@ SEARCH_MARGIN = 40.0
 
 
 def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, ours_factory,
-           budget: float, theirs_fn, rng=None) -> tuple[int, dict]:
+           budget: float, theirs_fn, rng=None, theirs_policy=None, leaf_fn=None) -> tuple[int, dict]:
     """Pick among `candidates` (option indices; `v6_index` among them) by 2-ply search.
 
     Per world: fill the hidden cards (opponent's from `theirs_fn()`), search_begin once, step
     each candidate and roll out to the start of our next turn (`ours_factory()` plays us, a
     fresh one per branch; `generic_choice` the opponent), score with `evaluate`. Worlds where
     a candidate couldn't be played are dropped; a candidate the engine refuses is excluded.
+    v11 hooks (both optional, defaults keep v7-v9's search): `theirs_policy(deck)` returns the
+    opponent's rollout policy for the world's sampled deck (step 3a's move model) instead of
+    `generic_choice`; `leaf_fn(obs, me)` scores a non-terminal leaf (the chain's win chance, on
+    `evaluate`'s scale) instead of the value model, falling back to it on None or an error.
     Returns (chosen index, info). Any failure returns v6's index; never raises.
     """
     rng = rng or _rng
@@ -383,7 +405,14 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
     try:
         obs_cls = api.to_observation_class(obs)
         while info["worlds"] < MAX_WORLDS and time.perf_counter() - t0 < budget:
-            guess = guesses(obs, my_deck, theirs_fn(), rng)
+            opp_deck = theirs_fn()
+            guess = guesses(obs, my_deck, opp_deck, rng)
+            theirs = generic_choice
+            if theirs_policy is not None:
+                try:
+                    theirs = theirs_policy(opp_deck) or generic_choice
+                except Exception:  # noqa: BLE001 - a broken opponent model plays generic
+                    info["errors"]["theirs_policy"] = info["errors"].get("theirs_policy", 0) + 1
             root = api.search_begin(obs_cls, *guess, [])
             vals, vals_h = {}, {}
             try:
@@ -397,9 +426,9 @@ def search(obs: dict, my_deck: list[int], candidates: list[int], v6_index: int, 
                     except ValueError:  # the engine refuses this line: drop the candidate
                         refused.add(i)
                         continue
-                    st = rollout(st, me, turn + 2, (ours_factory(), generic_choice), info["stats"])
+                    st = rollout(st, me, turn + 2, (ours_factory(), theirs), info["stats"])
                     leaf_obs = to_dict(st.observation)
-                    vals[i] = evaluate(leaf_obs, me, leaf)
+                    vals[i] = leaf_score(leaf_obs, me, leaf, leaf_fn)
                     if shadow:
                         vals_h[i] = heuristic(leaf_obs, me)
             finally:

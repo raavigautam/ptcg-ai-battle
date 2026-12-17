@@ -1,13 +1,20 @@
-"""PTCG agent entry point (Kaggle `cabt` environment). v9: policy prior + 2-ply search, generic fallback.
+"""PTCG agent entry point (Kaggle `cabt` environment). v11: Mega Lopunny ex, read the opponent, search on the chain.
 
-v9 (docs/strategy/v9.md, owner 2026-12-16): the deck is the Teal Mask Ogerpon ex / Mega
-Kangaskhan ex toolbox (docs/deck.md), and no card-specific rules are left. At every single pick
-the learned policy prior (policy_model.py, policy_weights.npz, trained on top Kaggle players of
-this deck) chooses the move; at high-leverage single picks a 2-ply search through the engine's
-forward model (search_core.py, scored by the v8 value model) may replace it. Everything else,
-and every pick when the policy is missing, switched off (AGENT_OFF=policy_model) or fails, is
-played by `search_core.generic_choice`, a small deck-agnostic fallback. v6's Metagross rules
-are kept, frozen, in agents/v8.
+v11 (docs/strategy/v11.md, section 14; owner 2026-12-17): the deck is the Mega Lopunny ex list
+(docs/deck.md). One decision, in order (every step wrapped; a failure falls to the next):
+1. Read the opponent: a deck belief over the field's known lists (deck_belief.py + deck_belief.json,
+   step 3a), updated from every card they show, kept for the whole match.
+2. Default move: our policy (policy_weights.npz, step 3a's agent-half model for our deck: single
+   picks and multi-card picks with its count model), else search_core.generic_choice.
+3. Whole-turn search (turn_search.py, step 4) when shipped: decide(obs, ctx, budget) may replace it.
+4. Else, at high-leverage single picks, v9's 2-ply search, now with the opponent's side of every
+   rollout played by their deck's move model (move_policy.py + move_models/, step 3a) for the deck
+   drawn from the belief, and leaves scored by the chain (chain.py, step 3b) when shipped, else by
+   the v8 value model.
+5. LAST_PREDICTION: the chain's prediction for this turn (damage, ko, prizes, reply_prizes, win),
+   logged by tools/run_matches.py and scored by tools/turn_metrics.py.
+AGENT_OFF tokens (A/Bs only; Kaggle never sets them): turn_search, chain, move_model, belief, plus
+v9's policy_model, policy_multi, policy_count, policy_rollout, search, round_reset.
 
 Kaggle calls `agent(obs)` once per decision:
 - First call of each match (best of 3; the module lasts all three games): `obs["select"]` is
@@ -29,9 +36,11 @@ This file reads the observation as a plain dict and doesn't import the engine's 
 package, so it loads on CI without `data/`.
 """
 
+import json
 import os
 import random
 import time
+from types import SimpleNamespace
 
 try:  # v7 search core, next to this file (agent/search_core.py)
     import search_core
@@ -42,6 +51,22 @@ try:  # v9 policy prior (numpy), next to this file; absent on CI without numpy
     import policy_model
 except ImportError:
     policy_features = policy_model = None
+try:  # v11 step 3a: the opponent's move models (numpy) and deck belief (pure Python)
+    import move_policy
+except ImportError:
+    move_policy = None
+try:
+    import deck_belief
+except ImportError:
+    deck_belief = None
+try:  # v11 step 3b: the turn -> attack -> prizes -> race chain (optional until it ships)
+    import chain
+except ImportError:
+    chain = None
+try:  # v11 step 4: whole-turn search (optional until it ships)
+    import turn_search
+except ImportError:
+    turn_search = None
 
 KAGGLE_AGENT_DIR = "/kaggle_simulations/agent"
 
@@ -50,6 +75,8 @@ LAST_REASON = ""
 # The search run for the last move (candidates, mean leaf scores, the default move), or None.
 # tools/run_matches.py keeps it in the replay as the teacher for tools/train_deck_policy.py.
 LAST_SEARCH = None
+# v11: the chain's prediction for this turn ({damage, ko, prizes, reply_prizes, win}), or None.
+LAST_PREDICTION = None
 
 # Answer to "go first?" (v2 measured going first as better: 57.2% ± 3.1%).
 GO_FIRST = True
@@ -214,25 +241,207 @@ def new_game(obs: dict) -> None:
         _memory.update(PER_GAME, turn=turn)
 
 
-# ---------------------------------------------------------------- search (v7 step 3)
+# ---------------------------------------------------------------- reading the opponent (v11 4.3)
+HERE = os.path.dirname(os.path.abspath(globals().get("__file__", "main.py")))
+BELIEF_TOP = 20  # worlds draw the opponent's list from the belief's most likely lists
+# Per match (reset on the deck request): the most of each opponent card seen at once (v7), and the
+# deck belief, whose finished games carry into games 2-3 (the deck is the same all match).
+_MATCH = {"opp_seen": {}, "instance": f"{random.getrandbits(32):08x}", "decks": 0, "resets": 0,
+          "belief": None, "first": None, "ranked": None}
+_SHARED = {"folder": None, "mp": None, "mp_loaded": False, "belief_data": None, "belief_loaded": False}
+
+
+def agent_folder(configuration=None) -> str:
+    """This agent's folder (deck.csv, models): found once, from deck_folders."""
+    if _SHARED["folder"] is None:
+        for f in deck_folders(configuration):
+            if os.path.exists(os.path.join(f, "deck.csv")):
+                _SHARED["folder"] = f
+                break
+        else:
+            _SHARED["folder"] = HERE
+    return _SHARED["folder"]
+
+
+def move_models():
+    """Step 3a's MovePolicy over agent/move_models/, or None (missing, or AGENT_OFF=move_model)."""
+    if move_policy is None or "move_model" in OFF:
+        return None
+    if not _SHARED["mp_loaded"]:
+        _SHARED["mp_loaded"] = True
+        folder = os.path.join(agent_folder(), "move_models")
+        if os.path.exists(os.path.join(folder, "index.json")):
+            try:
+                _SHARED["mp"] = move_policy.MovePolicy(folder)
+            except Exception:  # noqa: BLE001 - no models: the opponent plays generic in rollouts
+                _SHARED["mp"] = None
+    return _SHARED["mp"]
+
+
+def belief_data():
+    """(catalogue, Rates) from agent/deck_belief.json, or None."""
+    if deck_belief is None or "belief" in OFF:
+        return None
+    if not _SHARED["belief_loaded"]:
+        _SHARED["belief_loaded"] = True
+        try:
+            with open(os.path.join(agent_folder(), "deck_belief.json")) as f:
+                d = json.load(f)
+            cat = [c for c in d["catalogue"] if len(c.get("ids") or []) == 60]
+            if cat:
+                _SHARED["belief_data"] = (cat, deck_belief.Rates.from_json(d.get("rates") or {}))
+        except (OSError, ValueError, KeyError, TypeError):
+            _SHARED["belief_data"] = None
+    return _SHARED["belief_data"]
+
+
+def belief():
+    """This match's DeckBelief (made on first use), or None."""
+    if _MATCH["belief"] is None:
+        data = belief_data()
+        if data is not None:
+            _MATCH["belief"] = deck_belief.DeckBelief(*data)
+    return _MATCH["belief"]
+
+
+def own_turns(turn: int, first: int, p: int) -> int:
+    """Turns player p has begun by global turn `turn` (tools/opponent_model.py's count)."""
+    turn = max(0, turn or 0)
+    return (turn + 1) // 2 if p == first else turn // 2
+
+
+def note_seen(obs: dict) -> None:
+    """Record the opponent's shown cards: v7's running maximum and the deck belief's evidence."""
+    cur = obs.get("current") or {}
+    if search_core is None or not cur.get("players"):
+        return
+    me = cur["yourIndex"]
+    shown = search_core.seen_counts(cur, 1 - me, me)
+    seen = _MATCH["opp_seen"]
+    for c, n in shown.items():
+        seen[c] = max(seen.get(c, 0), n)
+    turn = cur.get("turn") or 0
+    sel = obs.get("select") or {}
+    if _MATCH["first"] is None and turn >= 1 and sel.get("context") == X_MAIN:
+        _MATCH["first"] = me if turn % 2 == 1 else 1 - me  # our main step: our turn
+    b = belief()
+    if b is not None:
+        first = _MATCH["first"] if _MATCH["first"] is not None else me
+        b.observe(shown, own_turns(turn, first, 1 - me))
+        _MATCH["ranked"] = None
+
+
+def ranked_lists() -> list:
+    """The belief's top lists [(index, probability)], computed once per decision."""
+    b = belief()
+    if b is None:
+        return []
+    if _MATCH["ranked"] is None:
+        _MATCH["ranked"] = b.ranked(BELIEF_TOP)
+    return _MATCH["ranked"]
+
+
+def sample_opp_deck(rng, my_deck: list[int]) -> list[int]:
+    """One world's opponent list: drawn from the belief's top lists by posterior, else v7's guess."""
+    b = belief()
+    if b is not None:
+        try:
+            top = ranked_lists()
+            if top:
+                i = rng.choices([j for j, _ in top], weights=[max(p, 1e-12) for _, p in top])[0]
+                return list(b.meta[i]["ids"])
+        except Exception:  # noqa: BLE001, S110 - fall back to v7's guess
+            pass
+    return search_core.opponent_deck(dict(_MATCH["opp_seen"]), my_deck, search_core.load_prior(), rng)
+
+
+def opp_hand_probs(obs: dict) -> dict:
+    """P(card in their hand) mixed over the belief's top lists (uniform over what is unseen)."""
+    b = belief()
+    cur = obs.get("current") or {}
+    if b is None or not cur.get("players"):
+        return {}
+    me = cur["yourIndex"]
+    shown = search_core.seen_counts(cur, 1 - me, me)
+    hand = cur["players"][1 - me].get("handCount") or 0
+    return deck_belief.hand_probs([(b.lists[i], p) for i, p in ranked_lists()], shown, hand)
+
+
+def theirs_policy(deck):
+    """Rollout policy for the opponent's side: their deck's move model, else generic."""
+    mp = move_models()
+    return mp.policy_for(deck) if mp is not None else search_core.generic_choice
+
+
+# ---------------------------------------------------------------- the chain (v11 4.1, step 3b)
+def chain_on() -> bool:
+    return chain is not None and "chain" not in OFF and hasattr(chain, "predict")
+
+
+def leaf_dict(obs: dict, me: int, root: dict | None = None) -> dict:
+    """The chain's prediction at a position (step 3b); without it, the value model's win chance."""
+    if chain_on():
+        try:
+            d = chain.predict(obs, me, root)
+            if isinstance(d, dict) and isinstance(d.get("win"), (int, float)):
+                return d
+        except Exception:  # noqa: BLE001, S110 - fall back to the value model
+            pass
+    get = getattr(search_core, "leaf_model", None)
+    model = get() if get is not None else None
+    if model is not None:
+        try:
+            return {"win": float(model.value(obs, me))}
+        except Exception:  # noqa: BLE001, S110
+            pass
+    return {}
+
+
+def leaf_fn(obs: dict, me: int):
+    """search_core's leaf hook: the chain's win chance on evaluate()'s scale; None = value model."""
+    if not chain_on():
+        return None
+    d = leaf_dict(obs, me)
+    w = d.get("win")
+    return None if w is None else (float(w) - 0.5) * 2 * search_core.VALUE_SCALE
+
+
+def predict_turn(obs: dict) -> dict | None:
+    """LAST_PREDICTION for the root position: the chain's numbers (step 1's keys) when it ships."""
+    cur = obs.get("current") or {}
+    if not cur.get("players"):
+        return None
+    d = leaf_dict(obs, cur["yourIndex"], obs)
+    out = {k: float(d[k]) for k in ("damage", "ko", "prizes", "reply_prizes", "win")
+           if isinstance(d.get(k), (int, float))}
+    return out or None
+
+
+# ---------------------------------------------------------------- time (600 s per agent per game)
+# v11: the move models make rollouts dearer than v9's, and turn_search plans whole turns, so the
+# game's search time rises from v7's 75 s. Kaggle gives 600 s per agent per game, on 2 vCPUs.
+TARGET_S = 240.0  # spread the game's searches over this much charged time
+HARD_STOP_S = 420.0  # from here on, no search: the policy plays instantly
+MAX_S, MIN_S = 6.0, 0.1
+EST_SEARCHES, MIN_LEFT = 60, 12
+BUDGET_SCALE = float(os.environ.get("SEARCH_BUDGET_SCALE", "1") or 1)
+
+
+def decision_budget(used: float, done: int) -> float:
+    """Seconds for this decision's search: what's left of TARGET_S over the searches expected to
+    remain, capped at MAX_S; 0 once HARD_STOP_S is used."""
+    if used >= HARD_STOP_S:
+        return 0.0
+    left = max(MIN_LEFT, EST_SEARCHES - done)
+    return BUDGET_SCALE * max(MIN_S, min(MAX_S, (TARGET_S - used) / left))
+
+
+# ---------------------------------------------------------------- search
 # At high-leverage single picks, search_core.search() compares the default move with the
 # policy's next options by 2-ply search over sampled worlds and keeps the default unless
 # another is clearly better. Any failure plays the default.
 SEARCH_CONTEXTS = {X_MAIN, X_SWITCH, X_TO_ACTIVE, X_TARGET, X_ATTACH_TARGET}
 SEARCH_K = 6
-# Per match (reset on the deck request): the most of each opponent card seen at once, so games
-# 2-3 draw the opponent's hidden cards from decks matching everything seen in the match.
-_MATCH = {"opp_seen": {}, "instance": f"{random.getrandbits(32):08x}", "decks": 0, "resets": 0}
-
-
-def note_seen(obs: dict) -> None:
-    cur = obs.get("current") or {}
-    if search_core is None or not cur.get("players"):
-        return
-    me = cur["yourIndex"]
-    seen = _MATCH["opp_seen"]
-    for c, n in search_core.seen_counts(cur, 1 - me, me).items():
-        seen[c] = max(seen.get(c, 0), n)
 
 
 def searchable(obs: dict) -> bool:
@@ -243,29 +452,88 @@ def searchable(obs: dict) -> bool:
             and sel["minCount"] <= 1 and len(sel["option"]) >= 2)
 
 
+def turn_searchable(obs: dict) -> bool:
+    """Decisions offered to step 4's whole-turn search: any with 2+ options and a search input."""
+    sel, cur = obs["select"], obs.get("current") or {}
+    return (turn_search is not None and hasattr(turn_search, "decide") and "turn_search" not in OFF
+            and search_core is not None and search_core.api is not None and "search" not in OFF
+            and bool(obs.get("search_begin_input")) and cur.get("turn", 0) >= 1
+            and len(sel["option"]) >= 2 and sel["maxCount"] >= 1)
+
+
 def search_candidates(obs: dict, first: int) -> list[int]:
     """The default move, then the policy's ranking (or the options in order); at most SEARCH_K."""
     order = policy_rank(obs) or list(range(len(obs["select"]["option"])))
     return ([first] + [i for i in order if i != first])[:SEARCH_K]
 
 
+def make_ctx(obs: dict, configuration, choice: list[int], budget: float):
+    """What turn_search.decide gets (the interface agreed with steps 3b and 4)."""
+    deck = read_deck(configuration)
+    rng = search_core._rng
+    return SimpleNamespace(
+        me=obs["current"]["yourIndex"], my_deck=deck, default=list(choice), ranking=policy_rank(obs),
+        ours=ours_policy, theirs_for=theirs_policy, sample_opp_deck=lambda r=None: sample_opp_deck(r or rng, deck),
+        opp_hand_probs=lambda: opp_hand_probs(obs), leaf=leaf_dict, rng=rng,
+        deadline=time.perf_counter() + budget, budget_s=budget)
+
+
+def run_turn_search(obs: dict, configuration, choice: list[int], budget: float):
+    """Step 4's whole-turn search: (choice or None, info)."""
+    ctx = make_ctx(obs, configuration, choice, budget)
+    found, info = turn_search.decide(obs, ctx, budget)
+    info = info if isinstance(info, dict) else {}
+    if found is not None and not is_valid(found, obs["select"]):
+        info["invalid"] = repr(found)[:80]
+        found = None
+    return found, info
+
+
 def maybe_search(obs: dict, configuration, choice: list[int], reason: str):
-    """Search this decision if it is a high-leverage single pick; returns (choice, reason)."""
-    global LAST_SEARCH
-    if not searchable(obs):
+    """Search this decision if it is worth it; returns (choice, reason)."""
+    global LAST_SEARCH, LAST_PREDICTION
+    ts, two_ply = turn_searchable(obs), searchable(obs)
+    if not (ts or two_ply):
         return choice, reason
     cur = obs["current"]
     clock = _memory.get("clock", 0.0)
-    budget = search_core.decision_budget(clock, _memory.get("searches", 0))
+    budget = decision_budget(clock, _memory.get("searches", 0))
+    if budget <= 0:
+        return choice, reason
     _memory["searches"] = _memory.get("searches", 0) + 1
+    if ts:
+        t0 = time.perf_counter()
+        try:
+            found, info = run_turn_search(obs, configuration, choice, budget)
+        except Exception as e:  # noqa: BLE001 - the whole-turn search must never cost a move
+            found, info = None, {"errors": {f"{type(e).__name__}: {str(e)[:60]}": 1}}
+        if isinstance(info.get("prediction"), dict):
+            pred = {k: float(v) for k, v in info["prediction"].items()
+                    if k in ("damage", "ko", "prizes", "reply_prizes", "win") and isinstance(v, (int, float))}
+            LAST_PREDICTION = pred or LAST_PREDICTION
+        search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"]},
+                                "kind": "turn_search", "turn": cur.get("turn"), "round": cur.get("round"),
+                                "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
+                                "clock_s": round(clock, 3), "changed": found is not None and found != choice,
+                                **{k: v for k, v in info.items() if k != "prediction"}})
+        if found is not None:
+            if info.get("means"):
+                LAST_SEARCH = {"cands": info.get("cands"), "means": info["means"], "base": choice[0],
+                               "chosen": found[0] if len(found) == 1 else found,
+                               "worlds": info.get("worlds", 0), "policy": policy() is not None, "kind": "turn"}
+            if found == choice:
+                return choice, f"{reason} (turn search agrees)"
+            return found, f"turn search: {found} over {reason}'s {choice}"
+        budget = max(0.0, budget - (time.perf_counter() - t0))
+        if not two_ply or budget <= MIN_S:
+            return choice, reason
     deck = read_deck(configuration)
     cands = search_candidates(obs, choice[0])
-    seen = dict(_MATCH["opp_seen"])
-    prior = search_core.load_prior()
     rng = search_core._rng
     idx, info = search_core.search(
-        obs, deck, cands, choice[0], lambda: ours_policy, budget,
-        lambda: search_core.opponent_deck(seen, deck, prior, rng))
+        obs, deck, cands, choice[0], lambda: ours_policy, budget, lambda: sample_opp_deck(rng, deck),
+        theirs_policy=theirs_policy if move_models() is not None else None,
+        leaf_fn=leaf_fn if chain_on() else None)
     if info.get("means"):
         LAST_SEARCH = {"cands": list(cands), "means": info["means"], "base": choice[0], "chosen": idx,
                        "worlds": info.get("worlds", 0), "policy": policy() is not None}
@@ -274,34 +542,58 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str):
                             "turn": cur.get("turn"), "round": cur.get("round"),
                             "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
                             "clock_s": round(clock, 3), "changed": idx != choice[0],
+                            "move_model": move_models() is not None, "belief": belief() is not None,
                             "opts": {str(i): obs["select"]["option"][i] for i in cands}, **info})
     if idx == choice[0]:
         return choice, reason
     return [idx], f"search: option {idx} over {reason}'s {choice[0]}"
 
 
+def start_game() -> None:
+    """A new game of the match: the belief keeps the finished game as evidence; turn_search resets."""
+    b = _MATCH["belief"]
+    if b is not None:
+        b.end_game()
+    _MATCH["first"] = None
+    if turn_search is not None and hasattr(turn_search, "new_game"):
+        try:
+            turn_search.new_game()
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+
 def agent(obs: dict, configuration=None) -> list[int]:
-    global LAST_REASON, LAST_SEARCH
+    global LAST_REASON, LAST_SEARCH, LAST_PREDICTION
     LAST_SEARCH = None
+    LAST_PREDICTION = None
     if obs.get("select") is None:
-        _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1, resets=0)
+        _MATCH.update(opp_seen={}, decks=_MATCH["decks"] + 1, resets=0, belief=None, first=None, ranked=None)
         _memory.update(PER_GAME, round=None)
+        if turn_search is not None and hasattr(turn_search, "new_game"):
+            try:
+                turn_search.new_game()
+            except Exception:  # noqa: BLE001, S110
+                pass
         LAST_REASON = "deck"
         return read_deck(configuration)
 
     t0 = time.perf_counter()
     select = obs["select"]
     try:
+        agent_folder(configuration)
         clock_before = _memory.get("clock", 0.0)
         choice, reason = choose(obs)
         if clock_before > 0 and _memory.get("clock") == 0.0:
             _MATCH["resets"] += 1  # round_reset started a new game (it zeroes the clock)
+            start_game()
         if not is_valid(choice, select):
             reason, choice = f"generic (policy gave {choice!r})", fallback(obs)
         if is_valid(choice, select):
             LAST_REASON = reason
             try:
                 note_seen(obs)
+                if (obs.get("current") or {}).get("yourIndex") is not None and select.get("context") == X_MAIN:
+                    LAST_PREDICTION = predict_turn(obs)
                 found, why = maybe_search(obs, configuration, choice, reason)
                 if is_valid(found, select):
                     choice, LAST_REASON = found, why

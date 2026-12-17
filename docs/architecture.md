@@ -335,6 +335,12 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-17: v11 build ([record](../evals/2026-12-17_v11-build.md)): `scripts/build_submission.sh` runs
+  `tools/v11_bundle.py check` on any folder with `move_policy.py` (the move models in `move_models/`, the deck
+  belief and our deck's policy must ship and load; `ALLOW_NO_MOVE_MODELS=1` for test builds) and prints ms per
+  decision. `tools/v11_bundle.py vendor <artifacts>` copies a step 3a run's `move_models/` and `deck_belief.json`
+  into `agent/` (committed: ids and numbers only). Search time per game rises to a 240 s target, 420 s hard stop.
+
 - 2026-12-17: v11 step 3a ([strategy](strategy/v11.md) 4.3, 5): `tools/opponent_model.py` (Railway: Kaggle
   token, card table) downloads the newest `--days` daily datasets (the newest served one is the test day), builds
   the deck-belief catalogue and learned rates and trains a move model per field archetype on the other days, and

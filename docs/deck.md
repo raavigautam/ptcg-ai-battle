@@ -10,6 +10,49 @@ loses the match.
 
 ## Current deck (`agent/deck.csv`)
 
+**Mega Lopunny ex** (`decks/mega_lopunny.csv`), since 2026-12-17, for agent v11 (strategy:
+[docs/strategy/v11.md](strategy/v11.md) sections 11.2 and 14, owner's decision). It is the meta report's
+meta-849 list, card ids straight from the replays: one exact list in 578 of the archetype's 619 seats,
+18 teams, 56.2% ± 3.9% Bo3 match wins over 2026-12-09..15 and 57.4% ± 4.0% in the top half of episodes
+([meta report](../evals/2026-12-16_meta-report.md)). The owner picked it as the cleaner signal than
+meta-756 (many teams play one list, and its rate holds in the top half). Step 3a's move models were
+trained on index.json's `modal` list for attacker 849, which must match this file (checked when the
+agent-half run's `move_models/index.json` is vendored into `agent/move_models/`).
+
+| Count | Card id |
+|---|---|
+| 3 | 849 (Mega Lopunny ex, main attacker) |
+| 3 | 848 |
+| 2 | 3 |
+| 4 | 11 |
+| 1 | 13 |
+| 4 | 66 |
+| 2 | 174 |
+| 4 | 305 |
+| 1 | 860 |
+| 1 | 861 |
+| 4 | 1086 |
+| 4 | 1121 |
+| 3 | 1124 |
+| 4 | 1152 |
+| 3 | 1174 |
+| 2 | 1182 |
+| 4 | 1225 |
+| 4 | 1227 |
+| 4 | 1229 |
+| 3 | 1264 |
+
+Card names come from the card data, which only Railway has: the build run prints them with
+`tools/deck_check.py` and this table gets them then (the ids are what the engine plays).
+
+**How it plays (v11):** no card-specific rules (v11 principle 1). Our policy is step 3a's model for this
+deck, trained on the agent half of the daily episodes of top players piloting it (`ft-849`, shipped as
+`agent/policy_weights.npz`); the whole-turn search (step 4) or v9's 2-ply search may replace its move,
+playing the opponent's replies with their deck's move model and scoring with the chain (step 3b);
+`search_core.generic_choice` plays anything else. Assembly: `agent/main.py`'s docstring.
+
+## Previous deck: the Ogerpon / Kangaskhan toolbox (v9, v10; sub-v9 to sub-v9.2; kept in `agents/v9`, `agents/v9_1`, `agents/v9_2`)
+
 **The Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox** (`decks/ogerpon_kangaskhan.csv`, names
 in [`decks/ogerpon_kangaskhan.txt`](../decks/ogerpon_kangaskhan.txt)), since 2026-12-16, for agent
 v9 (strategy: [docs/strategy/v9.md](strategy/v9.md), owner's decision). 17 Pokémon / 28 Trainers /
@@ -362,6 +405,8 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- 2026-12-17: `agent/deck.csv` is now Mega Lopunny ex (meta-849, `decks/mega_lopunny.csv`; owner's
+  decision 11.2 in docs/strategy/v11.md), for v11; the Ogerpon / Kangaskhan toolbox stays in `agents/v9`.
 - 2026-12-16: `agent/deck.csv` is now the Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox (meta-756,
   owner's decision after the meta report), for v9; the v6 Metal toolbox stays in `agents/v8`, and v6's
   rules no longer run in `agent/` (docs/strategy/v9.md).

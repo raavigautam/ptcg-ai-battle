@@ -33,6 +33,18 @@ if [[ -f "$SRC/policy_weights.npz" ]]; then
   [[ -s agent/card_table.json ]] || { echo "agent/card_table.json missing: the policy can't run"; exit 1; }
 fi
 
+# v11 (docs/strategy/v11.md 14): the move models, deck belief and our deck's policy must ship and load,
+# and our policy must be our deck's model. ALLOW_NO_MOVE_MODELS=1 builds without move models or the
+# belief (test builds only; the agent then plays the opponent generic in rollouts).
+if [[ -f "$SRC/move_policy.py" ]]; then
+  if [[ "$SRC" != "agent" && -s agent/card_table.json ]]; then cp agent/card_table.json "$SRC/"; fi
+  if [[ "${ALLOW_NO_MOVE_MODELS:-}" == "1" ]]; then
+    python tools/v11_bundle.py check --folder "$SRC" --allow-missing
+  else
+    python tools/v11_bundle.py check --folder "$SRC"
+  fi
+fi
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
