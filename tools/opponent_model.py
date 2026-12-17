@@ -945,6 +945,39 @@ def generalist_section(moves: list[dict], field: list[dict]) -> list[str]:
 
 # ---------- main ----------
 
+def mem() -> str:
+    """Memory for progress lines: the container's real (anonymous) memory and its page cache (cgroup v2
+    memory.stat; Railway's gauge counts both, and only the first can get a run killed), the parent's RSS
+    and where the day zips live (a tmpfs /tmp would hold them in RAM)."""
+    out = []
+    try:
+        stat = dict(ln.split() for ln in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
+        out.append(f"anon {int(stat['anon']) / 1e9:.1f} GB, file cache {int(stat['file']) / 1e9:.1f} GB")
+    except (OSError, KeyError, ValueError):
+        pass
+    try:
+        rss = next(ln for ln in Path("/proc/self/status").read_text().splitlines() if ln.startswith("VmRSS"))
+        out.append(f"parent {int(rss.split()[1]) / 1e6:.2f} GB")
+    except (OSError, StopIteration, ValueError):
+        pass
+    return "mem: " + ("; ".join(out) or "n/a")
+
+
+def tmp_fs() -> str:
+    """The filesystem type holding tempfile.gettempdir() (where day_zip keeps the zips)."""
+    import tempfile
+    tmp = Path(tempfile.gettempdir()).resolve()
+    best, kind = "", "?"
+    try:
+        for ln in Path("/proc/mounts").read_text().splitlines():
+            parts = ln.split()
+            if len(parts) > 2 and str(tmp).startswith(parts[1]) and len(parts[1]) >= len(best):
+                best, kind = parts[1], parts[2]
+    except OSError:
+        pass
+    return f"{tmp} on {best or '?'} ({kind})"
+
+
 def episode_half(ep: int) -> str:
     """'pilot' or 'agent': a stable hash of the episode id splits the training days' episodes in two, so the
     test pilots and the in-agent models learn from the same recent days but never the same game
@@ -1103,6 +1136,7 @@ def main() -> int:
     train_seats = [s for s in seats if s["day"] != test_day]
     test_seats = [s for s in seats if s["day"] == test_day]
     belief_seats = [s for s in train_seats if s["day"] in belief_set]
+    print(f"Zips: {tmp_fs()}; {mem()}", flush=True)
     print(f"Scanned {len(episodes)} episodes ({len(train_seats)} train seats, {len(test_seats)} test seats), "
           f"skipped {dict(scan_skip)}, {time.time() - t0:.0f} s", flush=True)
 
@@ -1193,7 +1227,7 @@ def main() -> int:
             train_files[tag].append(path)
             counts[tag] += n
         if i % 500 == 0:
-            print(f"  pass 2: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s", flush=True)
+            print(f"  pass 2: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s; {mem()}", flush=True)
     rates = fit_rates(acc)
     print(f"Pass 2: {len(specs)} episodes {dict(status)}; rates for {len(rates.reveal)} cards; "
           f"decisions {dict(counts)}, {time.time() - t0:.0f} s", flush=True)
@@ -1216,7 +1250,7 @@ def main() -> int:
         for tag, (path, _) in (res.get("shards") or {}).items():
             test_files[tag[5:]].append(path)  # test-<a> -> <a>, test-all -> all
         if i % 200 == 0:
-            print(f"  pass 3: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s", flush=True)
+            print(f"  pass 3: {i}/{len(specs)} episodes, {time.time() - t0:.0f} s; {mem()}", flush=True)
     print(f"Pass 3: {len(specs)} episodes {dict(status)}; {len(evals)} seat views, {time.time() - t0:.0f} s", flush=True)
     reads, hands = aggregate_reads(evals), aggregate_hands(evals)
     summary = {"test_day": test_day, "train_days": train_days, "failed_days": failed, "belief_days": sorted(belief_set),

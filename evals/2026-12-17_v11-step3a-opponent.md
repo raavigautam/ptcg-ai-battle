@@ -87,6 +87,12 @@ per decision) and standardizes them in float16 chunks (`fit_arrays`, the same ne
 Estimated trainer peak for 2,000 generalist seat-matches (~500k decisions at ~12 options, 100 state + 82
 option features): ~2.3 GB plus ~1 GB while loading.
 
+Run `2c144a62` (`18cec87`) still read 5.6-7.8 GB on Railway's memory gauge, from the scan onwards, with the
+parent no longer holding decisions. The scan keeps only zip paths and member names, never zip contents; the
+gauge counts the page cache of reading ~8 GB of zips, which the kernel reclaims, so it may not be real memory.
+Progress lines now print the cgroup's anon memory and file cache apart, the parent's RSS, and which filesystem
+holds the zips (a tmpfs `/tmp` would keep them in RAM).
+
 ## Results
 
 Pending.

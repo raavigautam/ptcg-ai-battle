@@ -150,3 +150,7 @@ def test_episode_half_splits_evenly_and_stably():
     halves = [om.episode_half(e) for e in range(75000000, 75004000)]
     assert 0.45 < halves.count("pilot") / len(halves) < 0.55
     assert [om.episode_half(e) for e in range(75000000, 75000010)] == halves[:10]
+
+
+def test_memory_line_never_fails():
+    assert om.mem().startswith("mem: ") and "(" in om.tmp_fs()
