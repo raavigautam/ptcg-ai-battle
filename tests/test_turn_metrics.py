@@ -132,3 +132,42 @@ def test_runner_keeps_search_inputs_and_captures_logged_searches():
     agent.module["search_core"].log_search({"candidates": [1, 2], "means": {"1": 5.0, "2": 9.0}, "v6": 1, "chosen": 2})
     info = agent.search_info()
     assert info["chosen"] == 2 and info["base"] == 1 and info["source"] == "log_search"
+
+
+def test_daily_games_measure_both_seats_and_an_agents_own_chain(tmp_path):
+    run = tmp_path / "daily"
+    run.mkdir()
+    lines = game_lines(winner=0)
+    lines[-1] = {"event": "result", "winner": 0, "a_seat": None, "agents": ["daily-top", "daily-top"]}
+    lines[3]["pred"] = {"damage": 60, "ko": 1.0, "prizes": 1, "reply_prizes": 0, "win": 0.9}  # P0's turn 3
+    with gzip.open(run / "e77_g0.jsonl.gz", "wt") as f:
+        for ln in lines:
+            f.write(json.dumps(ln) + "\n")
+    games = tm.analyze([str(run)], tm.Judge(None), {})
+    s = tm.summarize(games, {})["daily-top"]
+    assert s["both_seats"] and s["turns"] == 4 and s["game_win_rate"] == 0.5
+    assert s["attack_prizes"]["won"]["ko_turns"] == 0.5 and s["attack_prizes"]["lost"]["attacked"] == 0.5
+    assert s["non_prize"]["losses_by"] == {"no Pokémon in play": 1}
+    assert s["agent_chain"]["damage"]["mae"] == 40 and s["agent_chain"]["ko (Brier)"]["brier"] == 0.0
+    assert s["match"]["first_win_rate"] == 1.0 and s["match"]["second_win_rate"] == 0.0
+
+
+def test_daily_turns_rebuilds_an_episode_and_keeps_search_inputs(tmp_path):
+    import daily_turns
+
+    o = obs(1, 0, [pl(mon(1)), pl(mon(2))], [ATTACK, END])
+    o["current"]["round"] = 1
+    o["search_begin_input"] = "blob"
+    fin = obs(1, 0, [pl(mon(1)), pl(None)], [], result=0)
+    replay = {"statuses": ["DONE", "DONE"], "steps": [
+        [{"status": "ACTIVE", "observation": {}, "action": None, "visualize": [fin]}, {"status": "INACTIVE"}],
+        [{"status": "ACTIVE", "observation": {}, "action": [1] * 60},
+         {"status": "ACTIVE", "observation": {}, "action": [2] * 60}],
+        [{"status": "ACTIVE", "observation": o, "action": None}, {"status": "INACTIVE", "observation": {}}],
+        [{"status": "DONE", "observation": {}, "action": [0]}, {"status": "DONE", "observation": {}}],
+    ]}
+    games = daily_turns.episode_games(replay)
+    assert len(games) == 1 and games[0]["winner"] == 0
+    got = daily_turns.write_game(tmp_path / "e1_g0.jsonl.gz", games[0], {"episode": 1})
+    assert got == {"decisions": 1, "with_input": 1}
+    assert daily_turns.episode_games({**replay, "statuses": ["DONE", "ERROR"]}) == []

@@ -18,6 +18,12 @@ Restarts the engine's forward model from positions recorded in replays (run_matc
    to their side and knockout chance this turn, prizes taken this turn, prizes they take in the
    reply, P(win) after the reply. tools/turn_metrics.py --regret joins these with what happened.
 
+Daily top-player games (tools/daily_turns.py; no a_seat): both seats are probed, with --core's
+search_core.generic_choice playing the rest of the turn, and the decision "regret" becomes the gap
+to top players: our model's best option's value minus the value of the move the top player made.
+A positive gap means we disagree with a strong player; most of it is our model's error, and the
+turns with the biggest gaps show where.
+
 Engine needed (Railway). Usage:
   python tools/turn_regret.py replays/<run> --judge agents/v8 [--turns-per-game 6] [--worlds 16]
       [--k 10] [--decisions-per-turn 6] [--workers 0] [--out logs/turn_regret/<name>.jsonl]
@@ -68,10 +74,15 @@ def candidates(sel: dict, chosen: int, k: int) -> list[int]:
     return ([chosen] + [i for i in range(n) if i != chosen])[:k]
 
 
-def agent_parts(folder: str):
-    """(search_core, ours_factory) for an agent folder, loaded the way Kaggle loads it."""
+def agent_parts(folder: str | None):
+    """(search_core, ours_factory) for an agent folder, loaded the way Kaggle loads it; with no
+    folder (daily top-player games), --core's search_core and its generic policy for both sides."""
     if folder in _W.setdefault("agents", {}):
         return _W["agents"][folder]
+    if folder is None:
+        core = tm.load_from(_W["args"].core, "search_core")
+        _W["agents"][None] = (core, lambda: core.generic_choice)
+        return _W["agents"][None]
     ns = run_matches.load_like_kaggle(str(Path(folder).resolve() / "main.py"))
     core = ns.get("search_core")
     if "rules_policy" in ns and "memory_copy" in ns:  # v7/v8: v6's rules, fresh per-game memory
@@ -154,6 +165,8 @@ def probe_decision(ln: dict, decks: list, seat: int, folder: str, args, rng, cha
 
 
 def probe_game(path: str) -> list[dict]:
+    """Probe one replay: A's turns (run_matches replays), or both seats' (daily top-player games,
+    where the decision regret reads as our model's gap to the move a top player made)."""
     args = _W["args"]
     f = Path(path)
     lines = tm.read_replay(f)
@@ -161,12 +174,21 @@ def probe_game(path: str) -> list[dict]:
     start = next((ln for ln in lines if ln.get("event") == "start"), {})
     a, decks = res.get("a_seat"), start.get("decks")
     agents = res.get("agents") or []
-    if a is None or not decks or a >= len(agents) or not Path(agents[a]).is_dir():
+    if not decks:
         return []
-    folder = agents[a]
     rng = random.Random(f"{args.seed}:{f.name}")
+    out = []
+    for seat in ([a] if a is not None else [0, 1]):
+        ok = seat < len(agents) and Path(agents[seat]).is_dir() and args.policy != "generic"
+        out += probe_seat(f, lines, decks, seat, agents[seat] if ok else None, rng)
+    return out
+
+
+def probe_seat(f: Path, lines: list[dict], decks: list, a: int, folder: str | None, rng) -> list[dict]:
+    args = _W["args"]
     mine = [ln for ln in lines if ln.get("event") == "decision" and ln.get("player") == a and ln.get("obs")
-            and ln["obs"].get("search_begin_input") and ln["obs"]["current"].get("turn", 0) >= 1]
+            and ln["obs"].get("search_begin_input") and ln["obs"]["current"].get("turn", 0) >= 1
+            and tm.owner(ln["obs"]["current"]["turn"], ln["obs"]["current"].get("firstPlayer", 0)) == a]
     turns = sorted({ln["obs"]["current"]["turn"] for ln in mine})
     if args.turns_per_game and len(turns) > args.turns_per_game:  # spread evenly over the game
         step = len(turns) / args.turns_per_game
@@ -179,7 +201,8 @@ def probe_game(path: str) -> list[dict]:
         picks = picks[: args.decisions_per_turn]
         if not picks:
             continue
-        rec = {"file": f"{f.parent.name}/{f.name}", "turn": t, "agent": folder, "decisions": [], "errors": 0}
+        rec = {"file": f"{f.parent.name}/{f.name}", "turn": t, "player": a, "agent": folder or "generic",
+               "decisions": [], "errors": 0}
         for j, ln in enumerate(picks):
             try:
                 d = probe_decision(ln, decks, a, folder, args, rng, chain=j == 0)
@@ -226,6 +249,10 @@ def main():
     ap.add_argument("--worlds", type=int, default=16, help="sampled worlds per decision (even)")
     ap.add_argument("--k", type=int, default=10, help="options compared per decision")
     ap.add_argument("--max-games", type=int, default=0)
+    ap.add_argument("--policy", choices=["auto", "generic"], default="auto",
+                    help="rollout policy for the probed side: the replay's agent folder (auto) or generic_choice")
+    ap.add_argument("--core", default=str(ROOT / "agent"),
+                    help="folder whose search_core plays rollouts when there is no agent folder (daily games)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--workers", type=int, default=1, help="0 = all CPUs")
     ap.add_argument("--out", default=None)

@@ -115,6 +115,12 @@ class Agent:
         reason = self.module.get("LAST_REASON", "") if self.module else self.spec
         return choice, reason
 
+    def prediction(self) -> dict | None:
+        """v11 step 1: the agent's own chain prediction for the turn it is planning, if it publishes one
+        as LAST_PREDICTION (damage, ko, prizes, reply_prizes, win; tools/turn_metrics.py scores it)."""
+        pred = self.module.get("LAST_PREDICTION") if self.module else None
+        return pred if isinstance(pred, dict) else None
+
     def search_info(self) -> dict | None:
         """v9: the agent's record of the search it ran for its last move (LAST_SEARCH:
         candidates, mean leaf scores, v6's move), kept in the replay as Mode B's teacher."""
@@ -196,9 +202,10 @@ def play_game(game, agents, decks, reverse, log, seed=None, round_no=None, keep_
             if reason.startswith("fallback"):
                 stats["fallbacks"][p] += 1
             searched = agents[p].search_info()
+            pred = agents[p].prediction()
             log({"event": "decision", "player": p, "turn": obs["current"]["turn"],
                  "choice": choice, "reason": reason, "ms": round(dt_ * 1000, 2), "obs": obs_view(obs, keep_input),
-                 **({"search": searched} if searched else {})})
+                 **({"search": searched} if searched else {}), **({"pred": pred} if pred else {})})
             try:
                 obs = game.battle_select(choice)
             except Exception:  # noqa: BLE001 - any agent failure loses the match

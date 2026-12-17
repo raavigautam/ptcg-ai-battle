@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# v11 step 1 (docs/strategy/v11.md, sections 6 and 8): where do our agents lose turns?
+# v11 step 1 (docs/strategy/v11.md, sections 6 and 8): where does the new v11 agent lose turns?
+# Owner, 2026-12-17: only the new model is measured (not v8, v9 or older); run it once agent/ is the
+# v11 agent. Its own chain prediction (LAST_PREDICTION) is scored when it publishes one.
 # Plays each agent against the field decks (decks/meta, played by the search pilot, as step 0),
 # seeded and paired, with --search-inputs so positions can be replayed; then
 #   tools/turn_regret.py  turn regret + the chain's simulated predictions (engine, sampled turns)
 #   tools/turn_metrics.py every turn labelled: attack, prizes, race, non-prize endings, loop links
 # Report: reports/artifacts/turn_metrics.json (+ the printed report in the log; no card names).
 # Railway only (card data; Kaggle token if META=1). Env overrides:
-#   AGENTS ("v8=agents/v8 v9=agents/v9")  N (6, even: matches per agent and deck)  SCALE (0.3)
+#   AGENTS ("v11=agent")  N (6, even: matches per agent and deck)  SCALE (0.3)
 #   DECKS (decks/meta)  META (1: rebuild DECKS from META_DAYS (3) daily datasets if meta.json is missing)
 #   JUDGE (agents/v8: one value model judges every agent)  REGRET_GAMES (60 per agent; 0 = skip regret)
 #   WORLDS (16)  K (10)  TURNS (6 per game)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-AGENTS=${AGENTS:-"v8=agents/v8 v9=agents/v9"}; N=${N:-6}; SCALE=${SCALE:-0.3}; DECKS=${DECKS:-decks/meta}
+AGENTS=${AGENTS:-"v11=agent"}; N=${N:-6}; SCALE=${SCALE:-0.3}; DECKS=${DECKS:-decks/meta}
 META=${META:-1}; META_DAYS=${META_DAYS:-3}; JUDGE=${JUDGE:-agents/v8}; REGRET_GAMES=${REGRET_GAMES:-60}
 WORLDS=${WORLDS:-16}; K=${K:-10}; TURNS=${TURNS:-6}
 

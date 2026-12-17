@@ -1,91 +1,86 @@
 # v11 step 1: the measurement layer (built; first run pending)
 
-[Strategy](../docs/strategy/v11.md), sections 6 and 8 step 1. Branch `claude/v11-step1-measure`.
+[Strategy](../docs/strategy/v11.md), sections 6 and 8 step 1. Branch `claude/v11-step1-measure`, PR #33.
 
-**Goal.** Show where v8 and v9 lose turns before anything new is built: every turn of every game
-gets its outcome per layer of the chain (attack, prizes, race, non-prize endings), the agent's
-prediction where it made one, turn gain, turn regret, and as many of section 6's loop-link metrics
-as the current agents allow.
-**Success check.** The run below produces, for v8 and v9 against the field decks, a report where
-every section 6 per-turn metric has a number or is marked "not available until step N", with
-0 errors in the probe, and per-turn records saved for later steps to join against.
+**Owner, 2026-12-17:** learn only from leaderboard data, and measure only the new model, not v8, v9 or
+older agents. The first version of this step measured v8 and v9; its Railway run was cancelled before
+it started, and the tools were reworked as below.
+
+**Goal.** A per-turn measurement layer, checked on top players' leaderboard games: does each layer of
+the chain (attack and knockouts, prizes over 2 turns, race and win chance, non-prize endings) predict
+what happened, how much does each turn gain, and how do our predicted turn values compare with the
+turns top players played. It is wired to run on the v11 agent's games once that agent exists.
+**Success check.** On the daily data the run gives every metric below a number, or marks it as not
+available and says why. It has 0 probe errors, and per-turn records are saved for later steps.
 
 ## What was built
 
-No agent's play changes (principle 1: no rules; measurement only).
+No agent's play changes.
 
 | Piece | What it does | Engine |
 |---|---|---|
-| `tools/run_matches.py --search-inputs` | Keeps each decision's `search_begin_input` in the replay, so positions can be searched again offline | Playing |
-| `tools/run_matches.py` search capture | Agents without `LAST_SEARCH` (v7, v8) now also get their search record (`search`: candidates, mean leaf score per candidate, base and chosen move) in the replay, captured from `search_core.log_search`. v8's replays carried none before | Playing |
-| `tools/turn_metrics.py` | Reads replays, labels every turn, reports per agent (all / won / lost games); per-turn records to `logs/turn_metrics/turns.jsonl.gz`, summary JSON | No |
-| `tools/turn_regret.py` | Turn regret and the chain's simulated predictions at sampled turns, from recorded positions | Yes (Railway) |
-| `scripts/turn_measure.sh` | Plays each agent against the field decks with `--search-inputs`, then the probe and the reader | Railway |
-| `tests/test_turn_metrics.py` | Hand-built replays: damage, knockouts, prizes, tags, search prediction; split-half regret; the runner's capture | — |
+| `tools/daily_turns.py` | Newest `--days` daily datasets (one whole-day download each), top `--top-frac` episodes by `avg_score`, `--episodes` in total, rebuilt into the replay format (`games_from_env`); both seats are top players (no `a_seat`); prints the share of decisions with `search_begin_input` | No (Kaggle token) |
+| `kaggle_env_match.games_from_env(keep_input=True)` | Keeps `search_begin_input` from Kaggle's log when present | — |
+| `tools/turn_metrics.py` | Labels every turn of any replay folder (run_matches or daily); per-turn records and a summary JSON | No |
+| `tools/turn_regret.py` | Gap to top players (daily games, generic rollouts) or turn regret (an agent's games, its own policy), plus the chain's simulated prediction for the move played | Yes |
+| `tools/run_matches.py` | `--search-inputs` keeps positions for the probe; an agent's `LAST_PREDICTION` (its own chain: damage, ko, prizes, reply_prizes, win) is logged as `pred`; agents without `LAST_SEARCH` still get their search record | Playing |
+| `scripts/turn_measure_daily.sh` | The daily run: daily_turns, then turn_regret, then turn_metrics | Railway |
+| `scripts/turn_measure.sh` | The same for the v11 agent's games against the field decks (default `AGENTS="v11=agent"`); for when the v11 agent exists | Railway |
+| `tests/test_turn_metrics.py` | Hand-built replays: damage, knockouts, prizes, tags; both-seat daily games and an agent's own chain; an episode rebuilt with its search input; split-half regret; the runner's capture | — |
 
 ## Definitions
 
-All from the replay alone unless marked.
-
 - **Turn boards.** S_t = the board at the first decision of game turn t (the final board after the
   last turn). Turn t belongs to the first player when t is odd.
-- **Damage** to the opponent in turn t = damage counters added on their Pokémon still in play +
-  the remaining HP of each Pokémon that left play. **Knockouts** = their Pokémon that left play
-  (matched by the engine's `serial`, else by card id through `preEvolution`). A Pokémon returned to
-  hand would count as a knockout; rare, accepted.
-- **Prizes** this turn = the player's prize pile from S_t to S_{t+1}; **reply prizes** = the
-  opponent's from S_{t+1} to S_{t+2}; **2-turn prize difference** = ours − reply.
-- **Win chance (judge).** One value model (default v8's, `--value-agent`) scores the player's own
-  view at the start of turn t and at the start of their next turn (t+2, after the reply); a
-  finished game scores 1 / 0 / 0.5. **Turn gain** = V(t+2) − V(t). Using one judge for every agent
-  keeps the comparison fair; it judges in the terms of the players it was trained on (section 4.6,
-  limits).
-- **The agent's own prediction.** v8 and v9 make one: the 2-ply search scores each candidate at
-  the start of our next turn, (V − 0.5) × 2,000 on the agent's own value model. The last search of
-  the turn, for the move it chose, converts back to P(win) and is compared with the judge's value
-  of what happened (same model for v8 and v9: their `value_weights.npz` are the same file).
-- **Turn regret** (`turn_regret.py`). At each single-pick decision of a sampled turn (main phase,
-  switch, promote, target, attach target, as the agents search; up to 6 per turn), each option (up
-  to 10) is played in 16 sampled worlds: the rest of our turn by the agent's own policy without
-  search (v9: policy prior; v8: v6's rules with fresh per-game memory), the reply by
-  `generic_choice`, scored by the judge at the start of our next turn. Hidden cards come from the
-  true decklists, so the number is about planning, not reading. Decision regret is split-half (the
-  best option chosen on half the worlds, it and the played move valued on the other half), so the
-  maximum of noisy means doesn't pass for regret. **Turn regret = the largest decision regret in
-  the turn**: a lower bound on whole-turn regret (one deviation, then the agent's own play).
-- **Chain predictions (simulated)**, from the turn's first decision with the move actually played:
-  mean damage, knockout chance, prizes this turn, reply prizes, P(win) after the reply, against the
-  replay's outcomes.
+- **Damage** to the opponent in turn t = damage counters added on their Pokémon still in play + the
+  remaining HP of each Pokémon that left play. **Knockouts** = their Pokémon that left play (by the
+  engine's `serial`, else card id through `preEvolution`). A Pokémon returned to hand counts as a
+  knockout; this is rare and accepted.
+- **Prizes** this turn = the turn player's prize pile from S_t to S_{t+1}. **Reply prizes** = the
+  opponent's from S_{t+1} to S_{t+2}. **2-turn prize difference** = ours − reply.
+- **Win chance (judge).** One value model scores the player's own view at the start of turn t and at
+  the start of their next turn, after the reply; a finished game scores 1, 0 or 0.5. **Turn gain** =
+  V(t+2) − V(t). The default judge is v8's model, trained on the daily datasets extracted on 2026-12-15, so
+  days published after that are held out for it. It judges in the terms of the players it was trained on (4.6).
+- **Non-prize endings.** How games ended, and for each risk flag (bench empty at the end of the turn,
+  deck ≤ 5) the share of flagged turns whose player later lost that way, against unflagged turns.
+- **Gap to top players** (`turn_regret.py` on daily games). At each single pick of a sampled turn,
+  up to 6 picks per turn, it covers the main phase, switch, promote, target and attach target. Every
+  option, up to 10, is played in 16 sampled worlds. The rest of the turn and the reply are played by
+  `agent/search_core.generic_choice`. Hidden cards come from the true lists. Each option is scored by
+  the judge at the start of the player's next turn. Gap = the value of our best option minus the
+  value of the move the top player made, split-half: the best option is chosen on half the worlds,
+  and both are valued on the other half. A large gap means we disagree with a strong player, which
+  usually points to a weak spot in our model. This needs `search_begin_input` in Kaggle's log;
+  `daily_turns.py` reports whether it is there.
+- **Turn regret** (the same probe on the v11 agent's games, with the agent's own policy for the rest
+  of the turn): the largest decision regret in the turn. It is a lower bound on whole-turn regret.
+- **Simulated chain prediction**: from the turn's first decision, the move actually played,
+  averaged over the worlds. It gives damage, knockout chance, prizes, reply prizes and win chance,
+  against the replay's outcomes.
 
-## Section 6 metrics: what step 1 measures for v8 and v9
+## Section 6 metrics covered
 
-| Loop link / metric | Measured by | For v8 / v9 |
+| Loop link / metric | On daily top-player games | On the v11 agent's games |
 |---|---|---|
-| Turn gain (win chance; also 2-turn prize difference) | `turn_metrics` | Yes |
-| Turn regret | `turn_regret` (sampled turns) | Yes, lower bound |
-| Expected vs actual prizes, this turn and next | `turn_regret` chain prediction vs replay | Simulated prediction only: neither agent predicts prizes itself |
-| Attack layer: predicted vs actual damage, knockouts | `turn_regret` chain prediction vs replay | Simulated only |
-| Race / win chance: calibration, AUC per phase | `turn_metrics` (judge) | Yes |
-| Agreement with the direct model | Agent's search prediction vs the judge after the reply | Yes where the agent searched (v8 and v9 searches) |
-| Non-prize endings | How games ended; turns ending with our bench empty or deck ≤ 5 | Counts; no prediction (none made) |
-| Read: deck | The agent's top prior deck by overlap with cards seen (carried over a match) vs the prior deck closest to the true list; share of the true 60 cards guessed; turn 2, 4, end | Yes |
-| Read: hidden cards | — | Not available: both agents draw hidden cards uniformly from the list (step 3a) |
-| Read: their reply | The agents' opponent model (`generic_choice`) vs the opponent's actual main-phase picks, top-1 | Yes |
-| Read: walls | Turns attacking for 0 | Yes |
-| Turn -> attack | Attack available, not used; attach, evolution, Supporter left; bench room with a Basic in hand (needs the card table) | Yes |
-| Intuition calls | Gust with no attack; switching the Active and not attacking this turn or next; bench empty at turn end | Counts (the win-chance cost per call comes from regret at those turns) |
-| Match | Game 1 / 2 / 3 win rates; win rate going first vs second; share choosing to go first | Yes |
-| Observe -> measure | Share of turns with each prediction logged | Yes: outcomes 100%, the agents' own win-chance prediction only on searched turns, attack and prize predictions 0% (the gap step 3b fills) |
-| Gap to top players on daily-data positions | — | Not yet: needs daily-data positions with `search_begin_input`, which Kaggle replays don't carry; a later pass (step 3a's data) |
-| Measure -> learn, Learn -> submit | — | Later steps |
+| Turn gain | Yes (judge) | Yes |
+| Gap to top players | Yes, if Kaggle's log has `search_begin_input` | — |
+| Turn regret | — | Yes (lower bound) |
+| Attack layer: predicted vs actual damage, knockouts | Simulated prediction | Simulated + the agent's own (`LAST_PREDICTION`) |
+| Prizes layer: predicted vs actual, 2 turns | Simulated prediction | Simulated + own |
+| Race / win chance: calibration, AUC per phase | Yes (judge) | Yes (judge + own) |
+| Non-prize endings | Endings and risk-flag hit rates | Same |
+| Turn -> attack (unused attack, energy, evolution, Supporter, bench room) | Yes | Yes |
+| Read: walls (attacking for 0) | Yes | Yes |
+| Intuition calls (gust with no attack, switch then no attack, empty bench) | Counts | Counts |
+| Match (games 1-3, going first) | Yes | Yes |
+| Observe -> measure (coverage per layer) | Yes | Yes |
+| Read: deck, hidden cards, their reply | Step 3a builds and scores these on daily games | When the agent has them |
 
 ## Run (pending)
 
-`scripts/turn_measure.sh` on Railway, started by the coordinator: v8 and v9, 6 paired matches
-against each field deck (`decks/meta`, search pilot, scale 0.3, as step 0), regret on 60 games per
-agent. Results go here and into section 6 of the strategy doc.
-
-Cost estimate: the matches are about a twelfth of step 0's calibration (2 agents of 11, 6 matches
-of 12), so ~10-15 minutes on 8 CPUs; the regret probe ~10 rollouts × 16 worlds per decision, up to
-36 decisions per game, 120 games, roughly 20-40 minutes (rollout cost is the unknown; the probe
-prints progress every 5%).
+`./scripts/turn_measure_daily.sh` on Railway, started by the coordinator. It reads the newest 2
+daily datasets, 400 top episodes (about 1,000 games), and probes 150 games with turn_regret.
+Estimate: download and rebuild ~5 minutes; turn_metrics a minute or two; turn_regret up to 1.2M
+generic rollouts, roughly 10-30 minutes on 8 CPUs, only if the search input is present. Results go
+here and into section 6.

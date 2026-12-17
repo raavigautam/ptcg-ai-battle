@@ -52,7 +52,8 @@ END_REASON = {1: "prizes", 2: "deck out", 3: "no Pokémon in play", 4: "card eff
 LOW_DECK = 5
 PHASES = ((1, 6, "turns 1-6"), (7, 12, "turns 7-12"), (13, 999, "turns 13+"))
 VALUE_SCALE = 1000.0  # search_core: a leaf scores (V - 0.5) * 2 * VALUE_SCALE
-FILE_RE = re.compile(r"m(\d+)_g(\d+)_aseat(\d)")
+FILE_RE = re.compile(r"(?:m|e)(\d+)_g(\d+)")  # run_matches m0003_g1_aseat0, daily_turns e<episode>_g1
+CHAIN_KEYS = ("damage", "ko", "prizes", "reply_prizes", "win")  # an agent's own prediction (LAST_PREDICTION)
 
 
 # ---------------------------------------------------------------- replay reading
@@ -318,6 +319,9 @@ def game_turns(lines: list[dict], judge: Judge, table: dict, opp_model=None) -> 
         rec["searched"] = len(searched)
         rec["overrides"] = sum(1 for ln in searched if ln["search"].get("chosen") != ln["search"].get("base"))
         rec["pred_value"] = predicted_value(searched[-1]["search"]) if searched else None
+        own = [ln["pred"] for ln in mine if isinstance(ln.get("pred"), dict)]
+        if own:  # the agent's own chain prediction for this turn, made at its first decision (v11 agent)
+            rec["agent_pred"] = {k: own[0][k] for k in CHAIN_KEYS if isinstance(own[0].get(k), (int, float))}
         v0, v2 = judge.value(view(t, p), p), judge.value(view(t + 2, p), p)
         rec["v_start"], rec["v_after_reply"] = v0, v2
         rec["turn_gain"] = None if v0 is None or v2 is None else v2 - v0
@@ -432,31 +436,45 @@ def rate(xs) -> float | None:
 
 # ---------------------------------------------------------------- report
 
+def seats(g: dict) -> list[int]:
+    """The seats measured: the agent under test (A), or both for daily top-player games."""
+    return [g["a_seat"]] if g.get("a_seat") is not None else [0, 1]
+
+
+def label(g: dict) -> str:
+    a, agents = g.get("a_seat"), g.get("agents") or []
+    if a is not None and a < len(agents):
+        return agents[a]
+    return agents[0] if agents else "unknown"
+
+
 def summarize(games: list[dict], regret: dict) -> dict:
-    """Per-agent summary of A's turns (A = the agent under test in each replay)."""
+    """Per-agent summary of the measured seats' turns: A, the agent under test in run_matches
+    replays, or both seats of daily top-player games (label daily-top)."""
     out = {}
     by_agent = collections.defaultdict(list)
     for g in games:
-        if g.get("a_seat") is not None and g.get("agents"):
-            by_agent[g["agents"][g["a_seat"]]].append(g)
+        if g.get("agents"):
+            by_agent[label(g)].append(g)
     for agent, gs in sorted(by_agent.items()):
-        s: dict = {"games": len(gs)}
+        s: dict = {"games": len(gs), "both_seats": all(g.get("a_seat") is None for g in gs)}
         a_turns, labelled = [], []
+        seat_games = [(g, p) for g in gs for p in seats(g) if g["winner"] in (0, 1, 2)]
         for g in gs:
-            a = g["a_seat"]
-            won = g["winner"] == a
             for r in g["records"]:
-                if r["player"] != a:
+                if r["player"] not in seats(g):
                     continue
-                r = {**r, "won": won, "file": g["file"]}
+                won = g["winner"] == r["player"]
+                lost_by = g["end"] if g["winner"] in (0, 1) and not won else None
+                r = {**r, "won": won, "file": g["file"], "lost_by": lost_by}
                 rg = regret.get((g["file"], r["turn"]))
                 if rg:
                     r.update(rg)
                 a_turns.append(r)
                 if r.get("v_start") is not None:
                     labelled.append((r["v_start"], int(won), r["turn"]))
-        wins = [g for g in gs if g["winner"] == g["a_seat"]]
-        s["game_win_rate"] = round(len(wins) / max(len(gs), 1), 4)
+        wins = [(g, p) for g, p in seat_games if g["winner"] == p]
+        s["game_win_rate"] = round(len(wins) / max(len(seat_games), 1), 4)
         s["turns"] = len(a_turns)
         groups = {"all": a_turns, "won": [r for r in a_turns if r["won"]], "lost": [r for r in a_turns if not r["won"]]}
         attack = {}
@@ -479,9 +497,15 @@ def summarize(games: list[dict], regret: dict) -> dict:
         s["intuition"] = {name: {k: rate(r.get(k) for r in rs) for k in
                                  ("gust_no_attack", "switch_dead", "bench_empty_end", "deck_low_end")}
                           for name, rs in groups.items()}
-        ends = collections.Counter(g["end"] for g in gs if g["winner"] != g["a_seat"])
+        ends = collections.Counter(g["end"] for g, p in seat_games if g["winner"] in (0, 1) and g["winner"] != p)
         s["non_prize"] = {"losses_by": dict(ends.most_common()),
-                          "wins_by": dict(collections.Counter(g["end"] for g in wins).most_common())}
+                          "wins_by": dict(collections.Counter(g["end"] for g, _ in wins).most_common())}
+        # do the risk flags foresee the non-prize losses? P(lose that way | flag) vs P(lose that way | no flag)
+        for flag, mode in (("bench_empty_end", "no Pokémon in play"), ("deck_low_end", "deck out")):
+            on = [r for r in a_turns if r.get(flag)]
+            off = [r for r in a_turns if not r.get(flag)]
+            s["non_prize"][flag] = {"turns": len(on), "lost_that_way": rate(r["lost_by"] == mode for r in on),
+                                    "base_rate": rate(r["lost_by"] == mode for r in off)}
         # win chance: calibration, AUC per phase; turn gain; the search's prediction vs the judge
         race = {}
         for lo, hi, name in ((0, 999, "all"), *PHASES):
@@ -517,7 +541,7 @@ def summarize(games: list[dict], regret: dict) -> dict:
             }
         # their reply: the agent's opponent model on the opponent's main-phase picks
         opp = [(r["model_hits"], r["model_picks"]) for g in gs for r in g["records"]
-               if r["player"] != g["a_seat"] and r.get("model_picks")]
+               if r["player"] not in seats(g) and r.get("model_picks")]
         if opp:
             s["their_reply_top1"] = round(sum(h for h, _ in opp) / max(sum(n for _, n in opp), 1), 4)
         reads = [g["deck_read"] for g in gs if g.get("deck_read")]
@@ -527,18 +551,32 @@ def summarize(games: list[dict], regret: dict) -> dict:
                               for k in ("turn2", "turn4", "end")}
         # match: game 2-3 vs game 1; going first
         by_game = collections.defaultdict(list)
-        for g in gs:
-            by_game[g.get("game_no", 0)].append(g["winner"] == g["a_seat"])
+        for g, p in seat_games:
+            by_game[g.get("game_no", 0)].append(g["winner"] == p)
         s["match"] = {f"game{k + 1}_win_rate": round(rate(v), 4) for k, v in sorted(by_game.items())}
-        went_first = [g for g in gs if g.get("first") is not None]
-        s["match"]["first_win_rate"] = rate(g["winner"] == g["a_seat"] for g in went_first if g["first"] == g["a_seat"])
-        s["match"]["second_win_rate"] = rate(g["winner"] == g["a_seat"] for g in went_first if g["first"] != g["a_seat"])
-        s["match"]["chose_first"] = rate(g["go_first"][g["a_seat"]] for g in gs if g["a_seat"] in g["go_first"])
+        known = [(g, p) for g, p in seat_games if g.get("first") is not None]
+        s["match"]["first_win_rate"] = rate(g["winner"] == p for g, p in known if g["first"] == p)
+        s["match"]["second_win_rate"] = rate(g["winner"] == p for g, p in known if g["first"] != p)
+        s["match"]["chose_first"] = rate(g["go_first"][p] for g, p in seat_games if p in g["go_first"])
+        # the agent's own chain (v11: LAST_PREDICTION logged by run_matches) against what happened
+        own = [r for r in a_turns if r.get("agent_pred")]
+        if own:
+            def err(key, actual, own=own):
+                xs = [(r["agent_pred"][key], actual(r)) for r in own if key in r["agent_pred"] and actual(r) is not None]
+                return {"n": len(xs), "mae": mean(abs(p - y) for p, y in xs), "bias": mean(p - y for p, y in xs)}
+            s["agent_chain"] = {"damage": err("damage", lambda r: r["damage"]),
+                                "ko (Brier)": err("ko", lambda r: float(r["kos"] > 0)),
+                                "prizes": err("prizes", lambda r: r["prizes_taken"]),
+                                "reply_prizes": err("reply_prizes", lambda r: r.get("reply_prizes")),
+                                "win vs result": err("win", lambda r: float(r["won"])),
+                                "win vs judge after reply": err("win", lambda r: r.get("v_after_reply"))}
+            ko = s["agent_chain"]["ko (Brier)"]
+            ko["brier"] = mean((r["agent_pred"]["ko"] - (r["kos"] > 0)) ** 2 for r in own if "ko" in r["agent_pred"])
         # observe -> measure: share of A's turns with each layer's prediction logged
         n = max(len(a_turns), 1)
         s["coverage"] = {"outcomes": 1.0,
                          "win_chance_pred (agent search)": round(sum(r.get("pred_value") is not None for r in a_turns) / n, 4),
-                         "attack_pred (agent)": 0.0, "prizes_pred (agent)": 0.0,
+                         "agent_chain_pred (own)": round(len(own) / n, 4),
                          "chain_pred (turn_regret probe)": round(sum(r.get("pred_damage") is not None for r in a_turns) / n, 4),
                          "judge_value": round(sum(r.get("v_start") is not None for r in a_turns) / n, 4)}
         out[agent] = s
@@ -557,7 +595,8 @@ def print_report(summary: dict, judge: Judge) -> None:
     print(f"judge value model: {'loaded' if judge.model else 'none (' + str(judge.error) + ')'}")
     for agent, s in summary.items():
         print(f"\n==== {agent}: {s['games']} games, game win rate {fmt(s['game_win_rate'], True)}, {s['turns']} turns")
-        print("Attack -> prizes (A's turns: all / won games / lost games)")
+        who = "both seats" if s.get("both_seats") else "A's turns"
+        print(f"Attack -> prizes ({who}: all / won games / lost games)")
         for k in ("attacked", "ko_turns", "attack_for_0"):
             print(f"  {k:24s} " + "  ".join(fmt(s['attack_prizes'][g][k], True) for g in ("all", "won", "lost")))
         for k in ("damage_mean", "prizes_per_turn", "reply_prizes_per_turn", "prize_diff_2"):
@@ -568,7 +607,12 @@ def print_report(summary: dict, judge: Judge) -> None:
         print("Intuition calls and endings at risk (share of turns: all / won / lost)")
         for k in ("gust_no_attack", "switch_dead", "bench_empty_end", "deck_low_end"):
             print(f"  {k:24s} " + "  ".join(fmt(s['intuition'][g][k], True) for g in ("all", "won", "lost")))
-        print(f"Non-prize endings: losses by {s['non_prize']['losses_by']}; wins by {s['non_prize']['wins_by']}")
+        npz = s["non_prize"]
+        print(f"Non-prize endings: losses by {npz['losses_by']}; wins by {npz['wins_by']}")
+        for flag in ("bench_empty_end", "deck_low_end"):
+            f = npz[flag]
+            print(f"  {flag}: {f['turns']} turns, lost that way later {fmt(f['lost_that_way'], True)}"
+                  f" (turns without the flag {fmt(f['base_rate'], True)})")
         r = s["race"]
         print("Race / win chance (judge): AUC " + ", ".join(f"{k} {fmt(v['auc'])} (n {v['n']})" for k, v in r.items()
                                                          if isinstance(v, dict) and "auc" in v))
@@ -579,9 +623,13 @@ def print_report(summary: dict, judge: Judge) -> None:
         print(f"  agent search prediction vs judge after reply: n {sp['n']}, MAE {fmt(sp['mae'])}, bias {fmt(sp['bias'])}")
         if "choose" in s:
             c = s["choose"]
-            print(f"Choose: turn regret mean {fmt(c['regret_mean'])} (lost {fmt(c['regret_lost'])}, won {fmt(c['regret_won'])}),"
+            what = ("Gap to top players (our best option's value minus the move they played; positive = we"
+                    " disagree, usually our model's error)" if s.get("both_seats") else "Choose: turn regret")
+            print(f"{what}: mean {fmt(c['regret_mean'])} (lost {fmt(c['regret_lost'])}, won {fmt(c['regret_won'])}),"
                   f" turns with regret > 5 points {fmt(c['share_regret_over_5pct'], True)} of {c['turns_probed']}")
             print(f"Chain (simulated) vs actual: {s['chain']}")
+        if "agent_chain" in s:
+            print(f"Agent's own chain vs actual: {s['agent_chain']}")
         if "their_reply_top1" in s:
             print(f"Read their reply: opponent model top-1 on their main-phase picks {fmt(s['their_reply_top1'], True)}")
         if "deck_read" in s:

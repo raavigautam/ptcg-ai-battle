@@ -335,15 +335,17 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
-- 2026-12-17: v11 step 1 ([record](../evals/2026-12-17_v11-step1-measure.md)): `run_matches.py
-  --search-inputs` keeps `search_begin_input` in replays (a few times larger; only for runs that feed the
-  regret probe), and replays of agents without `LAST_SEARCH` (v7, v8) now carry their search record,
-  captured from `search_core.log_search` (play unchanged). `tools/turn_metrics.py` (no engine) labels every
-  turn: damage, knockouts, prizes over 2 turns, a judge value model's turn gain and calibration, end-of-turn
-  tags, deck read, opponent-model hits, match stats. `tools/turn_regret.py` (engine, Railway) measures turn
-  regret and the chain's simulated predictions from recorded positions. `scripts/turn_measure.sh` (`AGENTS`,
-  `N`, `SCALE`, `DECKS`, `JUDGE`, `REGRET_GAMES`): v8 and v9 vs the field decks, then both tools; report in
-  `reports/artifacts/turn_metrics.json` and the log, no card names. Estimate ~30-60 minutes on 8 CPUs.
+- 2026-12-17: v11 step 1 ([record](../evals/2026-12-17_v11-step1-measure.md); owner: leaderboard data only,
+  measure only the new model). `tools/daily_turns.py` (Railway, Kaggle token) rebuilds the newest daily
+  datasets' top episodes as replays (`replays/daily-top`, both seats measured; `games_from_env(keep_input=True)`
+  keeps `search_begin_input` if Kaggle's log has it). `tools/turn_metrics.py` (no engine) labels every turn of
+  any replay folder: damage, knockouts, prizes over 2 turns, a judge value model's turn gain and calibration,
+  non-prize endings and their risk flags, end-of-turn tags, an agent's own chain prediction. `tools/turn_regret.py`
+  (engine) gives the gap to top players on daily games, or turn regret on an agent's games, plus simulated
+  chain predictions. `run_matches.py --search-inputs` keeps positions in replays; an agent's `LAST_PREDICTION`
+  is logged as `pred`; agents without `LAST_SEARCH` still get their search record (play unchanged).
+  `scripts/turn_measure_daily.sh` (`DAYS`, `EPISODES`, `TOP_FRAC`, `JUDGE`, `REGRET_GAMES`): ~20-40 minutes on
+  8 CPUs; `scripts/turn_measure.sh` does the same for the v11 agent's games once it exists.
 
 - 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
   outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`

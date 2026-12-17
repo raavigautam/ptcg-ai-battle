@@ -47,8 +47,10 @@ def drop_blob(obs: dict) -> dict:
     return {k: v for k, v in dict(obs).items() if k != "search_begin_input"}
 
 
-def games_from_env(env) -> list[dict]:
-    """Rebuild each game of a finished match from Kaggle's step log.
+def games_from_env(env, keep_input: bool = False) -> list[dict]:
+    """Rebuild each game of a finished match from Kaggle's step log. `keep_input` keeps each
+    observation's `search_begin_input` when the log has it (v11 step 1: positions the forward
+    model can restart from).
 
     steps[i] holds the observation the acting player saw; that player's action is in
     steps[i + 1]. The visualize data holds each game's final state (result >= 0).
@@ -73,7 +75,7 @@ def games_from_env(env) -> list[dict]:
         ms = round((left - after) * 1000, 2) if left is not None and after is not None else None
         games.setdefault(cur.get("round", 1), []).append(
             {"event": "decision", "player": idx, "turn": cur.get("turn"), "choice": steps[i + 1][idx].action,
-             "reason": "", "ms": ms, "obs": drop_blob(obs)})
+             "reason": "", "ms": ms, "obs": dict(obs) if keep_input else drop_blob(obs)})
     out = []
     for g, rnd in enumerate(sorted(games)):
         lines = [{"event": "start", "decks": decks, "reverse": g % 2 != 0}, *games[rnd]]
