@@ -24,6 +24,12 @@ step 0's calibration result.
   hidden hand, cards played from hand, rates, scoring a synthetic match, train and score a move model
   with the seen / new teams split).
 
+- `agents/move_pilot` (step 0's pilot, coordinator's request): plays its deck's move model from
+  `move_models/index.json` (generic for held-out or unknown decks), count model at multi-card picks, generic
+  fallback, never an illegal move; optional search on top (`MOVE_PILOT_SEARCH=1`). Tests:
+  `tests/test_move_pilot.py` (loads like Kaggle, picks the attacker's model, generic for unknown decks, legal
+  without models, multi-card counts, helpers identical to `agent/`'s).
+
 ## Decisions
 
 - **Right list, three ways:** the exact list (only possible when it is in the catalogue, so the

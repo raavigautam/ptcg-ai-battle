@@ -341,6 +341,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   scores them on the test day; report and weights in `reports/artifacts/` (`opponent_model.*`, `deck_belief.json`,
   `move_models/`), decisions in `logs/opponent_data/`, checkpointed after each pass. Runs only through the
   coordinator session. ~45-60 minutes on 8 CPUs with `--days 4`.
+  `agents/move_pilot` plays those models as step 0's pilots (`scripts/field_check.sh PILOT=agents/move_pilot`,
+  weights committed under `agents/move_pilot/move_models/` after the run; `MOVE_PILOT_SEARCH=1` adds search).
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
