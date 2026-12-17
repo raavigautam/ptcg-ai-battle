@@ -335,6 +335,13 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
 
 ### Change log
 
+- 2026-12-17: v11 step 3b ([strategy](strategy/v11.md) 4.1, 4.2, 4.6): `scripts/chain_tables.sh` (Railway: Kaggle
+  token, card data) rebuilds 600 top daily episodes of 2026-12-13..15 and the 200 of 2026-12-16 into replays under
+  `/tmp/chain-replays` (outside `replays/`: not uploaded, no viewer pages), learns `agent/chain.py`'s tables with
+  `tools/build_chain_tables.py` and scores the chain on 2026-12-16 (step 1's bar). Output
+  `reports/artifacts/chain_tables.json` (numbers and card ids only; committed as `agent/chain_tables.json`, shipped
+  with the agent) and `chain_eval.json`. Roughly 20-40 minutes on 8 CPUs (not yet measured).
+
 - 2026-12-17: v11 step 3a ([strategy](strategy/v11.md) 4.3, 5): `tools/opponent_model.py` (Railway: Kaggle
   token, card table) downloads the newest `--days` daily datasets (the newest served one is the test day), builds
   the deck-belief catalogue and learned rates and trains a move model per field archetype on the other days, and
