@@ -11,6 +11,14 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-17 · More data beat a bigger network for the move models, and the plain models made poor test
+  pilots.** Doubling the generalist's data (50% to 100%) gave +2.4 points of top-1; a 10× larger network gave
+  +0.7 at 14× the play-time cost (3.0 ms a decision). The same models, played without search as step 0's
+  pilots, missed the real matchup rates by 0.39 on average with no rank agreement. Also, a hidden-card score I
+  wrote (`bce`) averaged over a different candidate set per guess, so it could not compare them. Now: grow the
+  data before the network, test pilots with search, and check that a metric's denominator is the same across
+  what it compares. ([record](../evals/2026-12-17_v11-step3a-opponent.md))
+
 - **2026-12-17 · One move followed by generic play is not a measure of a strong player's turn.** Scoring
   top players' moves with `generic_choice` for the rest of the turn and the reply put our "best" option
   0.106 win chance above theirs, the same in won and lost games, and the simulated knockout chance was
