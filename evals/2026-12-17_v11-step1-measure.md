@@ -190,3 +190,8 @@ The deck-low flag is more useful on 12-16 (7.2% against 0.7%) because that day h
 **Bar for steps 3a and 4** (the same probe on 2026-12-16, with their move models or search in place of
 `generic_choice`): knockout Brier below 0.220 and damage MAE below 51; the gap to top players below
 0.110 and, unlike today, larger in lost games than in won ones.
+
+**How to run the comparison:** `MOVE_MODELS=<dir> ./scripts/turn_measure_daily.sh`. It runs
+`turn_regret.py --move-models`, and step 3a's `tools/move_policy.py` plays both sides with their own deck's
+model. The day, the 200 episodes, the 150 probed games and the sampled worlds are the same as the generic
+baseline, so the two compare pair for pair. The report is `turn_metrics_daily-top-move.json`.

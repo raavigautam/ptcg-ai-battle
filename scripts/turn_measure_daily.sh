@@ -11,11 +11,13 @@
 # Railway only (Kaggle token, card data). Env overrides:
 #   DATE (2026-12-16: the day measured, held out from step 3a's models; empty = newest DAYS after SKIP_DAYS)
 #   DAYS (1)  SKIP_DAYS (0)  EPISODES (200)  TOP_FRAC (0.3)  JUDGE (agents/v8: trained on earlier days)
-#   REGRET_GAMES (150; 0 = skip)  WORLDS (16)  K (10)  TURNS (4 per seat per game)
+#   MOVE_MODELS (empty: generic rollouts; a step 3a move-model dir with index.json: both sides play their deck's
+#     model, tools/move_policy.py, for the comparison against the generic baseline)  REGRET_GAMES (150; 0 = skip)  WORLDS (16)  K (10)  TURNS (4 per seat per game)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DATE=${DATE-2026-12-16}; DAYS=${DAYS:-1}; SKIP_DAYS=${SKIP_DAYS:-0}; EPISODES=${EPISODES:-200}; TOP_FRAC=${TOP_FRAC:-0.3}
-JUDGE=${JUDGE:-agents/v8}; REGRET_GAMES=${REGRET_GAMES:-150}; WORLDS=${WORLDS:-16}; K=${K:-10}; TURNS=${TURNS:-4}
+JUDGE=${JUDGE:-agents/v8}; REGRET_GAMES=${REGRET_GAMES:-150}; WORLDS=${WORLDS:-16}; K=${K:-10}; TURNS=${TURNS:-4}; MOVE_MODELS=${MOVE_MODELS:-}
+TAG=$([[ -n "$MOVE_MODELS" ]] && echo daily-top-move || echo daily-top)
 OUT=replays/daily-top
 
 python tools/build_card_table.py
@@ -26,8 +28,9 @@ python tools/daily_turns.py --days "$DAYS" --skip-days "$SKIP_DAYS" --date "$DAT
 if [[ "$REGRET_GAMES" != "0" ]]; then
   python tools/turn_regret.py "$OUT" --judge "$JUDGE" --policy generic --core agent --workers 0 \
     --worlds "$WORLDS" --k "$K" --turns-per-game "$TURNS" --max-games "$REGRET_GAMES" \
-    --out logs/turn_regret/daily-top.jsonl || echo "turn_regret failed (the run goes on)"
+    ${MOVE_MODELS:+--move-models "$MOVE_MODELS"} --out "logs/turn_regret/$TAG.jsonl" \
+    || echo "turn_regret failed (the run goes on)"
   ./scripts/checkpoint.sh
 fi
 python tools/turn_metrics.py "$OUT" --value-agent "$JUDGE" --card-table agent/card_table.json \
-  --regret logs/turn_regret/daily-top.jsonl --out logs/turn_metrics --json reports/artifacts/turn_metrics_daily.json
+  --regret "logs/turn_regret/$TAG.jsonl" --out logs/turn_metrics --json "reports/artifacts/turn_metrics_$TAG.json"

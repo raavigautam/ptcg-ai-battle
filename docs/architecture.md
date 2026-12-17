@@ -353,6 +353,9 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   8 CPUs; `scripts/turn_measure.sh` does the same for the v11 agent's games once it exists.
   `daily_turns.py --date` pins the day measured; `turn_measure_daily.sh` defaults to `DATE=2026-12-16` (held out
   from step 3a's models), 200 episodes.
+  `turn_regret.py --move-models <dir>` (and `MOVE_MODELS` in the script) plays both sides of every rollout with step
+  3a's move models (`tools/move_policy.py`, each side its own deck's model); output `turn_metrics_daily-top-move.json`,
+  the generic baseline `turn_metrics_daily-top.json`.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
