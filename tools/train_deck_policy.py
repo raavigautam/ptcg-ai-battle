@@ -287,7 +287,11 @@ def mode_a(args, deck: list[int]) -> list[dict]:
         ref = f"kaggle/{day['daily_dataset_slug']}"
         manifest = sorted(csv_file(ref, "manifest.csv"), key=lambda r: float(r.get("avg_score") or 0), reverse=True)
         top = manifest[: max(1, int(len(manifest) * args.top_frac))]
-        z = day_zip(ref)
+        try:  # the index lists a day before Kaggle serves it (lessons learned, 2026-12-17): skip it
+            z = day_zip(ref)
+        except RuntimeError as e:
+            print(f"  {day['date']}: skipped ({str(e)[:120]})", flush=True)
+            continue
         specs = [{"zip": str(z), "file": f"{r['episode_id']}.json", "ep": int(r["episode_id"]), "deck": deck,
                   "min_overlap": args.min_overlap, "exclude": exclude, "anchors": anchors,
                   "keep_frac": args.keep_frac} for r in top]
