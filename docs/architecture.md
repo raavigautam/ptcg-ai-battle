@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (v11 step 0: scripts/calibrate.sh, tools/calibration_report.py, meta_report --write-decks).
+Last updated: 2026-12-17 (runs checkpoint logs/ and reports/ every 10 minutes and on stop; v11 step 0 tooling).
 
 ## 1. Why it's built this way
 
@@ -76,6 +76,7 @@ Last updated: 2026-12-17 (v11 step 0: scripts/calibrate.sh, tools/calibration_re
    6. Builds replay viewer pages for each replay folder (`tools/replay_pages.py` ->
       `reports/<run>/`); a failure here never fails the run.
    7. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
+   5b. While `RUN_CMD` runs: checkpoints `logs/` and `reports/` every `CHECKPOINT_MIN` minutes and on SIGTERM.
    8. Uploads `logs/`, `replays/` and `reports/` to `runs/<run id>/` in the bucket: 16 files
       at a time, 10 s connect timeout, 3 attempts, and a 20-minute hard limit. Then uploads
       `index-private.html` per viewer (game links are private links valid 7 days) and prints
@@ -333,6 +334,16 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
+  outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`
+  to `runs/<run id>/` every `CHECKPOINT_MIN` (10) minutes, and once more when the container gets
+  SIGTERM (a new deployment replacing it). Run scripts call `scripts/checkpoint.sh` right after a step
+  worth keeping: `deck_value_retrain.sh` after extraction and after training, `calibrate.sh` after each
+  agent (with a partial report). Replays still go only at the end (thousands of files). A checkpoint
+  prints `Artifact <name> (private link...)` for new artifacts; for any earlier or stopped run,
+  `python railway/upload_results.py links <run id> [folder]` lists private links to what it banked.
+  Found when the v9.3 run was stopped and its trained weights, held only in the container, were lost.
 
 - 2026-12-17: v11 step 0 ([strategy](strategy/v11.md) §12): `tools/meta_report.py --write-decks decks/meta`
   writes the top archetypes' most common lists (`--decks-k`, `--min-share`) and `meta.json` (field share,

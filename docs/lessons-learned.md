@@ -339,6 +339,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-17 · A run that uploads only at its end loses everything when stopped.** The v9.3 build
+  trained its value model in its first hours, then spent hours more on A/Bs; the owner stopped it to
+  free Railway, and the weights (and the extracted data) went with the container. Now: runs checkpoint
+  `logs/` and `reports/` every 10 minutes and on SIGTERM, and scripts bank weights and data right after
+  making them (`scripts/checkpoint.sh`); `upload_results.py links <run id>` finds what a stopped run banked.
+
 - **2026-12-16 · `GROUPS` is a bash builtin.** `scripts/deck_value_retrain.sh` read
   `GROUPS=${GROUPS:-g1,g4}`; bash's own `GROUPS` array (the user's group ids) was already set, so the
   trainer got `--groups 0` and the run stopped after a 12-minute extraction. Now: script variables get

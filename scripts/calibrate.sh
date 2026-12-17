@@ -51,6 +51,10 @@ for pair in $AGENTS; do
     SEARCH_BUDGET_SCALE="$SCALE" python tools/run_matches.py "$agent" "$dir" -n "$N" --workers 0 \
       --seed "$seed" --engine-seed "$seed" --replays all
   done
+  # a partial report after each agent, banked, so a stopped run still has its results so far
+  python tools/calibration_report.py --since "$START" --decks "$DECKS" --agents "$AGENTS" \
+    --submissions logs/submissions.csv --scores "$SCORES" || echo "Partial report failed (the run goes on)."
+  ./scripts/checkpoint.sh
 done
 python tools/calibration_report.py --since "$START" --decks "$DECKS" --agents "$AGENTS" \
   --submissions logs/submissions.csv --scores "$SCORES"
