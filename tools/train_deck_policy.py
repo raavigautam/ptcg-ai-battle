@@ -499,17 +499,24 @@ def loss_and_probs(net, X, seg_local, T, w, n_dec):
     return hs, p, loss
 
 
-def train(S, O, seg, T, w, train_dec, val_dec, args, rng):
-    s_mean, s_std = standardize(S[train_dec])
-    tr_rows = np.isin(seg, train_dec)
-    o_mean, o_std = standardize(O[tr_rows])
-    Xs = (S - s_mean) / s_std
-    Xo = (O - o_mean) / o_std
+def train(S, O, seg, T, w, train_dec, val_dec, args, rng, init=None):
+    """Adam on the listwise loss with early stopping on the held-out loss. init: (net, norms) of a
+    trained model to start from (v11 step 3a: fine-tune a generalist per deck; its norms are kept)."""
+    if init is not None:
+        s_mean, s_std, o_mean, o_std = init[1]
+    else:
+        s_mean, s_std = standardize(S[train_dec])
+        tr_rows = np.isin(seg, train_dec)
+        o_mean, o_std = standardize(O[tr_rows])
+    Xs = ((S - s_mean) / s_std).astype(np.float32)  # float32: v11 step 3a trains on many days of decisions
+    Xo = ((O - o_mean) / o_std).astype(np.float32)
     n_dec = len(S)
     lens = np.bincount(seg, minlength=n_dec)
     starts = np.r_[0, np.cumsum(lens)[:-1]]
     hidden = [int(h) for h in args.hidden.split(",") if h]
     net = Net([S.shape[1] + O.shape[1], *hidden, 1], rng)
+    if init is not None:
+        net.W, net.b = [W.copy() for W in init[0].W], [b.copy() for b in init[0].b]
     m = [np.zeros_like(W) for W in net.W] + [np.zeros_like(b) for b in net.b]
     v = [np.zeros_like(x) for x in m]
     step, best, best_state, bad = 0, np.inf, None, 0

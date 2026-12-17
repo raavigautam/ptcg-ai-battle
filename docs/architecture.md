@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (RUN_CMD runs in its own process group; leftovers killed when it ends).
+Last updated: 2026-12-17 (RUN_CMD runs in its own process group; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool, move-model pilot, memory-safe shards).
 
 ## 1. Why it's built this way
 
@@ -334,6 +334,21 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: v11 step 3a ([strategy](strategy/v11.md) 4.3, 5): `tools/opponent_model.py` (Railway: Kaggle
+  token, card table) downloads the newest `--days` daily datasets (the newest served one is the test day), builds
+  the deck-belief catalogue and learned rates and trains a move model per field archetype on the other days, and
+  scores them on the test day; report and weights in `reports/artifacts/` (`opponent_model.*`, `deck_belief.json`,
+  `move_models/`), decisions in `logs/opponent_data/`, checkpointed after each pass. Runs only through the
+  coordinator session. ~45-60 minutes on 8 CPUs with `--days 4`.
+  `agents/move_pilot` plays those models as step 0's pilots (`scripts/field_check.sh PILOT=agents/move_pilot`,
+  weights committed under `agents/move_pilot/move_models/` after the run; `MOVE_PILOT_SEARCH=1` adds search).
+  Second recipe: `--days 15 --gen-seats 2000 --finetune ...` downloads 15 daily datasets (~0.7 GB each), scans
+  ~27,000 episodes, trains generalists one at a time on all CPUs and fine-tunes per deck: roughly 1.5-2.5 hours on
+  8 CPUs (not yet measured); `--probe-days` checks how far back the daily datasets download.
+  The first such run (`3c030d26`) was killed at the 8 GB limit in pass 2; decisions now go to float16 shards in
+  `logs/opponent_data/shards/` (uploaded with the run's logs) and the parent stays ~50 MB; `--pass-workers` caps
+  the replay readers. All 79 listed daily datasets (back to 2026-09-29) still download.
 
 - 2026-12-17: `railway/entrypoint.sh` runs `RUN_CMD` in its own process group (`setsid`), waits for it
   rather than for `tee`, and kills the group when it ends or the container is stopped. Run
