@@ -136,7 +136,11 @@ def top_decisions(args, deck: list[int]) -> list[dict]:
         held = eps if args.split == "all" else eps[vm] if args.split == "val" else eps[~vm]
         if args.max_episodes:
             held = held[: args.max_episodes]
-        z = day_zip(ref)
+        try:  # the index lists a day before Kaggle serves it (lessons learned, 2026-12-17): skip it
+            z = day_zip(ref)
+        except RuntimeError as e:
+            print(f"  {day['date']}: skipped ({str(e)[:120]})", flush=True)
+            continue
         specs = [{"zip": str(z), "file": f"{e}.json", "ep": int(e), "deck": deck, "anchors": anchors} for e in held]
         with ProcessPoolExecutor(args.workers or os.cpu_count(), initializer=init_worker,
                                  initargs=(args.agent,)) as ex:

@@ -156,13 +156,21 @@ def main() -> int:
     from opponent_pool import card_names
     names = card_names()
     index = sorted(csv_file(INDEX, "manifest.csv"), key=lambda r: r["date"], reverse=True)
-    index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")][: args.days]
-    seats, skipped, t0 = [], collections.Counter(), time.time()
+    index = [d for d in index if not d["daily_dataset_slug"].endswith("-index")]
+    seats, skipped, t0, used = [], collections.Counter(), time.time(), []
     for day in index:
+        if len(used) == args.days:
+            break
         ref = f"kaggle/{day['daily_dataset_slug']}"
-        manifest = sorted(csv_file(ref, "manifest.csv"), key=lambda r: float(r.get("avg_score") or 0), reverse=True)
+        try:  # the index lists a day before Kaggle serves it (lessons learned, 2026-12-17): skip it
+            manifest = sorted(csv_file(ref, "manifest.csv"), key=lambda r: float(r.get("avg_score") or 0),
+                              reverse=True)
+            z = day_zip(ref)
+        except Exception as e:  # noqa: BLE001 - any day that can't be read is skipped, the next one is used
+            print(f"  {day['date']}: skipped ({type(e).__name__}: {str(e)[:120]})", flush=True)
+            continue
+        used.append(day)
         half = len(manifest) // 2
-        z = day_zip(ref)
         specs = [{"zip": str(z), "file": f"{r['episode_id']}.json", "top": i < half} for i, r in enumerate(manifest)]
         n0 = len(seats)
         with ProcessPoolExecutor(args.workers or os.cpu_count()) as ex:
@@ -174,6 +182,7 @@ def main() -> int:
         shutil.rmtree(z.parent, ignore_errors=True)
     groups = summarize(seats, args.min_seats, names)
     ours = [int(x) for x in (ROOT / "agent/deck.csv").read_text().split()]
+    index = used
     summary = {"days": [d["date"] for d in index], "seats": len(seats), "skipped": dict(skipped),
                "archetypes_shown": len(groups), "seconds": round(time.time() - t0)}
     OUT.mkdir(parents=True, exist_ok=True)
