@@ -127,3 +127,19 @@ def test_go_first_and_broken_input_never_error(tmp_path):
     assert env["agent"]({"select": sel, "current": {"turn": 0}}, cfg) == [1]
     bad = {"select": {"option": [{}, {}], "minCount": 1, "maxCount": 1, "context": 0}, "current": None}
     assert env["agent"](bad, cfg) == [0]
+
+
+def test_move_policy_hook_for_rollouts(tmp_path):
+    """tools/move_policy.py: the same model choice as the pilot, for step 1's turn_regret rollouts."""
+    import move_policy
+    d = make_folder(tmp_path, [1] * 4 + [3] * 56)
+    import value_features as vf
+    vf._table = dict(tpm.TABLE)
+    mp = move_policy.MovePolicy(d / "move_models")
+    assert mp.file_for([1] * 4 + [3] * 56) == "arch-1.npz" and mp.file_for([6] * 4 + [3] * 56) == "generic.npz"
+    o = tpm.position()
+    assert attach_target(o, mp.choose(o, [1] * 4 + [3] * 56)) == pf.A_ACTIVE
+    assert attach_target(o, mp.policy_for([6] * 4 + [3] * 56)(o)) == pf.A_BENCH
+    o["select"].update(minCount=0, maxCount=3, context=8)
+    c = mp.choose(o, [1] * 4 + [3] * 56)
+    assert len(c) <= 3 and len(set(c)) == len(c)
