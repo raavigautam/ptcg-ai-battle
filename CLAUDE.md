@@ -21,6 +21,7 @@ last-updated line and open items.
 | This file | Working rules, spec, eval stages, submissions | Always |
 | `docs/architecture.md` (imported below) | What runs where: cloud session, GitHub, Railway eval runs, data and secrets, the agent playbook for runs | Always; update with any change to runs, Railway, data, secrets, eval stages or costs |
 | `docs/lessons-learned.md` (imported below) | Surprises and mistakes, so no session repeats them | Always; add an entry in the same commit whenever something surprising costs time |
+| `docs/architecture-changelog.md`, `docs/lessons-archive.md` | The architecture change log; older lessons (v1-v8 agent rules, Gemini). Not loaded on start | Add each architecture change's line to the change log; read the archive when working on those parts |
 | `docs/game-rules.md` | Game and match rules, checked against the engine source | Agent logic, deck, match runner |
 | `docs/strategy/` | One strategy doc per agent version (`vN.md`): deck, game plan, rules, matchups, tests, status | **Before starting or changing an agent version**: no doc for the version, no code (see below) |
 | `docs/deck.md` | The deck the agent starts with, candidate decks and how each is meant to play | Deck changes and the play rules for a deck; update with any change to `agent/deck.csv` |
