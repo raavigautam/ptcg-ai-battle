@@ -11,6 +11,9 @@
         PolicyModel; our deck's index entry has our modal list; policy_weights.npz is that entry's file
         (same bytes); deck_belief.json loads into a DeckBelief; card_table.json exists (the features).
         --allow-missing: a missing move_models/ or deck_belief.json is a warning (test builds only).
+    python tools/v11_bundle.py names [--folder agent]
+        Prints deck.csv as `<count> <name> (id <id>)` lines from the card list (needs data/: Railway),
+        for docs/deck.md.
 Prints ms per decision of our policy and one move model on a synthetic position (one CPU).
 """
 
@@ -142,6 +145,22 @@ def timing(pm, path: Path, deck: list[int]) -> None:
         print(f"policy timing failed: {type(e).__name__}: {e}")
 
 
+def names(folder: Path) -> int:
+    sys.path.insert(0, str(ROOT / "tools"))
+    import deck_check
+    if not deck_check.CARD_CSV.exists():
+        print(f"{deck_check.CARD_CSV} not found: run where the competition data is (Railway)")
+        return 1
+    _header, by_name = deck_check.load_cards()
+    name_of = {r["_id"]: r.get("Card Name", "?") for rows in by_name.values() for r in rows}
+    counts: dict = {}
+    for c in read_deck(folder):
+        counts[c] = counts.get(c, 0) + 1
+    for c, n in counts.items():
+        print(f"DECKNAME {n} {name_of.get(c, 'UNKNOWN')} (id {c})")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -152,7 +171,11 @@ def main() -> int:
     c = sub.add_parser("check")
     c.add_argument("--folder", type=Path, default=ROOT / "agent")
     c.add_argument("--allow-missing", action="store_true")
+    nm = sub.add_parser("names")
+    nm.add_argument("--folder", type=Path, default=ROOT / "agent")
     a = ap.parse_args()
+    if a.cmd == "names":
+        return names(a.folder)
     if a.cmd == "vendor":
         vendor(a.src, a.folder, a.policy)
         return 0
