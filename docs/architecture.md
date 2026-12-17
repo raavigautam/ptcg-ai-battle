@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (runs checkpoint logs/ and reports/ every 10 minutes and on stop; v11 step 0 tooling).
+Last updated: 2026-12-17 (v11 step 1 measurement tooling; runs checkpoint logs/ and reports/ every 10 minutes and on stop; v11 step 0 tooling).
 
 ## 1. Why it's built this way
 
@@ -334,6 +334,16 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: v11 step 1 ([record](../evals/2026-12-17_v11-step1-measure.md)): `run_matches.py
+  --search-inputs` keeps `search_begin_input` in replays (a few times larger; only for runs that feed the
+  regret probe), and replays of agents without `LAST_SEARCH` (v7, v8) now carry their search record,
+  captured from `search_core.log_search` (play unchanged). `tools/turn_metrics.py` (no engine) labels every
+  turn: damage, knockouts, prizes over 2 turns, a judge value model's turn gain and calibration, end-of-turn
+  tags, deck read, opponent-model hits, match stats. `tools/turn_regret.py` (engine, Railway) measures turn
+  regret and the chain's simulated predictions from recorded positions. `scripts/turn_measure.sh` (`AGENTS`,
+  `N`, `SCALE`, `DECKS`, `JUDGE`, `REGRET_GAMES`): v8 and v9 vs the field decks, then both tools; report in
+  `reports/artifacts/turn_metrics.json` and the log, no card names. Estimate ~30-60 minutes on 8 CPUs.
 
 - 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
   outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`
