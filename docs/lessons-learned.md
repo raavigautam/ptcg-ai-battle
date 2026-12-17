@@ -230,6 +230,12 @@ Don't paste licensed card data here.
 
 ## Engine and Kaggle
 
+- **2026-12-17 · The daily index lists a day before its dataset can be downloaded.** v9.3's build read
+  2026-12-16's manifest (1,807 episodes) at 00:53 UTC, but the whole-day download answered "not found",
+  and the 429 back-off retried it for ~33 minutes (60+120+300+600+900 s) before skipping the day. Now:
+  `day_zip` skips a day at once when Kaggle says not found; only rate limits and network errors wait.
+
+
 - **2026-12-16 · Nobody near the top plays our deck, and daily datasets shrank.** v9's Mode A
   (clone top players piloting our deck) found 0 of 3,666 top-half seats within 30 cards of our
   Metagross list; the most any deck shared was 29. The two daily datasets were 0.7 GB each, not the

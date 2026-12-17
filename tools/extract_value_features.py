@@ -149,7 +149,8 @@ _zips: dict = {}
 
 def day_zip(ref: str, waits=DAY_WAITS) -> Path:
     """Download a whole daily dataset as one zip (kept zipped; replays are read from it one at a
-    time). On a failure (429 rate limit, network) waits and retries; raises after the last wait."""
+    time). On a failure (429 rate limit, network) waits and retries; raises after the last wait,
+    or at once when Kaggle says the dataset is not found."""
     dest = DAY_DIR / ref.rsplit("/", 1)[1]
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
@@ -162,7 +163,11 @@ def day_zip(ref: str, waits=DAY_WAITS) -> Path:
             size = zips[0].stat().st_size / 1e9
             print(f"  downloaded {ref} ({size:.1f} GB) in {time.time() - t0:.0f} s", flush=True)
             return zips[0]
-        msg = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no zip"]
+        out = (r.stderr or r.stdout).strip()
+        msg = out.splitlines()[-1:] or ["no zip"]
+        if "not found" in out.lower() or "404" in out:
+            # not published yet (the index lists a day before its zip exists): waiting won't help
+            raise RuntimeError(f"whole-day download of {ref}: not found ({msg[0][:160]})")
         if pause is None:
             raise RuntimeError(f"whole-day download of {ref} failed: {msg[0][:200]}")
         print(f"  {ref}: {msg[0][:160]}; waiting {pause} s (try {i + 1})", flush=True)
