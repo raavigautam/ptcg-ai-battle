@@ -116,6 +116,8 @@ def check(folder: Path, allow_missing: bool) -> int:
             print(f"deck belief: {len(b.lists)} lists, ranked in {1000 * (time.perf_counter() - t):.1f} ms")
         except Exception as e:  # noqa: BLE001
             errors.append(f"deck_belief.json doesn't load: {type(e).__name__}: {e}")
+    if (folder / "chain.py").exists() and not (folder / "chain_tables.json").exists():
+        warns.append("chain_tables.json missing: the chain plays its fit-free fallback (win = value model)")
     if vf.has_table() and (folder / "policy_weights.npz").exists():
         timing(pm, folder / "policy_weights.npz", deck)
     for w in warns:
