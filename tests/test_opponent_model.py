@@ -136,3 +136,10 @@ def test_move_model_trains_on_decision_rows_and_scores_seen_and_new_teams(tmp_pa
         assert t["seen teams"]["all"]["n"] == 30 and t["new teams"]["all"]["n"] == 30
     finally:
         tpm.teardown_function()
+
+
+def test_held_out_defaults_to_ranks_7_and_8_of_the_top_8():
+    field = [{"attacker": a, "seats": 100 - a} for a in range(10)]
+    assert om.held_out(field, "auto") == {6, 7}
+    assert om.held_out(field[:5], "auto") == {3, 4}
+    assert om.held_out(field, "none") == set() and om.held_out(field, "3, 9") == {3, 9}

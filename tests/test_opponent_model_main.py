@@ -110,4 +110,12 @@ def test_main_runs_end_to_end(tmp_path, monkeypatch):
     assert names == ["arch-1", "generic"]  # archetype 2 held out: generic model only
     gen = next(m for m in res["move_models"] if m["name"] == "generic")
     assert "2" in gen["tests"]
+    own = next(m for m in res["move_models"] if m["name"] == "arch-1")
+    assert own["tests"]["1"]["all"]["turns"]["whole_turn"] is not None
+    index = json.loads((WORK / "out" / "move_models" / "index.json").read_text())
+    assert index["generic"] == "generic.npz" and index["decks"]["2"]["weights"] == "generic.npz"
+    assert index["decks"]["1"] == {**index["decks"]["1"], "weights": "arch-1.npz", "own_model": True}
+    import policy_model
+    model = policy_model.PolicyModel.load(WORK / "out" / "move_models" / "arch-1.npz")
+    assert len(model.ranking(tpm.position())) == 8
     assert (WORK / "out" / "deck_belief.json").exists() and (WORK / "out" / "move_models" / "arch-1.npz").exists()

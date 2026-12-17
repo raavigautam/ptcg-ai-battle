@@ -18,7 +18,7 @@ step 0's calibration result.
   come from training days only. Pass 2 learns q_c(n) and p_c on 1,200 training episodes and collects
   move-model decisions (150 seat-matches per archetype). Pass 3 scores the belief and hand guesses from
   both seats of 600 test-day episodes and collects test decisions (60 seat-matches per archetype).
-  Then one model per field archetype plus a generic one, trained in parallel.
+  Then one model per field archetype plus a generic one, trained in parallel, each with a pick-count model.
 - Tests: `tests/test_deck_belief.py` (9), `tests/test_opponent_model_main.py` (the whole run on fake daily
   zips), `tests/test_opponent_model.py` (6: timelines never read the
   hidden hand, cards played from hand, rates, scoring a synthetic match, train and score a move model
@@ -34,8 +34,10 @@ step 0's calibration result.
 - **Hidden cards are scored at the start of each opponent turn** on what they then play from their hand
   (the hand at their first decision, ∩ cards newly shown by the viewer's next look), plus the log-loss
   on the whole hand. Both read the true hand only as a label.
-- **Held-out decks:** the two least played field archetypes by default; the coordinator may name others
-  (`--held-out`).
+- **Held-out decks** (coordinator, 2026-12-17): ranks 7 and 8 of the top 8 field decks by training-day
+  seats, so step 0's test plays them and its overfitting check fires; printed as `HELD_OUT <ids>`.
+- **These models are step 0's pilots** (owner's step 0 redesign, PR #35): each ships with a pick-count model
+  and `move_models/index.json`; whole-turn agreement is reported for step 0's move check.
 
 ## Run
 

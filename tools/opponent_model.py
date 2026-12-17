@@ -393,11 +393,13 @@ def merge_max(a: dict, b: dict) -> dict:
 # ---------- move-model decisions ----------
 
 def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split: str) -> list[dict]:
-    """Compact policy records (tools/train_deck_policy.py) of one seat's decisions in a match."""
+    """Compact policy records (tools/train_deck_policy.py) of one seat's decisions in a match: single
+    picks, multi-card picks (target spread over the picked options) and, for multi-card picks with 2+
+    allowed counts, a count record (how many cards they took; the pilot's count model learns it)."""
     import policy_features as pf
     import train_deck_policy as tdp
     rows = []
-    for game in games:
+    for g, game in enumerate(games):
         for ln in game["lines"]:
             if ln.get("event") != "decision" or ln.get("player") != seat:
                 continue
@@ -405,21 +407,28 @@ def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split:
             if not isinstance(choice, list):
                 continue
             n = len((obs.get("select") or {}).get("option") or [])
-            if not choice or not all(isinstance(i, int) and 0 <= i < n for i in choice) or len(set(choice)) != len(choice):
+            if not all(isinstance(i, int) and 0 <= i < n for i in choice) or len(set(choice)) != len(choice):
                 continue
+            recs = []
             if pf.learnable(obs) and len(choice) == 1:
-                r = tdp.record(obs, int(choice[0]), None, None, tdp.SRC_KAGGLE, ep)
+                recs.append(tdp.record(obs, int(choice[0]), None, None, tdp.SRC_KAGGLE, ep))
             elif pf.multi_pick(obs):
-                picks = sorted(int(i) for i in choice)
-                r = tdp.record(obs, picks[0], [1.0 / len(picks) if i in picks else 0.0 for i in range(n)], None,
-                               tdp.SRC_KAGGLE, ep)
-                r["picks"], r["base_picks"] = picks, []
-            else:
-                continue
-            c = tdp.compact(r)
-            if c is not None:
-                c.update({"team": team, "arch": arch, "split": split})
-                rows.append(c)
+                if choice:
+                    picks = sorted(int(i) for i in choice)
+                    r = tdp.record(obs, picks[0], [1.0 / len(picks) if i in picks else 0.0 for i in range(n)], None,
+                                   tdp.SRC_KAGGLE, ep)
+                    r["picks"], r["base_picks"] = picks, []
+                    recs.append(r)
+                ks = pf.count_range(obs)
+                if len(ks) >= 2 and len(choice) in ks:
+                    r = tdp.record(obs, ks.index(len(choice)), None, None, tdp.SRC_KAGGLE, ep)
+                    r["kind"], r["k"] = "count", len(choice)
+                    recs.append(r)
+            for r in recs:
+                c = tdp.compact(r)
+                if c is not None:
+                    c.update({"team": team, "arch": arch, "split": split, "game": g})
+                    rows.append(c)
     return rows
 
 
@@ -491,32 +500,59 @@ def mean(xs) -> float | None:
 # ---------- move models ----------
 
 def train_move_model(job: dict) -> dict:
-    """Train one listwise policy on a file of train records and score it on test records."""
+    """Train one listwise policy (and its pick-count model) on a file of train records and score it
+    on test records. The weights file has agent/policy_weights.npz's layout (policy_model.PolicyModel)."""
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     import numpy as np
     import train_deck_policy as tdp
     with gzip.open(job["train"], "rb") as f:
-        train_rows = pickle.load(f)
-    S, O, seg, T, meta = tdp.featurize(train_rows)
+        rows = pickle.load(f)
+    counts = [r for r in rows if r.get("kind") == "count"]
+    rows = [r for r in rows if r.get("kind") != "count"]
+    S, O, seg, T, meta = tdp.featurize(rows)
     if len(S) < 200:
         return {"name": job["name"], "skipped": f"{len(S)} train decisions"}
     vm = tdp.val_mask(meta["ep"], 0.1)
-    args = SimpleNamespace(**job["args"])
+    args = SimpleNamespace(**{"count_hidden": "32,16", "val_frac": 0.1, **job["args"]})
     net, norms = tdp.train(S, O, seg, T, meta["w"].astype(np.float64), np.flatnonzero(~vm), np.flatnonzero(vm), args,
                            np.random.default_rng(args.seed))
     arrays = tdp.export(net, norms, job["deck"])
+    del S, O, seg, T, meta, rows
+    arrays.update(tdp.fit_count(counts, args)[0])
+    arrays["attacker"] = np.array(job.get("attacker", -1))
     path = Path(job["out"])
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, **arrays)
-    return {"name": job["name"], "weights": str(path), "train_decisions": len(S), **score_model(path, job["tests"])}
+    return {"name": job["name"], "weights": str(path), "train_decisions": len(vm), "train_counts": len(counts),
+            "count_model": "c_W0" in arrays, **score_model(path, job["tests"])}
+
+
+def turn_agreement(model, S, O, seg, meta, rows: list[dict]) -> dict:
+    """Whole turns (teacher forced): share of a player's turns in which the model's top choice matched
+    every one of their decisions (a multi-card pick: the top k with their k equals their set)."""
+    import numpy as np
+    lens = np.bincount(seg, minlength=len(S))
+    starts = np.r_[0, np.cumsum(lens)[:-1]]
+    turns: dict = {}
+    for d in range(len(S)):
+        z = model.logits(S[d], O[starts[d]:starts[d] + lens[d]])
+        rank = list(np.argsort(-z, kind="stable"))
+        picks = meta["picks"][d]
+        hit = sorted(rank[:len(picks)]) == picks if picks else rank[0] == int(meta["label"][d])
+        r = rows[d]
+        key = (r.get("ep"), r.get("game"), r.get("turn"))
+        turns[key] = turns.get(key, True) and bool(hit)
+    main = {k: v for k, v in turns.items() if k[2] and k[2] > 0}
+    return {"turns": len(main), "whole_turn": round(sum(main.values()) / len(main), 4) if main else None}
 
 
 def score_model(path: Path, tests: dict) -> dict:
-    """Held-out top-1 / top-3 per test file (archetype), all decisions and the main step, seen vs new teams."""
+    """Held-out top-1 / top-3 per test file (archetype): all decisions, the main step, multi-card sets,
+    pick counts and whole turns, for all test seats and split into teams seen / new in training."""
     import numpy as np
     import policy_model
     import train_deck_policy as tdp
-    model = policy_model.PolicyModel(dict(np.load(path, allow_pickle=False)))
+    model = policy_model.PolicyModel.load(path)
     res = {}
     for arch, info in tests.items():
         with gzip.open(info["file"], "rb") as f:
@@ -529,10 +565,21 @@ def score_model(path: Path, tests: dict) -> dict:
             parts["new teams"] = [r for r in rows if r.get("team") not in seen]
         out = {}
         for name, rs in parts.items():
-            S, O, seg, _, meta = tdp.featurize(rs)
-            if len(S):
-                r = tdp.evaluate(model, S, O, seg, meta, np.arange(len(S)))
-                out[name] = {g: r[g] for g in ("all", "ctx 0", "multi all") if g in r}
+            picks = [r for r in rs if r.get("kind") != "count"]
+            counts = [r for r in rs if r.get("kind") == "count"]
+            S, O, seg, _, meta = tdp.featurize(picks)
+            if not len(S):
+                continue
+            r = tdp.evaluate(model, S, O, seg, meta, np.arange(len(S)))
+            o = {g: r[g] for g in ("all", "ctx 0", "multi all") if g in r}
+            kept = [x for x in picks if len(x["o"]) and 0 <= x["label"] < len(x["o"])]
+            if len(kept) == len(S):
+                o["turns"] = turn_agreement(model, S, O, seg, meta, kept)
+            if counts and model.count_net is not None:
+                cS, cC, cseg, _, cmeta = tdp.featurize(counts)
+                if len(cS):
+                    o.update(tdp.evaluate_count(model, cS, cC, cseg, cmeta, np.arange(len(cS))))
+            out[name] = o
         res[str(arch)] = out
     return {"tests": res}
 
@@ -587,7 +634,8 @@ def report(summary: dict, reads: dict, hands: dict, moves: list[dict], field: li
            "first: the engine's first option. main: main-step decisions only. Seen / new teams: the test seat's team "
            "played this archetype in the training days or not."), "",
           ("| archetype | share | held out | test decisions | own model top-1 / top-3 | main top-1 / top-3 | "
-           "generic top-1 / top-3 | first | own: seen teams / new teams top-1 |"), "|---|---|---|---|---|---|---|---|---|"]
+           "multi sets | count | whole turns | generic top-1 / top-3 / whole turns | first | "
+           "own: seen teams / new teams top-1 |"), "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     gen = next((m for m in moves if m["name"] == "generic"), {})
     for f in field:
         a = str(f["attacker"])
@@ -598,13 +646,34 @@ def report(summary: dict, reads: dict, hands: dict, moves: list[dict], field: li
         seen = t.get("seen teams", {}).get("all", {}).get("top1", "-")
         new = t.get("new teams", {}).get("all", {}).get("top1", "-")
         n = al.get("n") or ga.get("n") or "-"
+        ta = t.get("all", {})
+        multi = ta.get("multi all", {}).get("set_true_k", "-")
+        cnt = ta.get("count all", {}).get("model", "-")
+        wt = (ta.get("turns") or {}).get("whole_turn", "-")
+        gwt = (gt.get("all", {}).get("turns") or {}).get("whole_turn", "-")
         L.append(f"| {f['attacker']} | {f['share']:.1%} | {'yes' if f.get('held_out') else ''} | {n} | "
                  f"{al.get('top1', '-')} / {al.get('top3', '-')} | {mn.get('top1', '-')} / {mn.get('top3', '-')} | "
-                 f"{ga.get('top1', '-')} / {ga.get('top3', '-')} | {(al or ga).get('first', '-')} | {seen} / {new} |")
+                 f"{multi} | {cnt} | {wt} | {ga.get('top1', '-')} / {ga.get('top3', '-')} / {gwt} | "
+                 f"{(al or ga).get('first', '-')} | {seen} / {new} |")
+    L += ["", ("multi sets: exact set of a multi-card pick with the player's count; count: the count model takes as many "
+               "cards as the player; whole turns: share of their turns where the model's top choice matched every "
+               "decision (teacher forced: each decision from the real position). Held-out decks: "
+               + ", ".join(str(f["attacker"]) for f in field if f.get("held_out")) + ".")]
     return "\n".join(L) + "\n"
 
 
 # ---------- main ----------
+
+def held_out(field: list[dict], spec: str) -> set:
+    """Archetypes with no model of their own. auto: ranks 7 and 8 of the top 8 field decks by seats
+    (step 0's field, so its overfitting check plays them; coordinator, 2026-12-17); none; or ids."""
+    if spec == "auto":
+        top8 = sorted(field, key=lambda f: -f["seats"])[:8]
+        return {f["attacker"] for f in (top8[6:8] if len(top8) >= 8 else top8[-2:])}
+    if spec == "none":
+        return set()
+    return {int(x) for x in spec.split(",") if x.strip()}
+
 
 def checkpoint() -> None:
     subprocess.run(["bash", str(ROOT / "scripts" / "checkpoint.sh")], check=False)
@@ -621,9 +690,9 @@ def main() -> int:
     ap.add_argument("--skip-days", type=int, default=0, help="skip the newest N served days (other days for pilots)")
     ap.add_argument("--min-list-seats", type=int, default=2)
     ap.add_argument("--max-lists", type=int, default=300)
-    ap.add_argument("--field-k", type=int, default=10)
+    ap.add_argument("--field-k", type=int, default=8)
     ap.add_argument("--min-share", type=float, default=0.01)
-    ap.add_argument("--held-out", default="auto", help="archetype ids with no model (comma list), auto = 2 least played, none")
+    ap.add_argument("--held-out", default="auto", help="archetype ids with no model (comma list); auto = ranks 7 and 8 of the top 8 by seats; none")
     ap.add_argument("--stats-episodes", type=int, default=1200)
     ap.add_argument("--eval-episodes", type=int, default=600)
     ap.add_argument("--train-seats", type=int, default=150, help="training seat-matches per archetype")
@@ -691,12 +760,7 @@ def main() -> int:
     arch_seats = collections.Counter(s["attacker"] for s in train_seats if s["attacker"] is not None)
     tot = sum(arch_seats.values()) or 1
     field = [{"attacker": a, "seats": n, "share": n / tot} for a, n in arch_seats.most_common(args.field_k) if n / tot >= args.min_share]
-    if args.held_out == "auto":
-        held = {f["attacker"] for f in sorted(field, key=lambda f: f["seats"])[:2]}
-    elif args.held_out == "none":
-        held = set()
-    else:
-        held = {int(x) for x in args.held_out.split(",") if x.strip()}
+    held = held_out(field, args.held_out)
     for f in field:
         f["held_out"] = f["attacker"] in held
         f["modal"] = list(collections.Counter(tuple(s["deck"]) for s in train_seats if s["attacker"] == f["attacker"]).most_common(1)[0][0])
@@ -704,6 +768,7 @@ def main() -> int:
     coverage = mean(int(tuple(s["deck"]) in cat_keys) for s in test_seats)
     print(f"Catalogue: {len(catalogue)} lists covering {sum(d['seats'] for d in catalogue)} of {len(train_seats)} train seats; "
           f"test seats whose exact list is in it: {coverage}", flush=True)
+    print(f"HELD_OUT {','.join(str(a) for a in sorted(held))}", flush=True)
     print("Field: " + ", ".join(f"{f['attacker']} {f['share']:.1%}{' (held out)' if f['held_out'] else ''}" for f in field), flush=True)
 
     # seat selection for the move models (seeded)
@@ -789,7 +854,7 @@ def main() -> int:
             a = f["attacker"]
             if f["held_out"] or a not in train_files:
                 continue
-            jobs.append({"name": f"arch-{a}", "train": str(train_files[a]), "deck": f["modal"], "args": targs,
+            jobs.append({"name": f"arch-{a}", "attacker": a, "train": str(train_files[a]), "deck": f["modal"], "args": targs,
                          "out": str(OUT / "move_models" / f"arch-{a}.npz"), "tests": {a: tests[a]} if a in tests else {}})
         generic = []
         for f in field:
@@ -809,9 +874,24 @@ def main() -> int:
             for res in ex.map(train_move_model, jobs):
                 moves.append(res)
                 print(f"  {res['name']}: {json.dumps(res.get('tests') or res.get('skipped'))[:400]}", flush=True)
+        write_index(field, moves)
         summary["seconds"] = round(time.time() - t0)
     write_report(summary, reads, hands, moves, field)
     return 0
+
+
+def write_index(field: list[dict], moves: list[dict]) -> None:
+    """move_models/index.json: which weights file plays each field deck (its own, or the generic model
+    for a held-out deck or one whose model was skipped), with the deck's modal list and field share."""
+    files = {m["name"]: Path(m["weights"]).name for m in moves if m.get("weights")}
+    decks = {}
+    for f in field:
+        own = files.get(f"arch-{f['attacker']}")
+        decks[str(f["attacker"])] = {"weights": own or files.get("generic"), "own_model": bool(own),
+                                     "held_out": f["held_out"], "share": round(f["share"], 4), "modal": f["modal"]}
+    path = OUT / "move_models" / "index.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"generic": files.get("generic"), "decks": decks}, indent=1))
 
 
 def write_report(summary, reads, hands, moves, field) -> None:
