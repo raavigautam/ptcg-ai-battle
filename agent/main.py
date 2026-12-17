@@ -368,9 +368,29 @@ def opp_hand_probs(obs: dict) -> dict:
 
 
 def theirs_policy(deck):
-    """Rollout policy for the opponent's side: their deck's move model, else generic."""
+    """Rollout policy for the opponent's side: their deck's move model, else generic (one per deck,
+    cached for the match's life of the module)."""
     mp = move_models()
-    return mp.policy_for(deck) if mp is not None else search_core.generic_choice
+    if mp is None:
+        return search_core.generic_choice
+    key = tuple(sorted(deck))
+    cache = _SHARED.setdefault("theirs", {})
+    if key not in cache:
+        cache[key] = mp.policy_for(deck)
+    return cache[key]
+
+
+def ours_probs(obs: dict):
+    """Our policy's distribution over obs['select']['option'] (any decision), or None."""
+    model = policy()
+    if model is None or policy_features is None:
+        return None
+    try:
+        if not (policy_features.learnable(obs) or policy_features.multi_pick(obs)):
+            return None
+        return [float(x) for x in model.probs(obs)]
+    except Exception:  # noqa: BLE001 - no distribution: the caller plays greedy
+        return None
 
 
 # ---------------------------------------------------------------- the chain (v11 4.1, step 3b)
@@ -397,21 +417,23 @@ def leaf_dict(obs: dict, me: int, root: dict | None = None) -> dict:
     return {}
 
 
-def leaf_fn(obs: dict, me: int):
-    """search_core's leaf hook: the chain's win chance on evaluate()'s scale; None = value model."""
-    if not chain_on():
-        return None
-    d = leaf_dict(obs, me)
-    w = d.get("win")
-    return None if w is None else (float(w) - 0.5) * 2 * search_core.VALUE_SCALE
+def leaf_fn_for(root: dict):
+    """search_core's leaf hook for a search from `root` (the real decision's observation): the chain's
+    win chance on evaluate()'s scale; None = the value model."""
+    def leaf_fn(obs: dict, me: int):
+        if not chain_on():
+            return None
+        w = leaf_dict(obs, me, root).get("win")
+        return None if w is None else (float(w) - 0.5) * 2 * search_core.VALUE_SCALE
+    return leaf_fn
 
 
 def predict_turn(obs: dict) -> dict | None:
-    """LAST_PREDICTION for the root position: the chain's numbers (step 1's keys) when it ships."""
+    """LAST_PREDICTION for the real position (root=None: the chain's forward prediction for this turn)."""
     cur = obs.get("current") or {}
     if not cur.get("players"):
         return None
-    d = leaf_dict(obs, cur["yourIndex"], obs)
+    d = leaf_dict(obs, cur["yourIndex"], None)
     out = {k: float(d[k]) for k in ("damage", "ko", "prizes", "reply_prizes", "win")
            if isinstance(d.get(k), (int, float))}
     return out or None
@@ -473,8 +495,9 @@ def make_ctx(obs: dict, configuration, choice: list[int], budget: float):
     rng = search_core._rng
     return SimpleNamespace(
         me=obs["current"]["yourIndex"], my_deck=deck, default=list(choice), ranking=policy_rank(obs),
-        ours=ours_policy, theirs_for=theirs_policy, sample_opp_deck=lambda r=None: sample_opp_deck(r or rng, deck),
-        opp_hand_probs=lambda: opp_hand_probs(obs), leaf=leaf_dict, rng=rng,
+        ours=ours_policy, ours_probs=ours_probs, theirs_for=theirs_policy,
+        sample_opp_deck=lambda r=None: sample_opp_deck(r or rng, deck), opp_hand_probs=lambda: opp_hand_probs(obs),
+        leaf=lambda o, me, root=obs: leaf_dict(o, me, root), root=obs, rng=rng,
         deadline=time.perf_counter() + budget, budget_s=budget)
 
 
@@ -533,7 +556,7 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str):
     idx, info = search_core.search(
         obs, deck, cands, choice[0], lambda: ours_policy, budget, lambda: sample_opp_deck(rng, deck),
         theirs_policy=theirs_policy if move_models() is not None else None,
-        leaf_fn=leaf_fn if chain_on() else None)
+        leaf_fn=leaf_fn_for(obs) if chain_on() else None)
     if info.get("means"):
         LAST_SEARCH = {"cands": list(cands), "means": info["means"], "base": choice[0], "chosen": idx,
                        "worlds": info.get("worlds", 0), "policy": policy() is not None}

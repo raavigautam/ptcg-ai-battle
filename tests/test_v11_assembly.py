@@ -89,6 +89,7 @@ def test_turn_search_move_is_played_and_logged(monkeypatch, clean):
     assert ctx.default == real_core.generic_choice(position()) and ctx.my_deck == [849] * 60
     assert ctx.deadline > 0 and 0 < seen["budget"] <= v11.MAX_S
     assert callable(ctx.ours) and callable(ctx.theirs_for) and callable(ctx.sample_opp_deck)
+    assert ctx.ours_probs(position()) is None and ctx.root is not None  # no policy here
     assert ctx.sample_opp_deck() == [7] * 60  # no belief: v7's guess
     assert clean.calls == []  # the 2-ply search isn't run once the turn search decided
 
@@ -114,9 +115,10 @@ def test_two_ply_search_gets_move_models_and_chain_hooks(monkeypatch, clean):
     monkeypatch.setattr(v11, "chain", NS(predict=lambda o, me, root=None: {"win": 0.75, "ko": 1.0}))
     v11.agent(position(live=True), {})
     call = clean.calls[0]
-    assert call["theirs_policy"] is v11.theirs_policy and call["leaf_fn"] is v11.leaf_fn
-    assert v11.leaf_fn(position(), 0) == pytest.approx(0.5 * 1000)
+    assert call["theirs_policy"] is v11.theirs_policy and callable(call["leaf_fn"])
+    assert call["leaf_fn"](position(), 0) == pytest.approx(0.5 * 1000)
     assert v11.LAST_PREDICTION == {"ko": 1.0, "win": 0.75}
+    assert v11.theirs_policy([1] * 60) is v11.theirs_policy([1] * 60)  # one policy per deck
     monkeypatch.setattr(v11, "OFF", {"chain", "move_model"})
     v11.agent(position(live=True), {})
     assert clean.calls[1]["theirs_policy"] is None and clean.calls[1]["leaf_fn"] is None
@@ -125,7 +127,7 @@ def test_two_ply_search_gets_move_models_and_chain_hooks(monkeypatch, clean):
 def test_broken_chain_falls_back(monkeypatch):
     monkeypatch.setattr(v11, "chain", NS(predict=lambda *a: 1 / 0))
     assert v11.leaf_dict(position(), 0) == {}
-    assert v11.leaf_fn(position(), 0) is None
+    assert v11.leaf_fn_for(position())(position(), 0) is None
     assert v11.agent(position(live=True), {}) in ([0], [1], [2], [3])
 
 
@@ -189,3 +191,13 @@ def test_deck_is_mega_lopunny_ex():
     ids = [int(x) for x in (ROOT / "agent" / "deck.csv").read_text().split()]
     assert len(ids) == 60 and ids.count(849) == 3
     assert ids == [int(x) for x in (ROOT / "decks" / "mega_lopunny.csv").read_text().split()]
+
+
+def test_chain_gets_root_none_for_the_real_position_and_the_root_at_leaves(monkeypatch, clean):
+    roots = []
+    monkeypatch.setattr(v11, "chain", NS(predict=lambda o, me, root=None: roots.append(root) or {"win": 0.5}))
+    o = position(live=True)
+    v11.agent(o, {})
+    assert roots and roots[0] is None  # LAST_PREDICTION: forward prediction from the real position
+    clean.calls[0]["leaf_fn"](position(), 0)
+    assert roots[-1] is not None and roots[-1]["select"] == o["select"]  # leaves: deltas from the decision
