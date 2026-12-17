@@ -339,6 +339,10 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
   `972b2811`, `445f55f8`, the second stopped by step 1's run `31975f2c`). Step 0 now checks pilots
   against the real deck-vs-deck matchup matrix of the daily leaderboard games ([strategy](strategy/v11.md) §12).
+  `meta_report.py --write-decks` writes the matrix (`matchups` in `meta.json`, `MATCHUP` lines);
+  `scripts/field_check.sh` (Railway: Kaggle token, card data) plays every pair of the 8 field decks pilot vs
+  pilot and `tools/field_check.py` compares with the real rates. 28 pairs × 10 matches with two search
+  pilots at scale 0.3: roughly 45-90 minutes on 8 CPUs (not yet measured).
 
 - 2026-12-17: **Runs checkpoint their outputs** (owner: a stopped run must keep its weights and
   outputs). While `RUN_CMD` runs, the entrypoint uploads new or changed files in `logs/` and `reports/`
