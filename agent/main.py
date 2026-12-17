@@ -537,6 +537,7 @@ def maybe_search(obs: dict, configuration, choice: list[int], reason: str):
         search_core.log_search({"ctx": {"instance": _MATCH["instance"], "decks": _MATCH["decks"]},
                                 "kind": "turn_search", "turn": cur.get("turn"), "round": cur.get("round"),
                                 "context": obs["select"].get("context"), "options": len(obs["select"]["option"]),
+                                "multi": obs["select"]["maxCount"] > 1, "budget": round(budget, 3),
                                 "clock_s": round(clock, 3), "changed": found is not None and found != choice,
                                 **{k: v for k, v in info.items() if k != "prediction"}})
         if found is not None:

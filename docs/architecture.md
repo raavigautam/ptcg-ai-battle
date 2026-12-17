@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (RUN_CMD runs in its own process group; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool, move-model pilot, memory-safe shards).
+Last updated: 2026-12-17 (v11 step 4 turn-search smoke harness; RUN_CMD runs in its own process group; v11 step 0 redesigned on real matchup data; v11 step 3a opponent model tool, move-model pilot, memory-safe shards).
 
 ## 1. Why it's built this way
 
@@ -340,6 +340,14 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   belief and our deck's policy must ship and load; `ALLOW_NO_MOVE_MODELS=1` for test builds) and prints ms per
   decision. `tools/v11_bundle.py vendor <artifacts>` copies a step 3a run's `move_models/` and `deck_belief.json`
   into `agent/` (committed: ids and numbers only). Search time per game rises to a 240 s target, 420 s hard stop.
+- 2026-12-17: v11 step 4 ([strategy](strategy/v11.md) 4.4, [record](../evals/2026-12-17_v11-step4-search.md)):
+  `scripts/turn_search_smoke.sh` (Railway: card data) plays `tools/turn_search_dev` (v9's policy and deck with
+  `agent/turn_search.py` on top, eval only) against `OPP` (`agents/v9`), seeded, `N` (10) matches at `SCALE`
+  (0.3), every decision of ours logged to `logs/turn_search.jsonl`; `tools/turn_search_report.py` prints
+  decisions and searches per game, ms per world and per leaf, branching share, changed moves and errors
+  (`reports/artifacts/turn_search_report.txt`). `MOVE_MODELS_RUN=<run>` fetches step 3a's move models for the
+  opponent's replies. Cost not yet measured: at full budget a game may search up to ~300 s, so 10 matches
+  (~25 games) at scale 0.3 is roughly 20-40 minutes on 8 CPUs.
 
 - 2026-12-17: v11 step 3a ([strategy](strategy/v11.md) 4.3, 5): `tools/opponent_model.py` (Railway: Kaggle
   token, card table) downloads the newest `--days` daily datasets (the newest served one is the test day), builds
