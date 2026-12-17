@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-17 (v11 step 1 measurement tooling and first run; runs checkpoint their outputs; v11 step 0 redesigned on real matchup data).
+Last updated: 2026-12-17 (RUN_CMD runs in its own process group; leftovers killed when it ends).
 
 ## 1. Why it's built this way
 
@@ -334,6 +334,11 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: `railway/entrypoint.sh` runs `RUN_CMD` in its own process group (`setsid`), waits for it
+  rather than for `tee`, and kills the group when it ends or the container is stopped. Run
+  `20261217-071647_3c030d26-32ad-40` (v11 step 3a) was killed for memory at ~7.9 GB (the limit is 8 GB);
+  its worker processes kept the output pipe open and the container idled, billed, for 3 hours.
 
 - 2026-12-17: v11 step 1 ([record](../evals/2026-12-17_v11-step1-measure.md); owner: leaderboard data only,
   measure only the new model). `tools/daily_turns.py` (Railway, Kaggle token) rebuilds the newest daily

@@ -353,6 +353,12 @@ Don't paste licensed card data here.
 
 ## Infrastructure
 
+- **2026-12-17 · A killed step left a run billed and idle for 3 hours.** v11 step 3a's data pass hit
+  the 8 GB memory limit and was killed; its worker processes lived on holding ~6 GB and the output
+  pipe, and the entrypoint waited on `tee`, so the container never exited. Now: `RUN_CMD` runs in its own
+  process group, the entrypoint waits on it and kills the group afterwards. Also: memory per worker
+  is checked before a run that reads tens of thousands of episodes (8 workers × ~1 GB filled the limit).
+
 - **2026-12-17 · A run that uploads only at its end loses everything when stopped.** The v9.3 build
   trained its value model in its first hours, then spent hours more on A/Bs; the owner stopped it to
   free Railway, and the weights (and the extracted data) went with the container. Now: runs checkpoint
