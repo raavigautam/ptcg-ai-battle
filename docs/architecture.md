@@ -355,7 +355,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   from step 3a's models), 200 episodes.
   `turn_regret.py --move-models <dir>` (and `MOVE_MODELS` in the script) plays both sides of every rollout with step
   3a's move models (`tools/move_policy.py`, each side its own deck's model); output `turn_metrics_daily-top-move.json`,
-  the generic baseline `turn_metrics_daily-top.json`.
+  the generic baseline `turn_metrics_daily-top.json`. `MOVE_MODELS_RUN=<run id>` fetches them from that run's bucket folder
+  (`fetch_runs.py get <run> reports/artifacts/move_models`, into `runs/<run>/...`) and fails if `index.json` is missing.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs
