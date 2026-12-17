@@ -346,6 +346,8 @@ Move items in §8 as they change, bump "Last updated", and add a line to the cha
   is logged as `pred`; agents without `LAST_SEARCH` still get their search record (play unchanged).
   `scripts/turn_measure_daily.sh` (`DAYS`, `EPISODES`, `TOP_FRAC`, `JUDGE`, `REGRET_GAMES`): ~20-40 minutes on
   8 CPUs; `scripts/turn_measure.sh` does the same for the v11 agent's games once it exists.
+  `daily_turns.py --date` pins the day measured; `turn_measure_daily.sh` defaults to `DATE=2026-12-16` (held out
+  from step 3a's models), 200 episodes.
 
 - 2026-12-17: v11 step 0 redesigned (owner: only real leaderboard data, no old submissions):
   `scripts/calibrate.sh` and `tools/calibration_report.py` removed before any match finished (runs

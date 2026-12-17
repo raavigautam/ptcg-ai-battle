@@ -142,8 +142,10 @@ lost games, so it is not a mistake signal for top players. They choose to go fir
    and our turn valuation disagrees with strong players on two turns in three. The rollouts are the
    problem: the rest of our turn and the opponent's reply are played by a generic policy. Step 3a's move
    models for the rest of the turn and the reply, and step 4's whole-turn search, are what the gap and
-   the chain errors should be re-measured on. The same probe and the same day give a fixed baseline:
-   gap 0.106, knockout Brier 0.218, damage MAE 51.
+   the chain errors should be re-measured on. Here the gap was 0.106, the knockout Brier 0.218 and the
+   damage MAE 51. 2026-12-15 is inside step 3a's training window (12-02 to 12-15), so it can't be the
+   comparison day. The baseline for comparison is 2026-12-16, 3a's test day: the same probe with generic
+   rollouts on that day (`turn_measure_daily.sh` now defaults to `DATE=2026-12-16`; run queued after 3a's).
 2. **The judge (direct win-chance model) is good enough to check the chain against**, except on turns
    1-6 (AUC 0.695). Inputs for the early game (hand contents, deck belief) remain the gap there (4.6).
 3. **An empty bench at turn end** is the one strong non-prize risk signal: about half of those turns
