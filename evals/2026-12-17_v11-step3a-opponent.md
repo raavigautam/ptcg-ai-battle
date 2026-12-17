@@ -1,0 +1,50 @@
+# v11 step 3a: reading the opponent, offline (2026-12-17)
+
+Strategy: [v11](../docs/strategy/v11.md) sections 4.3, 5, 6. Branch `claude/v11-step3-opponent`.
+Goal: build the deck belief, hidden-card guesses weighted by behaviour, and one move model per top
+deck, and score each on daily-data games none of them was built from. Success check: the section 6
+numbers for each, against a simple baseline (the agent's current deck guess, a uniform hand guess,
+a generic model and the engine's first option). Using them as test pilots or in the agent waits for
+step 0's calibration result.
+
+## What was built
+
+- `agent/deck_belief.py`: `DeckBelief` (posterior over a catalogue of lists from the cards shown,
+  game by game: Binomial(k, q_c(n)) per card, a penalty per copy beyond the list), `Rates` (learned
+  q_c(n) and p_c), `hand_probs` (uniform or behaviour-weighted chance each unseen card is in the hand,
+  mixed over the top 20 lists). Pure Python, about 8 ms per posterior over 300 lists.
+- `tools/opponent_model.py` (Railway): newest served day = test day, the rest train. Pass 1 scans every
+  episode (decks, teams); the catalogue (exact lists with 2+ seats, top 300) and the field archetypes
+  come from training days only. Pass 2 learns q_c(n) and p_c on 1,200 training episodes and collects
+  move-model decisions (150 seat-matches per archetype). Pass 3 scores the belief and hand guesses from
+  both seats of 600 test-day episodes and collects test decisions (60 seat-matches per archetype).
+  Then one model per field archetype plus a generic one, trained in parallel.
+- Tests: `tests/test_deck_belief.py` (9), `tests/test_opponent_model_main.py` (the whole run on fake daily
+  zips), `tests/test_opponent_model.py` (6: timelines never read the
+  hidden hand, cards played from hand, rates, scoring a synthetic match, train and score a move model
+  with the seen / new teams split).
+
+## Decisions
+
+- **Right list, three ways:** the exact list (only possible when it is in the catalogue, so the
+  catalogue's coverage of the test day is reported), the same archetype, and within 6 cards (`NEAR`).
+  Cards right out of 60 is what the hidden-card guesses depend on.
+- **Turn 2 / turn 4** are the game's turn counter (both players), read at the viewer's last decision
+  at or before that turn in game 1.
+- **Hidden cards are scored at the start of each opponent turn** on what they then play from their hand
+  (the hand at their first decision, ∩ cards newly shown by the viewer's next look), plus the log-loss
+  on the whole hand. Both read the true hand only as a label.
+- **Held-out decks:** the two least played field archetypes by default; the coordinator may name others
+  (`--held-out`).
+
+## Run
+
+Pending: sent to the coordinator.
+`python tools/build_card_table.py && python tools/opponent_model.py --days 4`
+(3 training days + 1 test day; estimate 45-60 minutes on 8 CPUs: scan ~7,000 episodes, ~3,500
+episodes parsed for rates, decisions and scoring, 11 small models). Outputs:
+`reports/artifacts/opponent_model.md` / `.json`, `deck_belief.json`, `move_models/*.npz`.
+
+## Results
+
+Pending.
