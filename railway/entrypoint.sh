@@ -59,13 +59,19 @@ if [[ -n "${S3_BUCKET:-}" ]]; then
   on_stop() {
     echo "Stopping: uploading a last checkpoint."
     kill "$checkpoint_pid" 2>/dev/null || true
+    [[ -n "${run_pid:-}" ]] && kill -TERM -- "-$run_pid" 2>/dev/null || true
     timeout 60 python railway/upload_results.py checkpoint "$RUN_ID" || true
     exit 143
   }
   trap on_stop TERM INT
 fi
-bash -c "$RUN_CMD" 2>&1 | tee logs/console.log &
-wait $! || status=$?
+# RUN_CMD runs in its own process group (setsid), and we wait for it, not for tee: if a step is
+# killed (out of memory), worker processes it started can outlive it and keep the output pipe open,
+# so waiting on tee hung a run for 3 hours (2026-12-17). Leftovers are killed once RUN_CMD ends.
+setsid bash -c "$RUN_CMD" > >(tee logs/console.log) 2>&1 &
+run_pid=$!
+wait "$run_pid" || status=$?
+kill -KILL -- "-$run_pid" 2>/dev/null || true
 if [[ -n "$checkpoint_pid" ]]; then kill "$checkpoint_pid" 2>/dev/null || true; fi
 trap - TERM INT
 
