@@ -760,6 +760,14 @@ def generalist_section(moves: list[dict], field: list[dict]) -> list[str]:
 
 # ---------- main ----------
 
+def episode_half(ep: int) -> str:
+    """'pilot' or 'agent': a stable hash of the episode id splits the training days' episodes in two, so the
+    test pilots and the in-agent models learn from the same recent days but never the same game
+    (coordinator, 2026-12-17: split by episode, not by age or team). Its own multiplier, independent of
+    train_deck_policy.val_mask's."""
+    return "pilot" if (int(ep) * 2246822519) % 2**32 < 2**31 else "agent"
+
+
 def held_out(field: list[dict], spec: str) -> set:
     """Archetypes with no model of their own. auto: ranks 7 and 8 of the top 8 field decks by seats
     (step 0's field, so its overfitting check plays them; coordinator, 2026-12-17); none; or ids."""
@@ -833,6 +841,9 @@ def main() -> int:
     ap.add_argument("--hidden", default="64,32")
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--patience", type=int, default=3)
+    ap.add_argument("--episode-half", choices=("all", "pilot", "agent"), default="all",
+                    help="train the move models on one half of the training episodes (episode_half): pilot for step 0's "
+                         "pilots, agent for the models inside our agent; the test day is scored whole")
     ap.add_argument("--no-moves", action="store_true", help="skip the move models")
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--seed", type=int, default=0)
@@ -932,6 +943,9 @@ def main() -> int:
         e[2].add(tag)
 
     field_ids = {f["attacker"] for f in field}
+    if args.episode_half != "all":  # the move models' training seats only; deck belief and the field use all
+        train_seats = [s for s in train_seats if episode_half(s["ep"]) == args.episode_half]
+        print(f"Episode half '{args.episode_half}': {len(train_seats)} training seats", flush=True)
     if not args.no_moves:
         for a in field_ids:
             if a not in held:  # a held-out deck gets no model of its own
@@ -1003,7 +1017,7 @@ def main() -> int:
     test_files = {a: save_rows(rs, f"test_{a}") for a, rs in test_rows.items()}
     del test_rows
     summary = {"test_day": test_day, "train_days": train_days, "failed_days": failed, "belief_days": sorted(belief_set),
-               "half_life": args.half_life, "episodes": len(episodes), "train_seats": len(train_seats),
+               "half_life": args.half_life, "episode_half": args.episode_half, "episodes": len(episodes), "train_seats": len(train_seats),
                "test_seats": len(test_seats), "catalogue_lists": len(catalogue), "test_exact_coverage": coverage,
                "stats_episodes": len(stats_keys), "eval_episodes": len(eval_keys), "seat_views": len(evals),
                "held_out": sorted(held), "seconds": round(time.time() - t0)}

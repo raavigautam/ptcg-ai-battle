@@ -143,3 +143,9 @@ def test_held_out_defaults_to_ranks_7_and_8_of_the_top_8():
     assert om.held_out(field, "auto") == {6, 7}
     assert om.held_out(field[:5], "auto") == {3, 4}
     assert om.held_out(field, "none") == set() and om.held_out(field, "3, 9") == {3, 9}
+
+
+def test_episode_half_splits_evenly_and_stably():
+    halves = [om.episode_half(e) for e in range(75000000, 75004000)]
+    assert 0.45 < halves.count("pilot") / len(halves) < 0.55
+    assert [om.episode_half(e) for e in range(75000000, 75000010)] == halves[:10]

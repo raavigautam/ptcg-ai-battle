@@ -62,7 +62,9 @@ larger network if accuracy still climbs with data, and ms per decision. Built in
 takes an `init` model; its standardized inputs are float32 to halve memory). Tested end to end on fake daily
 zips (`tests/test_opponent_model_main.py`). Command:
 `python tools/build_card_table.py && python tools/opponent_model.py --days 15 --probe-days --half-life 7 --train-seats 300 --test-seats 80 --gen-seats 2000 --gen-test-seats 600 --gen-hidden "256,128,64;128,64;512,256,128" --curve 0.25,0.5 --finetune`.
-Risk: memory (about 400k generalist decisions); `--gen-seats` is the knob.
+Risk: memory (about 400k generalist decisions); `--gen-seats` is the knob. Started by the coordinator on
+`0793820` (deployment `b9943cc8`), replacing the `cdc7c11` run a minute in, with step 0's field check after it.
+`--episode-half pilot|agent` (next commit) splits the training episodes between pilots and in-agent models.
 
 ## Results
 
