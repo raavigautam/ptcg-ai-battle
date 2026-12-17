@@ -144,6 +144,11 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--min-seats", type=int, default=20, help="archetypes with fewer seats are left out")
     ap.add_argument("--workers", type=int, default=0)
+    ap.add_argument("--write-decks", type=Path, default=None,
+                    help="also write the most-played archetypes' most common lists to DIR/meta-<attacker>.csv "
+                         "and DIR/meta.json (seats, field share, win rate): the calibrated test's opponents (v11)")
+    ap.add_argument("--decks-k", type=int, default=10, help="with --write-decks: how many archetypes (most seats)")
+    ap.add_argument("--min-share", type=float, default=0.01, help="with --write-decks: smallest field share kept")
     args = ap.parse_args()
     if not vf.has_table():
         raise SystemExit("agent/card_table.json missing: run tools/build_card_table.py first")
@@ -178,7 +183,32 @@ def main() -> int:
     print(text, flush=True)
     for g in groups[:8]:
         print(f"DECK meta-{g['attacker']} {' '.join(map(str, g['best_top_deck'] or g['modal_deck']))}", flush=True)
+    if args.write_decks:
+        write_decks(groups, args.write_decks, args.decks_k, args.min_share, summary)
     return 0
+
+
+def write_decks(groups: list[dict], folder: Path, k: int, min_share: float, summary: dict) -> None:
+    """The field the calibrated test plays (v11 step 0): the k most-played archetypes, each as its most
+    common exact list (what an opponent of that archetype most likely brings), weighted by field share."""
+    folder.mkdir(parents=True, exist_ok=True)
+    keep = [g for g in sorted(groups, key=lambda g: -g["seats"]) if g["attacker"] is not None
+            and g["share"] >= min_share][:k]
+    decks = []
+    for g in keep:
+        name = f"meta-{g['attacker']}"
+        (folder / f"{name}.csv").write_text("\n".join(map(str, sorted(g["modal_deck"]))) + "\n")
+        decks.append({"file": f"{name}.csv", "attacker": g["attacker"], "name": g["name"], "seats": g["seats"],
+                      "share": g["share"], "win_rate": g["win_rate"], "top_win_rate": g["top_win_rate"],
+                      "modal_count": g["modal_count"], "teams": g["teams"]})
+    total = sum(d["share"] for d in decks) or 1
+    for d in decks:
+        d["weight"] = round(d["share"] / total, 4)  # share renormalised over the decks kept
+    (folder / "meta.json").write_text(json.dumps({"days": summary["days"], "decks": decks}, indent=1))
+    print(f"Wrote {len(decks)} meta decks to {folder} (field share covered {total:.1%})", flush=True)
+    for d in decks:
+        print(f"META {d['file']} weight {d['weight']:.3f} seats {d['seats']} win {d['win_rate']:.3f}  "
+              f"{' '.join((folder / d['file']).read_text().split())}", flush=True)
 
 
 if __name__ == "__main__":

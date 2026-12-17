@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (v9.3 build: deck_value_retrain.sh takes BASE/OPPS/REF, anchor groups; sub-v9.1 and sub-v9.2 submitted from frozen folders; leaf check).
+Last updated: 2026-12-17 (v11 step 0: scripts/calibrate.sh, tools/calibration_report.py, meta_report --write-decks).
 
 ## 1. Why it's built this way
 
@@ -333,6 +333,15 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-17: v11 step 0 ([strategy](strategy/v11.md) §12): `tools/meta_report.py --write-decks decks/meta`
+  writes the top archetypes' most common lists (`--decks-k`, `--min-share`) and `meta.json` (field share,
+  weights). `scripts/calibrate.sh` (Railway: Kaggle token, card data) builds the field, pulls our
+  leaderboard scores (`kaggle competitions submissions --csv`), plays every submission's frozen folder
+  against each field deck (search pilot, seeded, `N`=12 per deck, scale 0.3) and ends with
+  `tools/calibration_report.py`: field score per agent, Spearman vs the leaderboard, group check
+  (sub-v7/v8 vs sub-v9/v9.1); report in `reports/artifacts/calibration.*`. Not yet run; 11 agents × 8
+  decks × 12 matches is ~1,000 search games, roughly 1-2 hours on 8 CPUs.
 
 - 2026-12-16: v9.3 ([strategy](strategy/v9.3.md)): `scripts/deck_value_retrain.sh` takes `BASE`
   (agent whose value weights are replaced; default `agents/v9`), `OPPS` (agents the candidate plays,
