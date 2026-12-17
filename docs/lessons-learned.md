@@ -11,6 +11,12 @@ Don't paste licensed card data here.
 
 ## Game and agent
 
+- **2026-12-17 · Folding a long conversation into a strategy doc lost points, and the owner had to
+  find them one by one.** The v11 doc missed how win chance is computed, abilities and retreat in the
+  turn model, and per-link loop metrics; each surfaced only when the owner asked. Now: when a doc is
+  written from a conversation, read the whole thread back and add a table mapping each of the owner's
+  points to its section (v11 §10a) before calling the doc done.
+
 - **2026-12-16 · A model that plays like a top player one decision at a time still lost 2–6.** sub-v9's policy
   matches top players' main-step moves 49% on unseen games and 49% on its own training games (no gain from
   more of the same data), with no big "they attack, we'd end the turn" gap; yet on the ladder it threw turns
