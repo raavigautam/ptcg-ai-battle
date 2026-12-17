@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-16 (sub-v9.1 and sub-v9.2 submitted from frozen folders; leaf check).
+Last updated: 2026-12-16 (v9.3 build: deck_value_retrain.sh takes BASE/OPPS/REF, anchor groups; sub-v9.1 and sub-v9.2 submitted from frozen folders; leaf check).
 
 ## 1. Why it's built this way
 
@@ -333,6 +333,14 @@ Railway settings or IDs, variables, where data or secrets live, eval stages, or 
 Move items in §8 as they change, bump "Last updated", and add a line to the change log.
 
 ### Change log
+
+- 2026-12-16: v9.3 ([strategy](strategy/v9.3.md)): `scripts/deck_value_retrain.sh` takes `BASE`
+  (agent whose value weights are replaced; default `agents/v9`), `OPPS` (agents the candidate plays,
+  `N` paired matches each), `REF` (a reference pair on the same seeds) and `REPORT_ANCHORS`, and
+  copies the card table into every agent with a value model. `extract_value_features.py --anchors`
+  takes groups separated by `|` (a seat is kept if its deck holds any group) and prints samples per
+  group; `train_value_model.py --report-anchors` adds held-out metrics per deck. v9.3's run
+  (8 days, all episodes, 8,000 bucket games, three 400-match A/Bs at scale 0.3) takes ~4 hours on 8 CPUs.
 
 - 2026-12-16: sub-v9.2 (v9.1 without search, `4c5d054`, `SRC=agents/v9_2`) submitted from Railway (run
   `20261216-192253_c9fdbc69-f0c3-49`), ref 59979772, gated by stage 3 (20 matches vs `first`, 10 vs `random`;
