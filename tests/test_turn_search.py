@@ -29,15 +29,15 @@ class TurnEngine:
     The leaf's win chance is `value(history)`, history = our option indices in order.
     """
 
-    def __init__(self, value, root_opts=3, width=2, depth=2, refuse=(), sleep=0.0, end_opt=None):
-        self.value, self.root_opts, self.width, self.depth = value, root_opts, width, depth
+    def __init__(self, value, root_opts=3, width=2, depth=2, refuse=(), sleep=0.0, end_opt=None, reply=1):
+        self.value, self.root_opts, self.width, self.depth, self.reply = value, root_opts, width, depth, reply
         self.refuse, self.sleep, self.end_opt = set(refuse), sleep, end_opt
         self.states, self.begins, self.ends, self.steps = {}, 0, 0, 0
 
     def to_observation_class(self, obs):
         return obs
 
-    def _state(self, hist, phase):
+    def _state(self, hist, phase, k=0):
         sid = len(self.states)
         if phase == "ours":
             n = self.root_opts if not hist else self.width
@@ -53,7 +53,7 @@ class TurnEngine:
         else:
             obs = {"current": {"turn": TURN + 2, "yourIndex": ME, "firstPlayer": ME, "result": -1,
                                "h": list(hist)}, "select": {"option": [{}], "minCount": 1, "maxCount": 1}}
-        self.states[sid] = (tuple(hist), phase)
+        self.states[sid] = (tuple(hist), phase, k)
         return NS(searchId=sid, observation=obs)
 
     def search_begin(self, *_a):
@@ -64,7 +64,7 @@ class TurnEngine:
         self.steps += 1
         if self.sleep:
             time.sleep(self.sleep)
-        hist, phase = self.states[sid]
+        hist, phase, k = self.states[sid]
         if phase == "ours":
             if not hist and choice[0] in self.refuse:
                 raise ValueError("refused")
@@ -72,6 +72,8 @@ class TurnEngine:
             ended = len(hist) >= self.depth or (self.end_opt is not None and len(hist) == 1
                                                  and choice[0] == self.end_opt)
             return self._state(hist, "theirs" if ended else "ours")
+        if phase == "theirs" and k + 1 < self.reply:
+            return self._state(hist, "theirs", k + 1)
         return self._state(hist, "leaf")
 
     def search_end(self):
@@ -148,6 +150,17 @@ def test_transpositions_are_scored_once_per_world():
     ts._key = lambda d: "same"
     _, info = ts.decide(obs_root(), make_ctx(leaf=lambda h: 0.5), 0.2)
     assert info["cache_hits"] >= 1 and info["leaves"] < info["lines"]
+
+
+def test_long_replies_switch_to_the_generic_policy():
+    ts = setup(lambda h: 0.5, reply=20)
+    calls = []
+    ctx = make_ctx(leaf=lambda h: 0.5, theirs_for=lambda deck: (lambda d: calls.append(1) or [0]))
+    ts.WIDTH = 1
+    ts.MAX_WORLDS = 1
+    _, info = ts.decide(obs_root(), ctx, 1.0)
+    lines = info["lines"] - info["cache_hits"]
+    assert len(calls) == ts.REPLY_MODEL_STEPS * lines and info["reply_generic"] == (20 - 12) * lines
 
 
 def test_terminal_leaves_score_the_result():

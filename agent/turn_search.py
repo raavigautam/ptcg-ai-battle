@@ -16,7 +16,8 @@ One world (hidden cards guessed once, `search_begin` once):
    finished once per world. Finishing plays their reply with their deck's move model
    (`ctx.theirs_for(deck)`), and our side with `ctx.ours` where the horizon covers it, to the start of
    our next turn, then scores the leaf with `ctx.leaf` (the chain, or the value model): "win" is the
-   objective. A decided game scores 1 / 0.5 / 0.
+   objective. A decided game scores 1 / 0.5 / 0. Their move model plays only the first
+   `REPLY_MODEL_STEPS` decisions of the reply (it costs ~3 ms a call); the generic policy the rest.
 4. A candidate's value in the world is its best completion; its value overall the mean over worlds.
 
 The default move (`ctx.default`, the policy's) is kept unless the best candidate beats it by `MARGIN`
@@ -67,6 +68,10 @@ MARGIN = 0.02  # win chance the best candidate must gain over the default
 Z = 1.0  # ... and this many standard errors of the paired difference
 MIN_SWITCH_WORLDS = 2
 GRACE_S = 0.5  # a leaf's reply may overrun the deadline by at most this much
+# The big move models cost ~3 ms a decision (step 3a, 2026-12-17) and a reply is 15-40 decisions: their
+# first REPLY_MODEL_STEPS decisions after our turn use their move model, the rest the generic policy
+# (cheap; it plays out what is left and attacks with the last attack offered).
+REPLY_MODEL_STEPS = 12
 
 _rng = random.Random()
 LAST_PLAN: dict = {}
@@ -281,7 +286,7 @@ class _Search:
         self.my_deck = list(getattr(ctx, "my_deck", None) or [])
         self.ours = getattr(ctx, "ours", None) or _generic
         self.stats = {"steps": 0, "leaves": 0, "cache_hits": 0, "lines": 0, "policy_errors": 0,
-                      "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0}
+                      "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0, "reply_generic": 0}
         self.theirs = _generic
         self.cache: dict = {}
         self.width = 1
@@ -376,6 +381,7 @@ class _Search:
             if key in self.cache:
                 self.stats["cache_hits"] += 1
                 return self.cache[key]
+        theirs_model = 0
         for _ in range(MAX_STEPS):
             o = st.observation
             turn, who, res = _cur(o)
@@ -383,7 +389,14 @@ class _Search:
                 break
             self._check_time(GRACE_S)
             d = _to_dict(o)
-            st = self.step(st, self._ask(self.ours if who == self.me else self.theirs, d))
+            if who == self.me:
+                policy = self.ours
+            elif theirs_model < REPLY_MODEL_STEPS:
+                policy, theirs_model = self.theirs, theirs_model + 1
+            else:
+                policy = _generic
+                self.stats["reply_generic"] += 1
+            st = self.step(st, self._ask(policy, d))
         out = self.score(st)
         if key is not None:
             self.cache[key] = out
@@ -401,10 +414,7 @@ class _Search:
         f = getattr(self.ctx, "leaf", None)
         if f is not None:
             try:
-                try:
-                    pred = f(d, self.me, root=self.obs)
-                except TypeError:
-                    pred = f(d, self.me)
+                pred = f(d, self.me)  # main's ctx.leaf passes root = this decision to chain.predict
                 w = float(pred["win"])
                 if not 0.0 <= w <= 1.0:
                     raise ValueError("win out of range")
