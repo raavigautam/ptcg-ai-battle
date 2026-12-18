@@ -3,6 +3,8 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-18: sub-v11.2 submitted (ref 60076607) with `FROM_RUN=20261218-171659_01d2aacc-588a-47 ./scripts/build_v11_2.sh`
+  (run `20261218-185711_8fdfa9d5-68d8-48`); its models committed to `agent/`.
 - 2026-12-18: `kaggle_env_match.py` unpacks under a file lock (parallel stage 3 checks raced); `build_v11_2.sh FROM_RUN=<run>`
   takes steps 1-5's models from a run's banked artifacts.
 - 2026-12-18: `scripts/build_v11_2.sh` (rewritten): daily top games -> chain tables -> `train_v11_value.py` -> chain blend refit ->
