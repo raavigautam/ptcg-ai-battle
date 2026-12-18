@@ -83,6 +83,12 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Engine and Kaggle
 
+- **2026-12-18 · Some daily-data decisions don't record a list of option indices.** v11.2's first build run
+  (`359e8ab6`) rebuilt 2,000 top episodes (856,288 decisions) and stopped in `build_chain_tables.py` with `KeyError: 0`
+  in `turn_metrics.game_turns`: a recorded `choice` that wasn't a list. Earlier chain runs used other days and never
+  met one. Now: `turn_metrics.read_replay` drops decision lines whose choice isn't a list of in-range indices, and a
+  reader of recorded actions checks the shape before indexing.
+
 - **2026-12-18 · No card art ships with the competition; don't copy it from the viewer Kaggle links to.**
   `kaggle-environments`' cabt package has no images: its visualizer posts the replay to ptcgvis.heroz.jp, which
   draws cards from its own image folder and asks visitors not to reprint its images. Now: our pages link to Kaggle's
