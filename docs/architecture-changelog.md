@@ -3,6 +3,9 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-18: `tools/kaggle_episodes.py --keep-input`; `tools/model_replay.py` re-runs `agent/` on a submission's
+  leaderboard positions and `tools/model_replay_view.py` builds its interactive page (§6.5). First read of sub-v11
+  (run `20261218-080532_65427dd7-84fd-43`).
 - 2026-12-18: sub-v11 submitted with `RUN=20261217-210132_587a9bd1-6d87-48 ./scripts/submit_v11.sh` (run
   `20261218-024705_d659ee92-5928-44`, ~43 minutes). The listing after the submit (`kaggle … submissions | head -6`) no
   longer fails the run under `pipefail` (`|| true`); `tools/search_smoke_report.py` skips turn_search records.

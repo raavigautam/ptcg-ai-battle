@@ -1,0 +1,40 @@
+"""tools/model_replay.py's report and tools/model_replay_view.py's page, on a fake re-run file (no engine)."""
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import model_replay
+import model_replay_view
+
+
+def fake(path: Path) -> None:
+    recs = []
+    for g, won in enumerate([True, False]):
+        for t in (2, 4):
+            recs.append({"episode": "1", "game": g, "won": won, "match_won": False, "turn": t, "context": 0,
+                         "options": 3, "multi": False, "has_input": True, "opt_types": [7, 13, 14],
+                         "played": [1], "now": [1], "policy_top": [0], "secs": 0.5, "reason": "policy </script>",
+                         "prediction": {"win": 0.8, "ko": 0.7, "prizes": 1.4, "reply_prizes": 0.2, "damage": 120},
+                         "same_now": True, "same_policy": False, "turn_first_main": True, "played_type": 13,
+                         "actual": {"prizes_taken": 0, "reply_prizes": 2, "damage": 60, "kos": 0, "attacked": True},
+                         "turn_search": {"cands": [[0], [1]], "means": {"0": 0.5, "1": 0.6}, "chosen": [1],
+                                         "changed": True, "worlds": 3}})
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+
+def test_report_and_page(tmp_path, capsys):
+    p = tmp_path / "r.jsonl"
+    fake(p)
+    model_replay.report(str(p))
+    out = capsys.readouterr().out
+    assert "4 decisions, 1 episodes" in out
+    assert "predicted KO >= 0.6 and no KO: 2 of 2" in out
+    page = model_replay_view.build(str(p))
+    assert page.startswith("<!DOCTYPE html>")
+    assert "__DATA__" not in page
+    assert "</script>\"" not in page  # data can't close the script tag
+    assert '"t":4' in page

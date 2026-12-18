@@ -14,6 +14,13 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Game and agent
 
+- **2026-12-18 · v11 shipped a leaf that reads almost every position as won.** With step 3b's tables not
+  trained, the chain's win chance was the value model, never trained on Mega Lopunny ex games. On sub-v11's
+  leaderboard games it said 96% where we won 60% (half of all turn starts), AUC 0.63 on turns 1-6. A search
+  maximising a saturated score can't separate turns. Now: a leaf is checked for calibration on the shipped deck's
+  games before a submission, not only for errors and speed.
+  ([analysis](../evals/error_analysis/2026-12-18_sub-v11-leaderboard.md))
+
 - **2026-12-17 · More data beat a bigger network for the move models, and the plain models made poor test
   pilots.** Doubling the generalist's data (50% to 100%) gave +2.4 points of top-1; a 10× larger network gave
   +0.7 at 14× the play-time cost (3.0 ms a decision). The same models, played without search as step 0's
