@@ -78,13 +78,13 @@ def our_seat(replay: dict, sub: str, teams: list[str]) -> int | None:
     return None
 
 
-def episode_record(ep_id: str, replay: dict, seat: int | None) -> tuple[dict, list[dict]]:
+def episode_record(ep_id: str, replay: dict, seat: int | None, keep_input: bool = False) -> tuple[dict, list[dict]]:
     steps = [[AgentState(a) for a in step] for step in replay.get("steps") or []]
     names = (replay.get("info") or {}).get("TeamNames") or ["?", "?"]
     rewards = replay.get("rewards") or [None, None]
     last = steps[-1] if steps else []
     statuses = [a.get("status") for a in last]
-    games = games_from_env(SimpleNamespace(steps=steps)) if steps else []
+    games = games_from_env(SimpleNamespace(steps=steps), keep_input=keep_input) if steps else []
     winners = [g["winner"] for g in games]
     rec = {"episode": ep_id, "teams": names, "seat": seat, "rewards": rewards, "statuses": statuses,
            "game_winners": winners, "steps": len(steps)}
@@ -106,6 +106,9 @@ def main():
     ap.add_argument("--team", default="Bridgerunners,Gautam Reddy",
                     help="our team name(s), comma-separated; Kaggle replays carry names, not submission ids, "
                          "and a renamed team shows its old name in older episodes")
+    ap.add_argument("--keep-input", action="store_true",
+                    help="keep each observation's search input, so an agent can be re-run on the positions "
+                         "(tools/model_replay.py); replays are much larger")
     args = ap.parse_args()
     sub = args.submission
     teams = [t.strip() for t in args.team.split(",") if t.strip()]
@@ -137,7 +140,7 @@ def main():
             continue
         seat = our_seat(replay, sub, teams)
         try:
-            rec, games = episode_record(ep, replay, seat)
+            rec, games = episode_record(ep, replay, seat, keep_input=args.keep_input)
         except Exception as ex:  # noqa: BLE001
             print(f"episode {ep}: could not rebuild games: {type(ex).__name__}: {ex}")
             continue
