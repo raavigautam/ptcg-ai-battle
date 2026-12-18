@@ -57,6 +57,10 @@ try:  # v11.2: the v11 value model, the leaf when ctx.leaf is missing
     import v11_value
 except ImportError:  # pragma: no cover - CI without numpy
     v11_value = None
+try:  # v11.3: the encoder's damage-matrix effects steer the goal reply
+    import v11_features
+except ImportError:  # pragma: no cover - CI without numpy
+    v11_features = None
 
 api = getattr(search_core, "api", None)
 
@@ -83,6 +87,12 @@ GRACE_S = 0.5  # a leaf's reply may overrun the deadline by at most this much
 # first REPLY_MODEL_STEPS decisions after our turn use their move model; past it the line stops (v11.2)
 # (cheap; it plays out what is left and attacks with the last attack offered).
 REPLY_MODEL_STEPS = 40  # v11.2: their v11 move model plays the whole reply (stopping early would hide their attack)
+# v11.3 (docs/strategy/v11.3.md): their reply is played several times and our line is scored against the worst for us:
+# the greedy reply, a goal reply (the most likely option that completes a knockout, among options the model gives at
+# least GOAL_MIN_P) when the greedy one passed such an option up, and REPLY_SAMPLES - 2 replies sampled from the model.
+REPLY_SAMPLES = 3
+GOAL_MIN_P = 0.03
+KO_EFFECTS = ("atk_ko", "att_ko", "gust_ko", "switch_ko", "ret_ko", "pick_ko")
 OURS_MODEL_STEPS = 10  # our decisions after the root that may branch (past it: the policy's move only)
 
 _rng = random.Random()
@@ -296,8 +306,11 @@ class _Search:
         self.ours = getattr(ctx, "ours", None) or _generic
         self.stats = {"steps": 0, "leaves": 0, "cache_hits": 0, "lines": 0, "policy_errors": 0,
                       "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0, "reply_generic": 0,
-                      "ours_generic": 0, "policy_ms": 0.0, "step_ms": 0.0}
+                      "ours_generic": 0, "policy_ms": 0.0, "step_ms": 0.0, "replies": 0, "goal_replies": 0,
+                      "worst_greedy": 0, "worst_goal": 0, "worst_sampled": 0, "reply_spread": 0.0}
         self.theirs = _generic
+        self.theirs_probs = None  # v11.3: their move model's distribution (obs -> list | None)
+        self.rng = getattr(ctx, "rng", None) or _rng
         self.cache: dict = {}
         self.width = 1
 
@@ -390,17 +403,41 @@ class _Search:
         return {"context": d["select"].get("context"), "picks": [opts[i] for i in ch]}
 
     def finish(self, st) -> tuple[float, dict]:
-        """Play from the end of our turn to the leaf and score it (once per position per world)."""
+        """Play their reply from the end of our turn to the leaf and score it (once per position per world).
+
+        v11.3: several replies (greedy, goal, sampled) from the same position; the line scores as the worst for us."""
         self.stats["lines"] += 1
         o = st.observation
-        turn, _, res = _cur(o)
+        _, _, res = _cur(o)
         key = None
         if res < 0 and _select(o) is not None:
             key = _key(_to_dict(o))
             if key in self.cache:
                 self.stats["cache_hits"] += 1
                 return self.cache[key]
-        theirs_model = 0
+        if res >= 0 or _select(o) is None:
+            out = self.score(st)
+        else:
+            outs = []
+            greedy, missed = self.reply(st, "greedy")
+            outs.append(("greedy", greedy))
+            if missed and self.theirs_probs is not None and v11_features is not None:
+                self.stats["goal_replies"] += 1
+                outs.append(("goal", self.reply(st, "goal")[0]))
+            if self.theirs_probs is not None:
+                for _ in range(max(0, REPLY_SAMPLES - len(outs) - (0 if missed else 1))):
+                    outs.append(("sampled", self.reply(st, "sampled")[0]))
+            kind, out = min(outs, key=lambda x: x[1][0])
+            self.stats[f"worst_{kind}"] += 1
+            self.stats["reply_spread"] += max(x[1][0] for x in outs) - out[0]
+        if key is not None:
+            self.cache[key] = out
+        return out
+
+    def reply(self, st, mode: str) -> tuple[tuple[float, dict], bool]:
+        """One reply from `st` to the leaf: ((win, prediction), whether a knockout-completing option was passed up)."""
+        self.stats["replies"] += 1
+        theirs_model, missed = 0, False
         for _ in range(MAX_STEPS):
             o = st.observation
             turn, who, res = _cur(o)
@@ -409,17 +446,53 @@ class _Search:
             self._check_time(GRACE_S)
             d = _to_dict(o)
             if who == self.me:
-                policy = self.ours
+                ch = self._ask(self.ours, d)
             elif theirs_model < REPLY_MODEL_STEPS:
-                policy, theirs_model = self.theirs, theirs_model + 1
-            else:  # v11.2: the reply stops at the move-model cap; the chain scores this position
+                theirs_model += 1
+                ch, passed = self._theirs_choice(d, who, mode)
+                missed = missed or passed
+            else:  # the reply stops at the move-model cap; the chain scores this position
                 self.stats["reply_generic"] += 1
                 break
-            st = self.step(st, self._ask(policy, d))
-        out = self.score(st)
-        if key is not None:
-            self.cache[key] = out
-        return out
+            st = self.step(st, ch)
+        return self.score(st), missed
+
+    def _theirs_choice(self, d: dict, who, mode: str) -> tuple[list[int], bool]:
+        """Their choice at one decision of the reply, and (greedy mode) whether a plausible option that completes a
+        knockout was passed up."""
+        sel = d["select"]
+        if self.theirs_probs is None or sel.get("maxCount") != 1 or len(sel["option"]) < 2:
+            return self._ask(self.theirs, d), False
+        t = time.perf_counter()
+        try:
+            probs = self.theirs_probs(d)
+        except Exception:  # noqa: BLE001 - no distribution: the greedy choice
+            self.stats["policy_errors"] += 1
+            probs = None
+        self.stats["policy_ms"] += 1000 * (time.perf_counter() - t)
+        if not probs or len(probs) != len(sel["option"]):
+            return self._ask(self.theirs, d), False
+        greedy = [max(range(len(probs)), key=lambda i: probs[i])]  # the move model's top choice, as its policy plays
+        if mode == "sampled":
+            i = self.rng.choices(range(len(probs)), weights=[max(0.0, float(p)) for p in probs])[0]
+            return [i], False
+        if mode == "greedy" and v11_features is None:
+            return greedy, False
+        plausible = [i for i in sorted(range(len(probs)), key=lambda i: -probs[i]) if probs[i] >= GOAL_MIN_P]
+        ko = [i for i in plausible if self._completes_ko(d, i, who)]
+        if mode == "goal":
+            return ([ko[0]] if ko else greedy), False
+        return greedy, bool(ko) and [ko[0]] != greedy
+
+    def _completes_ko(self, d: dict, i: int, who) -> bool:
+        if v11_features is None:
+            return False
+        try:
+            f = v11_features.option_features(d, i, who)
+        except Exception:  # noqa: BLE001 - an option the encoder can't read isn't steered to
+            return False
+        names = v11_features.OPT_NAMES
+        return any(f[names.index(k)] > 0 for k in KO_EFFECTS)
 
     def score(self, st) -> tuple[float, dict]:
         self.stats["leaves"] += 1
@@ -456,6 +529,19 @@ def _theirs_policy(ctx, deck):
         except Exception:  # noqa: BLE001, S110 - a move-model failure plays the generic policy
             pass
     return _generic
+
+
+def _theirs_probs(ctx, deck):
+    """v11.3: their move model's distribution for a deck (obs -> list | None), or None."""
+    f = getattr(ctx, "theirs_probs_for", None)
+    if f is not None:
+        try:
+            p = f(deck)
+            if callable(p):
+                return p
+        except Exception:  # noqa: BLE001, S110 - no distribution: greedy replies only
+            pass
+    return None
 
 
 def _avg(preds: list[dict]) -> dict:
@@ -566,6 +652,7 @@ def _run(obs, ctx, cands, t0, t_end, rng, info):
         tw = time.perf_counter()
         opp = _opp_deck(obs, ctx, s.my_deck, rng)
         s.theirs = _theirs_policy(ctx, opp)
+        s.theirs_probs = _theirs_probs(ctx, opp)
         s.cache = {}
         guess = world_guess(obs, s.my_deck, opp, hp, rng)
         root = api.search_begin(obs_cls, *guess, [])
@@ -611,7 +698,7 @@ def _run(obs, ctx, cands, t0, t_end, rng, info):
     n = len(use)
     info.update(cands=[c for c in cands], worlds=n, mode=dict(worlds), partial=partial, width=s.width,
                 world_ms=round(1000 * world_s, 1) if world_s else None, refused=sorted(refused), **s.stats)
-    for k in ("leaf_ms", "policy_ms", "step_ms"):
+    for k in ("leaf_ms", "policy_ms", "step_ms", "reply_spread"):
         info[k] = round(info[k], 1)
     info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
     if n == 0:
@@ -626,6 +713,7 @@ def _run(obs, ctx, cands, t0, t_end, rng, info):
     info["chosen"] = cands[j]
     info["changed"] = j != 0
     info["prediction"] = _avg([g[j][1] for g in use if j in g])
+    info["default_prediction"] = _avg([g[0][1] for g in use if 0 in g])  # v11.3: the policy's move, for diagnosis
     plans = [g[j][2] for g in use if j in g]
     info["plan"] = plans[-1] if plans else []
     LAST_PLAN.clear()
