@@ -14,6 +14,13 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Game and agent
 
+- **2026-12-18 · "Don't test" never covers the Kaggle-engine check.** Asked to submit v11.1 "regardless, don't do
+  any testing" (meaning: no A/B, the eval model isn't trusted), I also skipped stage 3, the short run of the built
+  archive in Kaggle's own engine. The owner wanted that one: it judges no strength, it catches crashes, illegal
+  moves and timeouts, each of which loses a whole match. Now: every submit run keeps the stage 3 smoke gate
+  (`kaggle_env_match.py --fail-on-error` vs `first` and `random`, our time per game capped), whatever else is cut;
+  only the owner naming that gate drops it.
+
 - **2026-12-18 · sub-v11's whole-turn search never ran on the ladder, and no check could see it.** Re-running
   the agent on its leaderboard positions found 94% of turn searches finished zero worlds in their ~3.3 s budget
   (a world plays ~10 candidates through our 30-decision turn and their reply, and a cut world is dropped), so the
