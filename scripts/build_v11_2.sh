@@ -6,6 +6,7 @@
 # -> chain win blend refitted on the value model -> v11 move models (their option features read the tables).
 #   DAYS (4) EPISODES (2000) TOP_FRAC (0.3): games for the chain and the value model
 #   MOVE_DAYS (8) GEN_SEATS (2000) GEN_HIDDEN (256,128,64) TRAIN_SEATS (300) FIELD_K (10): move models
+#   FROM_RUN=<run id>: take steps 1-5's models from that run's banked artifacts, then stage 3 and submit
 #   N_FIRST (6) N_RANDOM (3) MAX_GAME_S (300): stage 3;  SUBMIT (1): 0 = everything but the submit;  MSG
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,6 +19,14 @@ WORK=${WORK:-/tmp/v11_2}
 ART=reports/artifacts
 
 python tools/build_card_table.py
+if [[ -n "${FROM_RUN:-}" ]]; then
+  echo "=== 1-5. models from run $FROM_RUN (trained there; no retraining)"
+  python tools/fetch_runs.py get "$FROM_RUN" reports/artifacts
+  ART="runs/$FROM_RUN/reports/artifacts"
+  cp "$ART/v11_value.npz" agent/v11_value.npz
+  cp "$ART/chain_tables.json" agent/chain_tables.json
+  python tools/v11_bundle.py vendor "$ART"
+else
 rm -f agent/v11_value.npz agent/chain_tables.json
 
 echo "=== 1. top players' games as replays ($DAYS days, $EPISODES episodes, top $TOP_FRAC)"
@@ -56,6 +65,7 @@ POLICY_FEATURES=v11_features python tools/opponent_model.py --days "$MOVE_DAYS" 
   --gen-hidden "$GEN_HIDDEN" --gen-epochs 15 --finetune --episode-half all --held-out none --field-k "$FIELD_K"
 python tools/v11_bundle.py vendor "$ART"
 ./scripts/checkpoint.sh || true
+fi
 sha256sum agent/v11_value.npz agent/chain_tables.json agent/policy_weights.npz
 
 echo "=== 6. bundle, stage 3 in Kaggle's engine"
