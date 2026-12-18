@@ -45,11 +45,11 @@ agent-half run's `move_models/index.json` is vendored into `agent/move_models/`)
 Card names come from the card data, which only Railway has: the build run prints them with
 `tools/deck_check.py` and this table gets them then (the ids are what the engine plays).
 
-**How it plays (v11):** no card-specific rules (v11 principle 1). Our policy is step 3a's model for this
-deck, trained on the agent half of the daily episodes of top players piloting it (`ft-849`, shipped as
-`agent/policy_weights.npz`); the whole-turn search (step 4) or v9's 2-ply search may replace its move,
+**How it plays (v11.2):** no card-specific rules (v11 principle 1). Our policy is the v11 move model for this
+deck on the v11 encoder, fine-tuned on top players' leaderboard games (`ft-849`, shipped as
+`agent/policy_weights.npz`; [v11.2](strategy/v11.2.md)); the whole-turn search may replace its move (no v9 2-ply fallback),
 playing the opponent's replies with their deck's move model and scoring with the chain (step 3b);
-`search_core.generic_choice` plays anything else. Assembly: `agent/main.py`'s docstring.
+the first legal answer is the last resort on any failure. Assembly: `agent/main.py`'s docstring.
 
 ## Previous deck: the Ogerpon / Kangaskhan toolbox (v9, v10; sub-v9 to sub-v9.2; kept in `agents/v9`, `agents/v9_1`, `agents/v9_2`)
 
