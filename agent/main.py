@@ -383,6 +383,25 @@ def theirs_policy(deck):
     return cache[key]
 
 
+def theirs_probs(deck):
+    """v11.3: their deck's move-model distribution at a single pick (obs -> list | None), or None without a model
+    (one per deck, cached for the match's life of the module)."""
+    mp = move_models()
+    if mp is None or policy_features is None:
+        return None
+    key = tuple(sorted(deck))
+    cache = _SHARED.setdefault("theirs_probs", {})
+    if key not in cache:
+        model = mp.model_for(deck)
+
+        def probs(obs, model=model):
+            if model is None or not policy_features.learnable(obs):
+                return None
+            return [float(x) for x in model.probs(obs)]
+        cache[key] = probs if model is not None else None
+    return cache[key]
+
+
 def ours_probs(obs: dict):
     """Our policy's distribution over obs['select']['option'] (any decision), or None."""
     model = policy()
@@ -465,7 +484,7 @@ def make_ctx(obs: dict, configuration, choice: list[int], budget: float):
     rng = v11_core._rng
     return SimpleNamespace(
         me=obs["current"]["yourIndex"], my_deck=deck, default=list(choice), ranking=policy_rank(obs),
-        ours=ours_policy, ours_probs=ours_probs, theirs_for=theirs_policy,
+        ours=ours_policy, ours_probs=ours_probs, theirs_for=theirs_policy, theirs_probs_for=theirs_probs,
         sample_opp_deck=lambda r=None: sample_opp_deck(r or rng, deck), opp_hand_probs=lambda: opp_hand_probs(obs),
         leaf=lambda o, me, root=obs: leaf_dict(o, me, root), root=obs, rng=rng,
         deadline=time.perf_counter() + budget, budget_s=budget)

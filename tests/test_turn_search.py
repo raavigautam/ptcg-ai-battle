@@ -360,3 +360,59 @@ def test_report_counts_searches_by_kind():
     assert s["games"] == 2 and s["searched"] == 2 and s["skipped"] == {"one candidate": 1}
     assert s["by_kind"]["main"]["ms_per_world"] == 100.0 and s["by_kind"]["main"]["changed_share"] == 1.0
     assert s["by_kind"]["multi"]["cache_hit_share"] == 0.0 and s["per_game"]["searched_max"] == 2
+
+
+# ---------- v11.3: several replies, the worst for us scores the line ----------
+def _search(ts, **ctx_kw):
+    s = ts._Search(obs_root(), make_ctx(leaf=lambda h: 0.5, **ctx_kw), time.perf_counter() + 60)
+    return s
+
+
+def _open_state():
+    o = obs_root()
+    o["current"].update(h=[], result=-1)
+    return NS(searchId=0, observation=o)
+
+
+def test_line_scores_as_the_worst_reply_and_runs_the_goal_reply_only_when_needed():
+    ts = load()
+    s = _search(ts)
+    s.theirs_probs = lambda d: [0.5, 0.5]
+    ts.v11_features = object()  # present (the goal reply is allowed)
+    replies = {"greedy": ((0.7, {"win": 0.7}), True), "goal": ((0.3, {"win": 0.3}), False),
+               "sampled": ((0.5, {"win": 0.5}), False)}
+    s.reply = lambda st, mode: replies[mode]
+    win, pred = s.finish(_open_state())
+    assert win == 0.3 and pred == {"win": 0.3}
+    assert s.stats["goal_replies"] == 1 and s.stats["worst_goal"] == 1 and abs(s.stats["reply_spread"] - 0.4) < 1e-9
+    # greedy passed nothing up: no goal reply (it would be the same line), one sampled reply instead
+    s2 = _search(ts)
+    s2.theirs_probs = lambda d: [0.5, 0.5]
+    replies["greedy"] = ((0.7, {"win": 0.7}), False)
+    seen = []
+    s2.reply = lambda st, mode: seen.append(mode) or replies[mode]
+    assert s2.finish(_open_state())[0] == 0.5 and seen == ["greedy", "sampled"]
+
+
+def test_goal_reply_takes_the_likely_option_that_completes_a_knockout():
+    ts = load()
+    s = _search(ts)
+    probs = [0.6, 0.35, 0.05, 0.0]
+    s.theirs_probs = lambda d: probs
+    ts.v11_features = object()
+    s._completes_ko = lambda d, i, who: i in (1, 3)  # option 3 completes one too, but the model rules it out
+    d = {"select": {"option": [{}] * 4, "minCount": 1, "maxCount": 1, "context": 0}, "current": {}}
+    assert s._theirs_choice(d, 1, "greedy") == ([0], True)  # greedy passes the knockout up
+    assert s._theirs_choice(d, 1, "goal") == ([1], False)
+    s._completes_ko = lambda d, i, who: False
+    assert s._theirs_choice(d, 1, "greedy") == ([0], False) and s._theirs_choice(d, 1, "goal") == ([0], False)
+
+
+def test_sampled_reply_draws_from_the_move_model():
+    ts = load()
+    s = _search(ts)
+    s.theirs_probs = lambda d: [0.0, 1.0]
+    d = {"select": {"option": [{}, {}], "minCount": 1, "maxCount": 1, "context": 0}, "current": {}}
+    assert s._theirs_choice(d, 1, "sampled") == ([1], False)
+    s.theirs_probs = None  # no distribution: their greedy policy
+    assert s._theirs_choice(d, 1, "sampled") == ([0], False)
