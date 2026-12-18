@@ -160,7 +160,7 @@ def test_long_replies_switch_to_the_generic_policy():
     ts.MAX_WORLDS = 1
     _, info = ts.decide(obs_root(), ctx, 1.0)
     lines = info["lines"] - info["cache_hits"]
-    assert len(calls) == ts.REPLY_MODEL_STEPS * lines and info["reply_generic"] == (20 - 12) * lines
+    assert len(calls) == ts.REPLY_MODEL_STEPS * lines and info["reply_generic"] == (20 - ts.REPLY_MODEL_STEPS) * lines
 
 
 def test_terminal_leaves_score_the_result():
@@ -226,6 +226,68 @@ def test_choose_best_needs_margin_and_errors():
     assert ts.choose_best({0: [0.5, 0.5], 1: [0.51, 0.51]}, 2)[0] == 0  # inside the margin
     assert ts.choose_best({0: [0.5, 0.5], 1: [0.9, 0.2]}, 2)[0] == 0  # noisy: one SE is 0.35
     assert ts.choose_best({0: [0.5], 1: [0.9]}, 1)[0] == 0  # one world never switches
+
+
+def test_choose_compares_each_candidate_with_the_default_on_shared_worlds():
+    ts = load()
+    # 1 finished only one world with the default: never enough to switch; 2 is ahead on two shared worlds
+    worlds = [{0: 0.5, 1: 0.95, 2: 0.6}, {0: 0.5, 2: 0.6}, {0: 0.5}]
+    j, st = ts.choose(worlds)
+    assert j == 2 and st["pairs"] == {1: 1, 2: 2} and abs(st["diff"] - 0.1) < 1e-9
+    assert ts.choose([{0: 0.5, 1: 0.6}])[0] == 0  # one shared world never switches
+    # of two that pass, the larger gain wins
+    assert ts.choose([{0: 0.5, 1: 0.6, 2: 0.7}, {0: 0.5, 1: 0.6, 2: 0.7}])[0] == 2
+
+
+def test_a_cut_world_keeps_the_candidates_it_finished():
+    # v11.1: sub-v11 dropped a cut world whole, so long turns finished no world at all.
+    def value(h):
+        return 0.9 if h[0] == 1 else 0.5
+    ts = setup(value, root_opts=4)
+    ts.WIDTH = 1
+    real_step = ts.api.search_step
+    roots = []
+
+    def step(sid, choice):  # 4 root moves of 20 ms a world: the deadline falls inside world 3
+        if ts.api.states[sid][0] == ():
+            roots.append(choice)
+            time.sleep(0.02)
+        return real_step(sid, choice)
+    ts.api.search_step = step
+    choice, info = ts.decide(obs_root(n=4), make_ctx(leaf=value), 0.22)
+    assert info["worlds"] >= 3 and info["partial"] == 1  # world 3 was cut and still counted
+    assert info["pairs"]["1"] >= 2 and choice == [1] and info["changed"]
+    assert ts.api.begins == ts.api.ends
+
+
+def test_candidates_rotate_after_the_default():
+    ts = setup(lambda h: 0.5, root_opts=4)
+    ts.WIDTH = 1
+    ts.MAX_WORLDS = 3
+    firsts = []
+    real_step = ts.api.search_step
+
+    def step(sid, choice):
+        if ts.api.states[sid][0] == ():
+            firsts.append(choice[0])
+        return real_step(sid, choice)
+    ts.api.search_step = step
+    ts.decide(obs_root(n=4), make_ctx(leaf=lambda h: 0.5), 1.0)
+    worlds = [firsts[i:i + 4] for i in range(0, 12, 4)]
+    assert [w[0] for w in worlds] == [0, 0, 0] and [w[1] for w in worlds] == [1, 2, 3]
+
+
+def test_our_model_plays_only_the_first_steps_of_our_turn():
+    ts = setup(lambda h: 0.5, depth=6)
+    ts.WIDTH = 1
+    ts.MAX_WORLDS = 1
+    ts.OURS_MODEL_STEPS = 2
+    calls = []
+    ctx = make_ctx(leaf=lambda h: 0.5, ours=lambda d: calls.append(1) or [0])
+    _, info = ts.decide(obs_root(), ctx, 1.0)
+    # each line: 5 of our decisions after the root, 2 by the model, 3 generic
+    assert info["ours_generic"] == 3 * len(info["cands"]) and len(calls) == 2 * len(info["cands"])
+    assert info["policy_ms"] >= 0 and info["step_ms"] >= 0
 
 
 def test_hand_guess_follows_hand_probs():

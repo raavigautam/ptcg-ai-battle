@@ -3,6 +3,8 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-18: sub-v11.1 submitted from `agent/` (`build_card_table`, `v11_bundle.py check`, `submit.sh`) with no stage 3
+  gate, on the owner's call; `agents/v11` freezes sub-v11; `model_replay.py` reports worlds finished per search.
 - 2026-12-18: `tools/kaggle_episodes.py --keep-input`; `tools/model_replay.py` re-runs `agent/` on a submission's
   leaderboard positions and `tools/model_replay_view.py` builds its interactive page (§6.5). First read of sub-v11
   (run `20261218-080532_65427dd7-84fd-43`).

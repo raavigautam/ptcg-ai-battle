@@ -1,4 +1,4 @@
-"""v11 step 4: whole-turn search (docs/strategy/v11.md 4.4, 4.5, 4.6).
+"""v11 step 4: whole-turn search (docs/strategy/v11.md 4.4, 4.5, 4.6; v11.1: docs/strategy/v11.1.md).
 
 agent/main.py calls `decide(obs, ctx, budget_s)` at our decisions. For each candidate answer to the
 current decision it plays the rest of our turn and the opponent's reply in the engine's forward model,
@@ -19,10 +19,17 @@ One world (hidden cards guessed once, `search_begin` once):
    objective. A decided game scores 1 / 0.5 / 0. Their move model plays only the first
    `REPLY_MODEL_STEPS` decisions of the reply (it costs ~3 ms a call); the generic policy the rest.
 4. A candidate's value in the world is its best completion; its value overall the mean over worlds.
+   Our policy model plays the first `OURS_MODEL_STEPS` of our decisions after the root, generic the rest.
 
-The default move (`ctx.default`, the policy's) is kept unless the best candidate beats it by `MARGIN`
-win chance and by `Z` standard errors of the paired difference over at least `MIN_SWITCH_WORLDS`
-worlds, so a noisy search can't make play worse than the policy by luck.
+v11.1: a world cut by the deadline keeps the candidates it finished (sub-v11 dropped the whole world, and on
+the ladder 94% of searches finished none). The default is played first in every world, the other
+candidates in an order that rotates by world, and each candidate is compared with the default over the
+worlds where both finished.
+
+The default move (`ctx.default`, the policy's) is kept unless a candidate beats it by `MARGIN` win
+chance and by `Z` standard errors of the paired difference over at least `MIN_SWITCH_WORLDS` shared
+worlds, so a noisy search can't make play worse than the policy by luck; of the candidates that pass,
+the largest mean gain wins.
 
 Width: the first world is played greedy (no branching after the root) and timed; later worlds branch
 only if the budget leaves room for at least `MIN_WIDE_WORLDS` of them at the measured cost.
@@ -55,7 +62,7 @@ OFF = set(filter(None, os.environ.get("AGENT_OFF", "").split(",")))
 T_ATTACK, T_END = 13, 14
 X_MAIN, X_GO_FIRST = 0, 41
 
-MAX_CANDS = 8  # root candidates at a single pick (attacks and ending the turn are added on top)
+MAX_CANDS = 4  # root candidates at a single pick (attacks and ending the turn are added on top)
 MAX_MULTI = 4  # root candidate sets at a multi-card pick
 WIDTH = 2  # options tried at a branching node of our turn
 WIDE_NODES = 2  # our decisions after the root that branch (deeper: the policy's move)
@@ -71,7 +78,8 @@ GRACE_S = 0.5  # a leaf's reply may overrun the deadline by at most this much
 # The big move models cost ~3 ms a decision (step 3a, 2026-12-17) and a reply is 15-40 decisions: their
 # first REPLY_MODEL_STEPS decisions after our turn use their move model, the rest the generic policy
 # (cheap; it plays out what is left and attacks with the last attack offered).
-REPLY_MODEL_STEPS = 12
+REPLY_MODEL_STEPS = 6
+OURS_MODEL_STEPS = 10  # our decisions after the root played by our policy model (the generic one after)
 
 _rng = random.Random()
 LAST_PLAN: dict = {}
@@ -286,18 +294,21 @@ class _Search:
         self.my_deck = list(getattr(ctx, "my_deck", None) or [])
         self.ours = getattr(ctx, "ours", None) or _generic
         self.stats = {"steps": 0, "leaves": 0, "cache_hits": 0, "lines": 0, "policy_errors": 0,
-                      "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0, "reply_generic": 0}
+                      "invalid": 0, "leaf_errors": 0, "leaf_ms": 0.0, "reply_generic": 0,
+                      "ours_generic": 0, "policy_ms": 0.0, "step_ms": 0.0}
         self.theirs = _generic
         self.cache: dict = {}
         self.width = 1
 
     # --- policies
     def _ask(self, policy, d: dict) -> list[int]:
+        t = time.perf_counter()
         try:
             ch = policy(d)
         except Exception:  # noqa: BLE001 - a policy bug must not end the search
             self.stats["policy_errors"] += 1
             ch = None
+        self.stats["policy_ms"] += 1000 * (time.perf_counter() - t)
         if not _is_valid(ch, d["select"]):
             if ch is not None:
                 self.stats["invalid"] += 1
@@ -306,7 +317,10 @@ class _Search:
                 ch = _first(d["select"])
         return ch
 
-    def our_options(self, d: dict, branch: bool) -> list[list[int]]:
+    def our_options(self, d: dict, branch: bool, model: bool = True) -> list[list[int]]:
+        if not model:
+            self.stats["ours_generic"] += 1
+            return [self._ask(_generic, d)]
         greedy = self._ask(self.ours, d)
         sel = d["select"]
         if not branch or self.width < 2 or sel["maxCount"] != 1 or len(sel["option"]) < 2:
@@ -332,7 +346,11 @@ class _Search:
 
     def step(self, st, choice):
         self.stats["steps"] += 1
-        return api.search_step(st.searchId, choice)
+        t = time.perf_counter()
+        try:
+            return api.search_step(st.searchId, choice)
+        finally:
+            self.stats["step_ms"] += 1000 * (time.perf_counter() - t)
 
     def segment(self, st, branches_left: int, plan: list) -> tuple[float, dict, list]:
         """Best (win, prediction, plan) over completions of our turn from state `st`."""
@@ -344,7 +362,7 @@ class _Search:
                 return (*self.finish(st), plan)
             d = _to_dict(o)
             if who == self.me:
-                opts = self.our_options(d, branches_left > 0)
+                opts = self.our_options(d, branches_left > 0, len(plan) < OURS_MODEL_STEPS)
                 if len(opts) > 1:
                     best = None
                     for ch in opts:
@@ -468,6 +486,32 @@ def choose_best(vals: dict, worlds: int) -> tuple[int, dict]:
     return (best if mean > MARGIN and mean > Z * se else 0), st
 
 
+def choose(worlds: list[dict]) -> tuple[int, dict]:
+    """v11.1: the chosen candidate (0 = the default) from the kept worlds, each {candidate: value}.
+
+    Every candidate is compared with the default over the worlds where both finished (choose_best's
+    paired test); of those that pass, the largest mean gain wins."""
+    means: dict = {}
+    for j in sorted({j for w in worlds for j in w}):
+        v = [w[j] for w in worlds if j in w]
+        means[j] = sum(v) / len(v)
+    st: dict = {"means": means, "pairs": {}}
+    best, best_st = 0, None
+    for j in means:
+        if j == 0:
+            continue
+        shared = [w for w in worlds if 0 in w and j in w]
+        st["pairs"][j] = len(shared)
+        if not shared:
+            continue
+        k, s2 = choose_best({0: [w[0] for w in shared], 1: [w[j] for w in shared]}, len(shared))
+        if k == 1 and (best_st is None or s2["diff"] > best_st["diff"]):
+            best, best_st = j, s2
+    if best_st is not None:
+        st.update(diff=best_st["diff"], se=best_st["se"])
+    return best, st
+
+
 def decide(obs: dict, ctx, budget_s: float):
     """Whole-turn search at one decision. Returns (choice | None, info); never raises."""
     t0 = time.perf_counter()
@@ -511,14 +555,13 @@ def _run(obs, ctx, cands, t0, t_end, rng, info):
         except Exception:  # noqa: BLE001
             hp = None
     obs_cls = api.to_observation_class(obs)
-    vals: dict = {j: [] for j in range(len(cands))}
-    preds: dict = {j: [] for j in range(len(cands))}
-    plans: dict = {}
+    kept: list = []  # one entry per kept world: (mode, {candidate: (value, prediction, plan)})
     refused: set = set()
     worlds = {"greedy": 0, "wide": 0}
-    greedy_vals = None
+    partial = 0
     world_s = None
-    while sum(worlds.values()) < MAX_WORLDS and time.perf_counter() < t_end:
+    others = list(range(1, len(cands)))
+    while len(kept) < MAX_WORLDS and time.perf_counter() < t_end:
         tw = time.perf_counter()
         opp = _opp_deck(obs, ctx, s.my_deck, rng)
         s.theirs = _theirs_policy(ctx, opp)
@@ -526,65 +569,64 @@ def _run(obs, ctx, cands, t0, t_end, rng, info):
         guess = world_guess(obs, s.my_deck, opp, hp, rng)
         root = api.search_begin(obs_cls, *guess, [])
         got: dict = {}
+        cut = False
+        r = len(kept) % len(others) if others else 0
+        order = [0] + others[r:] + others[:r]  # the default first, the rest rotating by world
         try:
-            for j, c in enumerate(cands):
+            for j in order:
                 if j in refused:
                     continue
                 try:
-                    st = s.step(root, c)
+                    st = s.step(root, cands[j])
                 except ValueError:
                     refused.add(j)
                     continue
                 got[j] = s.segment(st, WIDE_NODES, [])
         except OutOfTime:
-            got = {}
+            cut = True
         finally:
             try:
                 api.search_end()
             except Exception as e:  # noqa: BLE001
                 info["errors"][f"search_end {type(e).__name__}"] = 1
         live = [j for j in range(len(cands)) if j not in refused]
-        if not live or any(j not in got for j in live):
-            break  # out of time mid-world: drop it
+        if not live or 0 not in got or len(got) < 2 and cut:
+            break  # nothing to compare from this world (a cut world needs the default and one more)
         mode = "wide" if s.width > 1 else "greedy"
         worlds[mode] += 1
-        for j in live:
-            vals[j].append(got[j][0])
-            preds[j].append(got[j][1])
-            plans[j] = got[j][2]
+        partial += cut
+        kept.append((mode, got))
+        if cut:
+            break
         if world_s is None:  # first world, greedy: decide whether branching worlds fit
             world_s = time.perf_counter() - tw
-            left = t_end - time.perf_counter()
-            if left >= MIN_WIDE_WORLDS * WIDE_COST * world_s:
+            if t_end - time.perf_counter() >= MIN_WIDE_WORLDS * WIDE_COST * world_s:
                 s.width = WIDTH
-                greedy_vals = (vals, preds)
-                vals = {j: [] for j in range(len(cands))}
-                preds = {j: [] for j in range(len(cands))}
-    if worlds["wide"] < MIN_SWITCH_WORLDS and greedy_vals is not None:  # too few branching worlds:
-        gv, gp = greedy_vals  # pool them with the greedy one
-        for j in gv:
-            vals[j] = gv[j] + vals[j]
-            preds[j] = gp[j] + preds[j]
-    for j in refused:
-        vals.pop(j, None)
-    n = max((len(v) for v in vals.values()), default=0)
-    vals = {j: v for j, v in vals.items() if len(v) == n and n > 0}
-    info.update(cands=[c for c in cands], worlds=n, mode=dict(worlds), width=s.width,
+    # branching worlds only when there are enough of them; else pool them with the greedy one
+    use = [g for m, g in kept if m == "wide"]
+    if sum(0 in g for g in use) < MIN_SWITCH_WORLDS:
+        use = [g for _, g in kept]
+    use = [{j: v for j, v in g.items() if j not in refused} for g in use]
+    n = len(use)
+    info.update(cands=[c for c in cands], worlds=n, mode=dict(worlds), partial=partial, width=s.width,
                 world_ms=round(1000 * world_s, 1) if world_s else None, refused=sorted(refused), **s.stats)
-    info["leaf_ms"] = round(info["leaf_ms"], 1)
+    for k in ("leaf_ms", "policy_ms", "step_ms"):
+        info[k] = round(info[k], 1)
     info["ms"] = round(1000 * (time.perf_counter() - t0), 1)
-    if n == 0 or 0 not in vals:
+    if n == 0:
         info["skipped"] = "no world completed"
         return None, info
-    j, st = choose_best(vals, n)
+    j, st = choose([{k: v[0] for k, v in g.items()} for g in use])
     info["means"] = {str(k): round(v, 4) for k, v in st["means"].items()}
+    info["pairs"] = {str(k): v for k, v in st["pairs"].items()}
     for k in ("diff", "se"):
         if k in st:
             info[k] = st[k]
     info["chosen"] = cands[j]
     info["changed"] = j != 0
-    info["prediction"] = _avg(preds[j])
-    info["plan"] = plans.get(j, [])
+    info["prediction"] = _avg([g[j][1] for g in use if j in g])
+    plans = [g[j][2] for g in use if j in g]
+    info["plan"] = plans[-1] if plans else []
     LAST_PLAN.clear()
     LAST_PLAN.update(turn=s.turn, chosen=cands[j], plan=info["plan"])
     return list(cands[j]), info

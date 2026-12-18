@@ -164,6 +164,37 @@ def brier(pairs):
     return sum((p - y) ** 2 for p, y in pairs) / len(pairs) if pairs else None
 
 
+def worlds_report(recs: list[dict]) -> dict:
+    """Did the whole-turn search finish worlds? (v11.1's bar: 2+ paired worlds for the default and one
+    alternative on 80% of searched main-step decisions.)"""
+    out: dict = {}
+    print("\nWhole-turn search: worlds finished")
+    for kind in ("main", "single", "multi"):
+        ts = [r["turn_search"] for r in recs if r.get("turn_search")
+              and ("multi" if r["multi"] else ("main" if r["context"] == X_MAIN else "single")) == kind]
+        if not ts:
+            continue
+        skipped = collections.Counter(t.get("skipped") for t in ts if t.get("skipped"))
+        ran = [t for t in ts if t.get("skipped") in (None, "no world completed")]
+        paired = sum(1 for t in ran if max((t.get("pairs") or {}).values(), default=0) >= 2
+                     or (not t.get("pairs") and t.get("worlds", 0) >= 2))
+        worlds = collections.Counter(min(int(t.get("worlds") or 0), 5) for t in ran)
+
+        def m(k, ran=ran):
+            v = [float(t[k]) for t in ran if isinstance(t.get(k), (int, float))]
+            return sum(v) / len(v) if v else 0.0
+        nc = sum(len(t.get("cands") or []) for t in ran) / len(ran) if ran else 0.0
+        out[kind] = {"calls": len(ts), "ran": len(ran), "paired2": paired / len(ran) if ran else 0.0}
+        print(f"  {kind:6s} calls {len(ts):5d}  ran {len(ran):5d}  2+ paired worlds {pct(paired, len(ran))}"
+              f"  worlds 0/1/2/3/4/5+ {[worlds.get(i, 0) for i in range(6)]}"
+              f"  partial {sum(int(t.get('partial') or 0) for t in ran)}"
+              f"  changed {pct(sum(bool(t.get('changed')) for t in ran), len(ran))}")
+        print(f"         ms {m('ms'):.0f}  policy_ms {m('policy_ms'):.0f}  step_ms {m('step_ms'):.0f}"
+              f"  leaf_ms {m('leaf_ms'):.0f}  steps {m('steps'):.0f}  cands {nc:.1f}"
+              f"  skipped {dict(skipped.most_common(5))}")
+    return out
+
+
 def report(path: str) -> None:
     with open(path) as fh:
         recs = [json.loads(x) for x in fh if x.strip()]
@@ -187,6 +218,8 @@ def report(path: str) -> None:
         print(f"  {key:12s} n={c['n']:5d}  =re-run {pct(c['now'], c['n'])}  =policy {pct(c['policy'], c['n'])}"
               f"  input {pct(c['input'], c['n'])}  searched {pct(c['searched'], c['n'])}"
               f"  changed policy {pct(c['changed'], c['searched'])}  errors {c['ts_err']}")
+
+    worlds_report(recs)
 
     # Chain prediction at the start of each of our turns vs what happened
     turns = [r for r in recs if r.get("turn_first_main") and r.get("prediction") and r.get("actual")]

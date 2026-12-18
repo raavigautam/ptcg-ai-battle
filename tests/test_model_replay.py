@@ -38,3 +38,13 @@ def test_report_and_page(tmp_path, capsys):
     assert "__DATA__" not in page
     assert "</script>\"" not in page  # data can't close the script tag
     assert '"t":4' in page
+
+
+def test_worlds_report_counts_paired_worlds():
+    import model_replay as mr
+    recs = [{"multi": False, "context": 0, "turn_search": {"worlds": 3, "pairs": {"1": 3, "2": 1}, "cands": [[0], [1], [2]]}},
+            {"multi": False, "context": 0, "turn_search": {"skipped": "no world completed", "worlds": 0}},
+            {"multi": False, "context": 0, "turn_search": {"skipped": "one candidate"}},
+            {"multi": True, "context": 8, "turn_search": {"worlds": 1, "pairs": {"1": 1}}}]
+    out = mr.worlds_report(recs)
+    assert out["main"] == {"calls": 3, "ran": 2, "paired2": 0.5} and out["multi"]["paired2"] == 0.0
