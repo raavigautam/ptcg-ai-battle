@@ -58,9 +58,18 @@ CHAIN_KEYS = ("damage", "ko", "prizes", "reply_prizes", "win")  # an agent's own
 
 # ---------------------------------------------------------------- replay reading
 
+def _valid_choice(ln: dict) -> bool:
+    """A decision line whose choice is a list of option indices in range (some daily-data actions are not)."""
+    if ln.get("event") != "decision":
+        return True
+    ch, opts = ln.get("choice"), ((ln.get("obs") or {}).get("select") or {}).get("option") or []
+    return isinstance(ch, list) and all(isinstance(i, int) and 0 <= i < len(opts) for i in ch)
+
+
 def read_replay(path: Path) -> list[dict]:
+    """A replay's lines, without decision lines whose recorded choice isn't a valid list of option indices."""
     with gzip.open(path, "rt") as fh:
-        return [json.loads(x) for x in fh if x.strip()]
+        return [ln for ln in (json.loads(x) for x in fh if x.strip()) if _valid_choice(ln)]
 
 
 def mons(pl: dict) -> list[dict]:
