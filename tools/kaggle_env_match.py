@@ -33,13 +33,24 @@ AGENT_DIR = Path("/kaggle_simulations/agent")
 
 
 def unpack_submission() -> str:
+    """Unpack the archive into Kaggle's agent folder once per archive. Two checks can run side by side (vs first
+    and vs random): a file lock makes the second wait, and it reuses the folder when the stamp matches the
+    archive, so neither deletes the other's agent mid-game."""
+    import fcntl
     if not SUBMISSION.exists():
         sys.exit("dist/submission.tar.gz not found. Run ./scripts/build_submission.sh first.")
-    if AGENT_DIR.exists():
-        shutil.rmtree(AGENT_DIR)
-    AGENT_DIR.mkdir(parents=True)
-    with tarfile.open(SUBMISSION) as tar:
-        tar.extractall(AGENT_DIR, filter="data")
+    AGENT_DIR.parent.mkdir(parents=True, exist_ok=True)
+    stamp_want = f"{SUBMISSION.stat().st_size}:{SUBMISSION.stat().st_mtime_ns}"
+    with open(AGENT_DIR.parent / ".unpack.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stamp = AGENT_DIR / ".unpacked_from"
+        if not (stamp.exists() and stamp.read_text() == stamp_want):
+            if AGENT_DIR.exists():
+                shutil.rmtree(AGENT_DIR)
+            AGENT_DIR.mkdir(parents=True)
+            with tarfile.open(SUBMISSION) as tar:
+                tar.extractall(AGENT_DIR, filter="data")
+            stamp.write_text(stamp_want)
     return str(AGENT_DIR / "main.py")
 
 

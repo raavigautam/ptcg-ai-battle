@@ -206,6 +206,13 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Infrastructure
 
+- **2026-12-18 · Two stage 3 checks side by side raced on one folder.** v11.2's build run trained every model, then
+  failed: `kaggle_env_match.py first` and `random` (started in parallel, as `submit_v11.sh` did) both deleted and
+  re-created `/kaggle_simulations/agent`; one hit `FileExistsError` before playing. It had worked before by luck, and
+  one could also have deleted the other's agent mid-game. Now: the unpack takes a file lock and reuses the folder when
+  it already holds the same archive; `build_v11_2.sh FROM_RUN=<run>` reuses a run's banked models instead of
+  retraining.
+
 - **2026-12-17 · A data pass that returned Python dicts per decision ran out of memory, and its workers
   outlived it.** v11 step 3a's 15-day run sent ~1M training decisions from pool workers to the parent as dicts
   (~8 KB each in the parent; measured 243 MB for 24k locally) and was killed at the container's 8 GB in pass 2,
