@@ -81,9 +81,10 @@ def replay_episode(files: list[Path], agent_dir: str, lost_only: bool) -> list[d
     ns = load_like_kaggle(main_py)
     agent = ns["__agent__"]
     captured: list[dict] = []
-    sc = ns.get("search_core")
-    if sc is not None:
-        sc.log_search = lambda rec: captured.append(rec)
+    for name in ("v11_core", "search_core"):  # v11.2 logs through v11_core; v11 / v11.1 through search_core
+        sc = ns.get(name)
+        if sc is not None:
+            sc.log_search = lambda rec: captured.append(rec)
     config = {"__raw_path__": main_py}
     games = [tm.read_replay(p) for p in files]
     table = tm.load_table(str(Path(agent_dir) / "card_table.json"))
