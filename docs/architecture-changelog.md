@@ -3,6 +3,33 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-17: v11 submission script `scripts/submit_v11.sh` (`RUN=<step 3a run>`; Railway: Kaggle token, bucket
+  keys, card data): fetches that run's `reports/artifacts`, vendors `move_models/` + `deck_belief.json` into `agent/`
+  with `ft-849.npz` as our policy (`tools/v11_bundle.py vendor`, in the container only), checks the bundle, builds,
+  plays stage 3 (`N_FIRST` 6 vs `first` and `N_RANDOM` 3 vs `random`, two processes side by side,
+  `--fail-on-error`), gates on `tools/v11_bundle.py kenv` (searches scored leaves, 0 leaf and search errors, move
+  models and belief loaded, slowest game ≤ `MAX_GAME_S` 300 s of our time) and submits only then (`SUBMIT=0` stops
+  before). With full search a game may take up to ~240 s, so the gate is roughly 30-60 minutes.
+- 2026-12-17: v11 build ([record](../evals/2026-12-17_v11-build.md)): `scripts/build_submission.sh` runs
+  `tools/v11_bundle.py check` on any folder with `move_policy.py` (the move models in `move_models/`, the deck
+  belief and our deck's policy must ship and load; `ALLOW_NO_MOVE_MODELS=1` for test builds) and prints ms per
+  decision. `tools/v11_bundle.py vendor <artifacts>` copies a step 3a run's `move_models/` and `deck_belief.json`
+  into `agent/` (committed: ids and numbers only). Search time per game rises to a 240 s target, 420 s hard stop.
+- 2026-12-17: v11 step 4 ([strategy](strategy/v11.md) 4.4, [record](../evals/2026-12-17_v11-step4-search.md)):
+  `scripts/turn_search_smoke.sh` (Railway: card data) plays `tools/turn_search_dev` (v9's policy and deck with
+  `agent/turn_search.py` on top, eval only) against `OPP` (`agents/v9`), seeded, `N` (10) matches at `SCALE`
+  (0.3), every decision of ours logged to `logs/turn_search.jsonl`; `tools/turn_search_report.py` prints
+  decisions and searches per game, ms per world and per leaf, branching share, changed moves and errors
+  (`reports/artifacts/turn_search_report.txt`). `MOVE_MODELS_RUN=<run>` fetches step 3a's move models for the
+  opponent's replies. Cost not yet measured: at full budget a game may search up to ~300 s, so 10 matches
+  (~25 games) at scale 0.3 is roughly 20-40 minutes on 8 CPUs.
+- 2026-12-17: v11 step 3b ([strategy](strategy/v11.md) 4.1, 4.2, 4.6): `scripts/chain_tables.sh` (Railway: Kaggle
+  token, card data) rebuilds 600 top daily episodes of 2026-12-13..15 and the 200 of 2026-12-16 into replays under
+  `/tmp/chain-replays` (outside `replays/`: not uploaded, no viewer pages), learns `agent/chain.py`'s tables with
+  `tools/build_chain_tables.py` and scores the chain on 2026-12-16 (step 1's bar). Output
+  `reports/artifacts/chain_tables.json` (numbers and card ids only; committed as `agent/chain_tables.json`, shipped
+  with the agent) and `chain_eval.json`. Roughly 20-40 minutes on 8 CPUs (not yet measured).
+
 - 2026-12-17: v11 step 3a ([strategy](strategy/v11.md) 4.3, 5): `tools/opponent_model.py` (Railway: Kaggle
   token, card table) downloads the newest `--days` daily datasets (the newest served one is the test day), builds
   the deck-belief catalogue and learned rates and trains a move model per field archetype on the other days, and

@@ -57,7 +57,7 @@ class FakeCore:
     def log_search(self, rec):
         self.logs.append(rec)
 
-    def search(self, obs_, deck, cands, base, ours_factory, budget, theirs_fn):
+    def search(self, obs_, deck, cands, base, ours_factory, budget, theirs_fn, **_v11_hooks):
         self.calls.append((list(cands), base))
         if isinstance(self.pick, Exception):
             raise self.pick
@@ -185,7 +185,7 @@ def test_a_new_game_restarts_the_search_clock():
     assert v9._memory["clock"] < 1.0
 
 
-def test_deck_is_the_ogerpon_kangaskhan_toolbox():
-    ids = [int(x) for x in (ROOT / "agent" / "deck.csv").read_text().split()]
+def test_v9_deck_is_the_ogerpon_kangaskhan_toolbox():
+    ids = [int(x) for x in (ROOT / "agents" / "v9" / "deck.csv").read_text().split()]
     assert len(ids) == 60 and ids.count(OGERPON) == 4 and ids.count(KANGASKHAN) == 2
     assert ids == [int(x) for x in (ROOT / "decks" / "ogerpon_kangaskhan.csv").read_text().split()]
