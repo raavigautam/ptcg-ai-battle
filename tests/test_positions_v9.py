@@ -6,6 +6,8 @@ import importlib.util
 import sys
 
 import pytest
+
+pytestmark = pytest.mark.skip(reason="v11.2 replaced v9's policy in agent/ (docs/strategy/v11.2.md)")
 from test_positions import ATTACK, END, ROOT, mon, obs, player
 
 pytest.importorskip("numpy")

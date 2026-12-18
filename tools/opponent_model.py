@@ -397,8 +397,8 @@ def decision_rows(games: list[dict], seat: int, ep: int, team: str, arch, split:
     """Compact policy records (tools/train_deck_policy.py) of one seat's decisions in a match: single
     picks, multi-card picks (target spread over the picked options) and, for multi-card picks with 2+
     allowed counts, a count record (how many cards they took; the pilot's count model learns it)."""
-    import policy_features as pf
     import train_deck_policy as tdp
+    pf = tdp.pf  # v11.2: the feature module tdp was loaded with (POLICY_FEATURES)
     rows = []
     for g, game in enumerate(games):
         for ln in game["lines"]:
@@ -797,9 +797,8 @@ def score_model(path: Path, tests: dict) -> dict:
     """Held-out top-1 / top-3 per test archetype: all decisions, the main step, multi-card sets, pick counts,
     whole turns and ms per decision, for all test seats and split into teams seen / new in training."""
     import numpy as np
-    import policy_model
     import train_deck_policy as tdp
-    model = policy_model.PolicyModel.load(path)
+    model = tdp.policy_model.PolicyModel.load(path)
     res = {}
     for arch, info in tests.items():
         d = load_shards(info["files"])

@@ -8,6 +8,8 @@ import sys
 from types import SimpleNamespace as NS
 
 import pytest
+
+pytestmark = pytest.mark.skip(reason="v11.2 replaced v11's search_core / 2-ply assembly in agent/ (docs/strategy/v11.2.md)")
 from test_positions import ATTACK, END, ROOT, mon, obs, player
 
 pytest.importorskip("numpy")

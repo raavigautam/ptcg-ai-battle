@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-18 (`scripts/build_v11_2.sh`: train the value model and chain tables, stage 3, submit in one run); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
+Last updated: 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
 
 ## 1. Why it's built this way
 

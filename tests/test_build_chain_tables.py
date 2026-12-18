@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "agent"))
 import build_chain_tables as bct
+import cards as vf  # v11.2: the chain reads cards through agent/cards.py
 import chain
 import test_chain as tc
-import value_features as vf
 
 PLAY = {"type": 7, "index": 0, "area": 2}
 ATTACK = {"type": 13, "attackId": 1}

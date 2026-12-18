@@ -1,46 +1,64 @@
 #!/usr/bin/env bash
-# v11.2 (docs/strategy/v11.2.md): train our deck's value model and the chain's tables from daily leaderboard
-# data, put them in agent/, gate on stage 3 in Kaggle's engine, then submit. Railway only (Kaggle token,
-# bucket keys, card data). Owner's go-ahead given 2026-12-18; no A/B by the owner's call.
-#   ANCHORS (849: Mega Lopunny ex)  DAYS (7)  TOP (0.5)  EXTRACT_MIN (60): value-model data
-#   chain tables: TRAIN_DATES / TEST_DATE / TRAIN_EPISODES / TEST_EPISODES (scripts/chain_tables.sh defaults)
+# v11.2 (docs/strategy/v11.2.md): train every learned part on the v11 encoder from leaderboard data only (Kaggle's
+# daily datasets of top players' games), put it in agent/, gate on stage 3 in Kaggle's engine, submit. Railway only
+# (Kaggle token, bucket keys, card data). Owner's go-ahead 2026-12-18; no evals or A/B by the owner's call.
+# Order (each step reads the one before): chain tables -> v11 value model (its features read the chain's tables)
+# -> chain win blend refitted on the value model -> v11 move models (their option features read the tables).
+#   DAYS (4) EPISODES (2000) TOP_FRAC (0.3): games for the chain and the value model
+#   MOVE_DAYS (8) GEN_SEATS (2000) GEN_HIDDEN (256,128,64) TRAIN_SEATS (300) FIELD_K (10): move models
 #   N_FIRST (6) N_RANDOM (3) MAX_GAME_S (300): stage 3;  SUBMIT (1): 0 = everything but the submit;  MSG
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ANCHORS=${ANCHORS:-849}; DAYS=${DAYS:-7}; TOP=${TOP:-0.5}; EXTRACT_MIN=${EXTRACT_MIN:-60}
+DAYS=${DAYS:-4}; EPISODES=${EPISODES:-2000}; TOP_FRAC=${TOP_FRAC:-0.3}
+MOVE_DAYS=${MOVE_DAYS:-8}; GEN_SEATS=${GEN_SEATS:-2000}; GEN_HIDDEN=${GEN_HIDDEN:-256,128,64}
+TRAIN_SEATS=${TRAIN_SEATS:-300}; FIELD_K=${FIELD_K:-10}
 N_FIRST=${N_FIRST:-6}; N_RANDOM=${N_RANDOM:-3}; MAX_GAME_S=${MAX_GAME_S:-300}; SUBMIT=${SUBMIT:-1}
-MSG=${MSG:-"v11.2: chain tables + Mega Lopunny ex value model (v11.1 + trained leaf)"}
-NAME=lopunny_value
+MSG=${MSG:-"v11.2: every learned part v11-native (v11 encoder, value model, chain tables, move models)"}
+WORK=${WORK:-/tmp/v11_2}
+ART=reports/artifacts
 
 python tools/build_card_table.py
+rm -f agent/v11_value.npz agent/chain_tables.json
 
-echo "=== 1. value model on our deck's positions (anchors $ANCHORS, $DAYS days, top $TOP)"
-python tools/extract_value_features.py --whole-day --days "$DAYS" --episodes 100000 --top-frac "$TOP" \
-  --bucket-games 0 --anchors "$ANCHORS" --name "$NAME" --max-minutes "$EXTRACT_MIN"
-./scripts/checkpoint.sh || true
-python tools/train_value_model.py "logs/value_data/$NAME.npz" --groups g1,g4 --baseline agent/value_weights.npz
-[[ -s reports/artifacts/value_weights.npz ]] || { echo "no value_weights.npz written"; exit 1; }
-cp reports/artifacts/value_weights.npz agent/value_weights.npz
+echo "=== 1. top players' games as replays ($DAYS days, $EPISODES episodes, top $TOP_FRAC)"
+python tools/daily_turns.py --days "$DAYS" --episodes "$EPISODES" --top-frac "$TOP_FRAC" --no-keep-input \
+  --out "$WORK/games"
+
+echo "=== 2. chain tables (first pass: no value model yet)"
+python tools/build_chain_tables.py --train "$WORK/games" --out "$ART/chain_tables.json" --report "$ART/chain_eval.json"
+cp "$ART/chain_tables.json" agent/chain_tables.json
+
+echo "=== 3. v11 value model (win + prizes over the next two turns)"
+python tools/train_v11_value.py "$WORK/games" --out "$ART/v11_value.npz"
+cp "$ART/v11_value.npz" agent/v11_value.npz
 ./scripts/checkpoint.sh || true
 
-echo "=== 2. chain tables (win blend fitted on the new value model)"
-./scripts/chain_tables.sh
-[[ -s reports/artifacts/chain_tables.json ]] || { echo "no chain_tables.json written"; exit 1; }
-cp reports/artifacts/chain_tables.json agent/chain_tables.json
-# chain.tables() silently ignores a file whose feature list differs: fail here instead of shipping placeholders
+echo "=== 4. chain tables refitted with the v11 value model in the win blend"
+python tools/build_chain_tables.py --train "$WORK/games" --out "$ART/chain_tables.json" --report "$ART/chain_eval.json"
+cp "$ART/chain_tables.json" agent/chain_tables.json
 python - <<'PY'
 import json, sys
 sys.path.insert(0, "agent")
-import chain
+import chain, v11_value
 raw = json.load(open("agent/chain_tables.json"))
 assert raw.get("features") == chain.FEATURES, "chain_tables.json features differ from agent/chain.py"
+assert raw.get("blend"), "no value-model blend fitted"
 t = chain.tables()
-print(f"chain tables loaded: wall {len(t['_wall'])} cards, gust {len(t['_gust'])}, switch {len(t['_switch'])},"
-      f" keys {sorted(k for k in raw if k in chain.DEFAULT_TABLES)}")
+assert v11_value.get() is not None, "agent/v11_value.npz doesn't load"
+print(f"chain tables loaded: wall {len(t['_wall'])} cards, gust {len(t['_gust'])}, switch {len(t['_switch'])}; "
+      f"blend {raw['blend']}")
 PY
-sha256sum agent/value_weights.npz agent/chain_tables.json
+./scripts/checkpoint.sh || true
 
-echo "=== 3. bundle, stage 3 in Kaggle's engine"
+echo "=== 5. v11 move models (generalist + one fine-tune per field deck, ours included)"
+POLICY_FEATURES=v11_features python tools/opponent_model.py --days "$MOVE_DAYS" --half-life 7 \
+  --train-seats "$TRAIN_SEATS" --test-seats 20 --eval-episodes 50 --gen-seats "$GEN_SEATS" --gen-test-seats 100 \
+  --gen-hidden "$GEN_HIDDEN" --gen-epochs 15 --finetune --episode-half all --held-out none --field-k "$FIELD_K"
+python tools/v11_bundle.py vendor "$ART"
+./scripts/checkpoint.sh || true
+sha256sum agent/v11_value.npz agent/chain_tables.json agent/policy_weights.npz
+
+echo "=== 6. bundle, stage 3 in Kaggle's engine"
 python tools/v11_bundle.py check
 ./scripts/build_submission.sh
 export SEARCH_SMOKE_LOG=logs/kenv.jsonl

@@ -152,15 +152,17 @@ def test_transpositions_are_scored_once_per_world():
     assert info["cache_hits"] >= 1 and info["leaves"] < info["lines"]
 
 
-def test_long_replies_switch_to_the_generic_policy():
+def test_long_replies_stop_at_the_move_model_cap():
+    # v11.2: no generic player; past REPLY_MODEL_STEPS the line stops and the leaf is scored there
     ts = setup(lambda h: 0.5, reply=20)
+    ts.REPLY_MODEL_STEPS = 12
     calls = []
     ctx = make_ctx(leaf=lambda h: 0.5, theirs_for=lambda deck: (lambda d: calls.append(1) or [0]))
     ts.WIDTH = 1
     ts.MAX_WORLDS = 1
     _, info = ts.decide(obs_root(), ctx, 1.0)
     lines = info["lines"] - info["cache_hits"]
-    assert len(calls) == ts.REPLY_MODEL_STEPS * lines and info["reply_generic"] == (20 - ts.REPLY_MODEL_STEPS) * lines
+    assert len(calls) == 12 * lines and info["reply_generic"] == lines
 
 
 def test_terminal_leaves_score_the_result():
@@ -277,7 +279,7 @@ def test_candidates_rotate_after_the_default():
     assert [w[0] for w in worlds] == [0, 0, 0] and [w[1] for w in worlds] == [1, 2, 3]
 
 
-def test_our_model_plays_only_the_first_steps_of_our_turn():
+def test_our_model_plays_every_step_and_branches_only_early():
     ts = setup(lambda h: 0.5, depth=6)
     ts.WIDTH = 1
     ts.MAX_WORLDS = 1
@@ -285,8 +287,8 @@ def test_our_model_plays_only_the_first_steps_of_our_turn():
     calls = []
     ctx = make_ctx(leaf=lambda h: 0.5, ours=lambda d: calls.append(1) or [0])
     _, info = ts.decide(obs_root(), ctx, 1.0)
-    # each line: 5 of our decisions after the root, 2 by the model, 3 generic
-    assert info["ours_generic"] == 3 * len(info["cands"]) and len(calls) == 2 * len(info["cands"])
+    # each line: 5 of our decisions after the root, all by the model; 3 past the branching limit
+    assert info["ours_generic"] == 3 * len(info["cands"]) and len(calls) == 5 * len(info["cands"])
     assert info["policy_ms"] >= 0 and info["step_ms"] >= 0
 
 
