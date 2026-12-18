@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
+Last updated: 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset per analysis, §6.5); 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
 
 ## 1. Why it's built this way
 
@@ -213,6 +213,16 @@ decisions, match by match, to a fresh copy of `agent/` at full budget (one match
 candidates and means, the chain's forecast per turn joined with what happened) and an interactive page
 `reports/artifacts/model_replay/<name>.html` (`tools/model_replay_view.py`: numbers and move kinds only, no card
 data). End the `RUN_CMD` with `python railway/upload_results.py checkpoint "$RUN_ID"` to print the page's private link.
+
+**The Trainer Lab's permanent link.** The owner keeps one link for every analysis: the Claude artifact **Trainer Lab**
+(slug `5a3fc51f-a10f-40c0-9228-7ec87e20319d`, https://claude.ai/artifact/C9NaDGJteVXtBdxp2nTYRJ, private to the owner).
+It is the same page with a dataset picker: `index.html` + `lab.js` + `datasets.json` + one `data/<id>.json` per analysis
+(numbers and move kinds only, no card data, so it may live outside the bucket). To add an analysis: download the run's
+`model_replay/*.html` (or `.jsonl`) from its private link, `python tools/model_replay_view.py <file> --lab reports/lab
+--id <id> --label "<picker name>" --note "<line>"` (keep the earlier `reports/lab/data/` files; if the folder is gone,
+rebuild each dataset from its page, which embeds its data), then republish the artifact from files in patch mode with
+the new `data/<id>.json`, `datasets.json`, and `index.html` / `lab.js` if the page changed. The replay viewer (card
+names) stays on private 7-day bucket links.
 
 ### 6.6 Strategy review (Gemini)
 

@@ -48,3 +48,19 @@ def test_worlds_report_counts_paired_worlds():
             {"multi": True, "context": 8, "turn_search": {"worlds": 1, "pairs": {"1": 1}}}]
     out = mr.worlds_report(recs)
     assert out["main"] == {"calls": 3, "ran": 2, "paired2": 0.5} and out["multi"]["paired2"] == 0.0
+
+
+def test_lab_keeps_every_dataset(tmp_path):
+    import model_replay_view as v
+    src = tmp_path / "r.jsonl"
+    src.write_text(json.dumps({"episode": 1, "game": 0, "turn": 3, "won": True, "match_won": True, "context": 0,
+                               "multi": False, "options": 2, "played": [0], "now": [0]}) + "\n")
+    lab = tmp_path / "lab"
+    v.lab(str(lab), str(src), "a", "first")
+    v.build(str(src))
+    (tmp_path / "page.html").write_text(v.build(str(src)))
+    v.lab(str(lab), str(tmp_path / "page.html"), "b", "second")
+    m = json.loads((lab / "datasets.json").read_text())
+    assert [x["id"] for x in m["sets"]] == ["a", "b"] and m["default"] == "b"
+    assert "const D=window.__D;" in (lab / "lab.js").read_text() and "__DATA__" not in (lab / "lab.js").read_text()
+    assert 'id="dsPick"' in (lab / "index.html").read_text()

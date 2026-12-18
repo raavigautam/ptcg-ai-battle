@@ -57,11 +57,72 @@ def build(path: str) -> str:
     return TEMPLATE.replace("__DATA__", blob)
 
 
+def load_data(path: str) -> dict:
+    """The page's data from a model_replay .jsonl, or from a page this tool built earlier (its embedded JSON)."""
+    if path.endswith(".html"):
+        text = Path(path).read_text()
+        i = text.index("const D=") + len("const D=")
+        j = text.index(";\nconst $=", i)
+        return json.loads(text[i:j])
+    with open(path) as fh:
+        recs = [json.loads(x) for x in fh if x.strip()]
+    return {"source": Path(path).name, "competition": COMPETITION, "option": OPTION, "context": CONTEXT,
+            "d": [compact(r) for r in recs]}
+
+
+LOADER = """<script>
+(async()=>{const src=document.getElementById("src"),pick=document.getElementById("dsPick");
+ try{const m=await(await fetch("datasets.json",{cache:"no-store"})).json();const want=location.hash.slice(1);
+  const ds=m.sets.find(x=>x.id===want)||m.sets.find(x=>x.id===m.default)||m.sets[0];
+  for(const x of m.sets){const o=document.createElement("option");o.value=x.id;o.textContent=x.label;o.selected=x===ds;pick.appendChild(o)}
+  pick.onchange=()=>{location.hash=pick.value};addEventListener("hashchange",()=>location.reload());
+  src.textContent="loading "+ds.label+"…";const d=await(await fetch(ds.file)).json();d.source=ds.note||ds.label;window.__D=d;
+  const s=document.createElement("script");s.src="lab.js";document.body.appendChild(s)}
+ catch(e){src.textContent="could not load the data: "+e.message}})()
+</script></body></html>"""
+
+
+def lab(folder: str, add: str, ds_id: str, label: str, note: str = "") -> None:
+    """A Trainer Lab that keeps every analysis: index.html + lab.js (the same page) + datasets.json + data/<id>.json.
+    Adding a dataset writes its data file and its manifest entry (replacing one with the same id); the newest is
+    the default. Publish the folder as one artifact so its link stays the same (docs/architecture.md 6.5)."""
+    d = Path(folder)
+    (d / "data").mkdir(parents=True, exist_ok=True)
+    data = load_data(add)
+    (d / "data" / f"{ds_id}.json").write_text(json.dumps(data, separators=(",", ":")))
+    mpath = d / "datasets.json"
+    m = json.loads(mpath.read_text()) if mpath.exists() else {"sets": []}
+    m["sets"] = [x for x in m["sets"] if x["id"] != ds_id] + [
+        {"id": ds_id, "label": label, "note": note or label, "file": f"data/{ds_id}.json", "decisions": len(data["d"])}]
+    m["default"] = ds_id
+    mpath.write_text(json.dumps(m, indent=1))
+    head, script = TEMPLATE.split("<script>\nconst D=__DATA__;", 1)
+    script = "const D=window.__D;" + script.rsplit("</script>", 1)[0]
+    head = head.replace("<title>Trainer Lab · model vs match</title>", "<title>Trainer Lab</title>\n"
+                        '<meta name="claude:search" content="Trainer Lab: a dashboard for debugging a card-game AI\'s '
+                        "leaderboard matches. Pick a dataset, then compare the agent's forecasts with what happened, "
+                        'browse fault cards, replay matches turn by turn and read the miss log. Dark stadium theme.">')
+    head = head.replace('<small id="src"></small></div>', '<small id="src"></small>'
+                        '<select id="dsPick" aria-label="dataset"></select></div>')
+    head = head.replace("</style>", "#dsPick{margin-left:10px;font:inherit;color:var(--ink);background:var(--night2);"
+                        "border:1px solid var(--faint);border-radius:8px;padding:6px 8px;min-height:36px}</style>")
+    (d / "index.html").write_text(head + LOADER)
+    (d / "lab.js").write_text(script)
+    print(f"Trainer Lab in {d}: {[x['id'] for x in m['sets']]}, default {ds_id}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("jsonl")
+    ap.add_argument("jsonl", help="model_replay .jsonl (or, with --lab, a page this tool built)")
     ap.add_argument("-o", "--out", default="")
+    ap.add_argument("--lab", default="", help="add the data to the multi-dataset Trainer Lab in this folder")
+    ap.add_argument("--id", default="", help="--lab: dataset id (letters, digits, hyphens)")
+    ap.add_argument("--label", default="", help="--lab: name shown in the picker")
+    ap.add_argument("--note", default="", help="--lab: line shown next to the title")
     args = ap.parse_args()
+    if args.lab:
+        lab(args.lab, args.jsonl, args.id or Path(args.jsonl).stem, args.label or args.id, args.note)
+        return 0
     out = Path(args.out or ROOT / "reports" / "artifacts" / "model_replay" / f"{Path(args.jsonl).stem}.html")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build(args.jsonl))
