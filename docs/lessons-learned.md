@@ -14,6 +14,14 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Game and agent
 
+- **2026-12-18 · sub-v11's whole-turn search never ran on the ladder, and no check could see it.** Re-running
+  the agent on its leaderboard positions found 94% of turn searches finished zero worlds in their ~3.3 s budget
+  (a world plays ~10 candidates through our 30-decision turn and their reply, and a cut world is dropped), so the
+  policy played alone. Stage 3 counted "871 searched" against `first` and `random`, whose short games let worlds
+  finish; "searched" counted calls, not completed worlds. Now: a search is checked on real ladder positions
+  (`tools/model_replay.py`) for worlds completed per call before it ships, and a counter is read for what it
+  counts. ([analysis](../evals/error_analysis/2026-12-18_sub-v11-leaderboard.md))
+
 - **2026-12-18 · v11 shipped a leaf that reads almost every position as won.** With step 3b's tables not
   trained, the chain's win chance was the value model, never trained on Mega Lopunny ex games. On sub-v11's
   leaderboard games it said 96% where we won 60% (half of all turn starts), AUC 0.63 on turns 1-6. A search

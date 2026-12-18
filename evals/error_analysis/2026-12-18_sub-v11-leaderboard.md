@@ -78,12 +78,59 @@ forecast vs result, a turn-by-turn battle replay with each decision's search). P
 `python tools/build_card_table.py && python tools/kaggle_episodes.py 60040664 --keep-input && python tools/model_replay.py replays/*kaggle-ladder-60040664 && python railway/upload_results.py checkpoint "$RUN_ID"`
 (~1.5 h on 8 CPUs at full budget).
 
+## The re-run: what the agent's own model said (run `20261218-082350_094c596c-6683-4d`)
+
+`tools/model_replay.py` on commit `7a83a52`: all 77 matches so far (188 games, 13,837 of our decisions) fed to
+`agent/` at full budget, ~1 h 40 min on 8 CPUs, 0 errors. Every decision had its search input. Seconds per decision:
+mean 3.0, p95 5.1, max 7.9. Interactive page: Trainer Lab, private link printed by the run (valid 7 days).
+
+**The re-run reproduces the games.** It picks the move played on Kaggle on 81% of main-step decisions, 86% of other
+single picks and 93% of multi-card picks (the rest are near-ties in the sampled searches and the policy's ranking).
+
+**The whole-turn search is a no-op on the ladder.** It was called on 98% of main-step decisions, then:
+
+| Outcome of a turn search (12,732 calls) | Count |
+|---|---|
+| No world completed in its budget (median 3.3 s): the policy's move is played | **11,950 (94%)** |
+| 1 world | 432 |
+| 2+ worlds | 127 |
+| One candidate only | 223 |
+
+It changed the policy's move on **0.1%** of decisions. A world plays every candidate (up to ~10) to the end of our turn
+with our policy and then the opponent's whole reply, and a world cut off by the deadline is dropped whole. Mega
+Lopunny ex turns run to 30+ decisions, so one world costs more than the budget. With the search failing, its time is
+gone and v9's 2-ply search doesn't run either. **sub-v11 played as ft-849's policy alone, spending ~3 s per decision
+for nothing.** The stage 3 check (871 searches with leaves) was against `first` and `random`, whose games are short.
+
+**The chain's forecasts at the start of each of our turns** (1,219 turns; fit-free chain, so win = value model):
+
+| | Forecast | Happened | Brier |
+|---|---|---|---|
+| Win (all turns) | 0.67 | 0.45 | **0.280** (a constant 0.45 scores 0.248) |
+| Win, lost games | 0.55 | 0 | 0.429 |
+| Knockout this turn | 0.22 | 0.35 | 0.216 (constant 0.227) |
+| Knockout, won games | 0.26 | 0.52 | |
+| Prizes this turn | 0.32 | 0.50 | |
+| Damage this turn | 34 | 68 | |
+| Their reply's prizes | 0.67 | 0.54 | |
+
+- The win forecast is worse than a constant. In lost games it stays above a coin flip on average.
+- The attack layer under-forecasts our offence by about half (damage, prizes, knockouts in won games). It also
+  misses walls: in ep130993807 g1 Fan Rotom attacked a Kyogre with 30 HP left seven turns in a row for 0 damage
+  while the chain forecast a knockout at 82–92% and a win at 98–100%. That game was lost on prizes.
+- Their reply is read about right in lost games (0.78 vs 0.78) and over-forecast in won games (0.53 vs 0.23).
+
 ## Leads for v12 (owner's call; each needs its test before code)
 
+0. **Make the whole-turn search finish worlds** (it is the plan's centre and it did nothing on the ladder): cap a
+   world's cost (fewer candidates, a step cap on our turn's completion and on the reply, score partial worlds on
+   the candidates both finished), or spend more of the 600 s. Test harness ready: `model_replay.py` on these
+   positions, bar = worlds completed per search (e.g. 3+ on 90% of main-step decisions) inside the time limit;
+   then an A/B against the policy alone.
 1. **Lucario matchup** (20 of 93 losses, the field's most played deck): check the weakness in the card data;
    then either a deck change aimed at it, or play that avoids giving 3-prize knockouts (non-ex attackers in
    front, bench Lopunny only when it can attack). Measure on Lucario games only.
-2. **Train the leaf for our deck**: step 3b's chain tables and a value model on Mega Lopunny ex games
+2. **Train the leaf and the attack layer for our deck** (worse than a constant on win; damage at half): step 3b's chain tables and a value model on Mega Lopunny ex games
    (`scripts/chain_tables.sh`, agent half), judged by calibration per phase on held-out Lopunny games
    (bar: the 0.8–1.0 bin within 10 points of its forecast). The likeliest reason the search adds little.
 3. **Going second** (39% vs 57%): the first-turn plan for the second seat.
