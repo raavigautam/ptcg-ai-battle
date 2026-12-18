@@ -107,7 +107,8 @@ def main(paths: list[str]) -> int:
         with open(p) as f:
             recs += [json.loads(ln) for ln in f if ln.strip()]
     searches = [r for r in recs if r.get("kind") == "search"]
-    recs = [r for r in recs if r.get("kind") != "search"]
+    # probe records only: turn_search's records (v11) share the log and are reported by turn_search_report.py
+    recs = [r for r in recs if r.get("kind") != "search" and "rollout_ms" in r]
     if searches:
         report_searches(searches)
     if not recs:

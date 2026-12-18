@@ -39,7 +39,8 @@ python tools/turn_search_report.py "$SEARCH_SMOKE_LOG" || true
 
 if [[ "$SUBMIT" == "1" ]]; then
   ./scripts/submit.sh "$MSG"
-  kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground | head -6
+  # || true: head closes the pipe early, and pipefail would fail a run whose submit succeeded
+  kaggle competitions submissions -c the-pokemon-company-ptcg-ai-battle-challenge-playground | head -6 || true
 else
   echo "SUBMIT=0: gates passed, not submitting"
 fi

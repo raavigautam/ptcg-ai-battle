@@ -3,6 +3,10 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-18: sub-v11 submitted with `RUN=20261217-210132_587a9bd1-6d87-48 ./scripts/submit_v11.sh` (run
+  `20261218-024705_d659ee92-5928-44`, ~43 minutes). The listing after the submit (`kaggle … submissions | head -6`) no
+  longer fails the run under `pipefail` (`|| true`); `tools/search_smoke_report.py` skips turn_search records.
+
 - 2026-12-17: v11 submission script `scripts/submit_v11.sh` (`RUN=<step 3a run>`; Railway: Kaggle token, bucket
   keys, card data): fetches that run's `reports/artifacts`, vendors `move_models/` + `deck_belief.json` into `agent/`
   with `ft-849.npz` as our policy (`tools/v11_bundle.py vendor`, in the container only), checks the bundle, builds,
