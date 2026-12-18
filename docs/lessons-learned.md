@@ -68,6 +68,11 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Engine and Kaggle
 
+- **2026-12-18 · No card art ships with the competition; don't copy it from the viewer Kaggle links to.**
+  `kaggle-environments`' cabt package has no images: its visualizer posts the replay to ptcgvis.heroz.jp, which
+  draws cards from its own image folder and asks visitors not to reprint its images. Now: our pages link to Kaggle's
+  episode viewer for card art and never embed or copy the images.
+
 - **2026-12-17 · Kaggle's daily replays keep the search input; I had written that they didn't.** Step 1's
   first record said the gap to top players needed positions "Kaggle replays don't carry", unchecked:
   `games_from_env` dropped `search_begin_input` before anyone looked. The first daily run found it on 100%

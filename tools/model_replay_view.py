@@ -24,6 +24,9 @@ OPTION = {0: "number", 1: "yes", 2: "no", 3: "card", 4: "tool", 5: "energy card"
 CONTEXT = {0: "main", 1: "setup active", 2: "setup bench", 3: "switch", 4: "to active", 5: "to bench",
            7: "to hand", 8: "discard", 22: "attach to", 21: "attach from", 35: "attack", 41: "go first",
            42: "mulligan", 43: "activate"}
+# Card art is not embedded: the replay viewer Kaggle links to asks not to reprint its images, so each
+# match links to Kaggle's own episode viewer instead.
+COMPETITION = "the-pokemon-company-ptcg-ai-battle-challenge-playground"
 KEEP_TS = ("cands", "means", "chosen", "changed", "worlds", "diff", "se", "errors", "skipped", "budget", "ms")
 
 
@@ -49,7 +52,7 @@ def compact(r: dict) -> dict:
 def build(path: str) -> str:
     with open(path) as fh:
         recs = [json.loads(x) for x in fh if x.strip()]
-    data = {"source": Path(path).name, "option": OPTION, "context": CONTEXT, "d": [compact(r) for r in recs]}
+    data = {"source": Path(path).name, "competition": COMPETITION, "option": OPTION, "context": CONTEXT, "d": [compact(r) for r in recs]}
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     return TEMPLATE.replace("__DATA__", blob)
 
@@ -176,6 +179,7 @@ svg text{fill:var(--dim);font:10px var(--mono)}
 .gtabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .gtab{border:1px solid rgba(255,255,255,.12);background:none;border-radius:10px;padding:5px 10px;cursor:pointer;font-size:12px}
 .gtab.on{background:var(--ink);color:var(--night)}
+.watch{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:10px;background:var(--light);color:#1d1a14;font-weight:700;font-size:12px;text-decoration:none}
 .race{display:grid;grid-template-columns:70px 1fr;gap:6px 10px;align-items:center;margin:4px 0 10px;font:600 11px var(--mono);color:var(--dim)}
 .prizes{display:flex;gap:5px}.prize{width:22px;height:30px;border-radius:4px;background:linear-gradient(135deg,#2c3a7a,#1a2150);border:2px solid #c9a93a;transition:transform .4s}
 .prize.taken{transform:rotateY(180deg);background:#f4f1e8;border-color:var(--light);box-shadow:0 0 10px var(--light)}
@@ -374,6 +378,8 @@ function battle(){const gt=$("#gtabs");gt.innerHTML="";$("#track").innerHTML="";
  const games=[...new Set(D.d.filter(r=>r.e==S.ep).map(r=>r.g))].sort((a,b)=>a-b);if(S.game==null||!games.includes(S.game))S.game=games[0];
  for(const g of games){const w=D.d.find(r=>r.e==S.ep&&r.g==g).w;const b=document.createElement("button");b.className="gtab"+(g==S.game?" on":"");
   b.innerHTML=`Game ${g+1} <span style="color:${g==S.game?"inherit":w?"var(--grass)":"var(--psy)"}">${w?"won":"lost"}</span>`;b.onclick=()=>{S.game=g;S.turn=null;battle()};gt.appendChild(b)}
+ if(/^\d+$/.test(S.ep)){const a=document.createElement("a");a.className="watch";a.target="_blank";a.rel="noopener";
+  a.href=`https://www.kaggle.com/competitions/${D.competition}/leaderboard?dialog=episodes-episode-${S.ep}`;a.textContent="▶ Watch with card art on Kaggle";gt.appendChild(a)}
  const T0=all.filter(t=>t.e==S.ep&&t.g==S.game).sort((a,b)=>a.t-b.t);
  let us=0,them=0;const upto=S.turn??Infinity;for(const t of T0){if(t.t<=upto){us+=t.a.prizes_taken||0;them+=(t.a.prizes_lost||0)+(t.a.reply_prizes||0)}}
  $("#pz0").innerHTML=[...Array(6)].map((_,i)=>`<div class="prize${i<us?" taken":""}"></div>`).join("");
