@@ -17,9 +17,9 @@ One world (hidden cards guessed once, `search_begin` once):
    (`ctx.theirs_for(deck)`), and our side with `ctx.ours` where the horizon covers it, to the start of
    our next turn, then scores the leaf with `ctx.leaf` (the chain, or the value model): "win" is the
    objective. A decided game scores 1 / 0.5 / 0. Their move model plays only the first
-   `REPLY_MODEL_STEPS` decisions of the reply (it costs ~3 ms a call); the generic policy the rest.
+   `REPLY_MODEL_STEPS` decisions of the reply (v11.2: the whole reply; past the cap the line stops and is scored).
 4. A candidate's value in the world is its best completion; its value overall the mean over worlds.
-   Our policy model plays the first `OURS_MODEL_STEPS` of our decisions after the root, generic the rest.
+   Our policy model plays every decision of ours; the first `OURS_MODEL_STEPS` after the root may branch.
 
 v11.1: a world cut by the deadline keeps the candidates it finished (sub-v11 dropped the whole world, and on
 the ladder 94% of searches finished none). The default is played first in every world, the other
@@ -49,10 +49,14 @@ import os
 import random
 import time
 
-try:  # agent/search_core.py: the engine handle, hidden-card helpers, generic policy, value leaves
-    import search_core
+try:  # v11.2: agent/v11_core.py, the engine handle and hidden-card helpers (plumbing)
+    import v11_core as search_core
 except ImportError:  # pragma: no cover - only without the agent folder on sys.path
     search_core = None
+try:  # v11.2: the v11 value model, the leaf when ctx.leaf is missing
+    import v11_value
+except ImportError:  # pragma: no cover - CI without numpy
+    v11_value = None
 
 api = getattr(search_core, "api", None)
 
@@ -76,10 +80,10 @@ Z = 1.0  # ... and this many standard errors of the paired difference
 MIN_SWITCH_WORLDS = 2
 GRACE_S = 0.5  # a leaf's reply may overrun the deadline by at most this much
 # The big move models cost ~3 ms a decision (step 3a, 2026-12-17) and a reply is 15-40 decisions: their
-# first REPLY_MODEL_STEPS decisions after our turn use their move model, the rest the generic policy
+# first REPLY_MODEL_STEPS decisions after our turn use their move model; past it the line stops (v11.2)
 # (cheap; it plays out what is left and attacks with the last attack offered).
-REPLY_MODEL_STEPS = 6
-OURS_MODEL_STEPS = 10  # our decisions after the root played by our policy model (the generic one after)
+REPLY_MODEL_STEPS = 40  # v11.2: their v11 move model plays the whole reply (stopping early would hide their attack)
+OURS_MODEL_STEPS = 10  # our decisions after the root that may branch (past it: the policy's move only)
 
 _rng = random.Random()
 LAST_PLAN: dict = {}
@@ -111,10 +115,8 @@ def _first(select: dict) -> list[int]:
 
 
 def _generic(d: dict) -> list[int]:
-    try:
-        return search_core.generic_choice(d)
-    except Exception:  # noqa: BLE001
-        return _first(d["select"])
+    """v11.2: no generic rule player; a policy that fails plays the first legal answer."""
+    return _first(d["select"])
 
 
 def turn_player(cur: dict):
@@ -264,20 +266,19 @@ def _opp_deck(obs: dict, ctx, my_deck: list[int], rng) -> list[int]:
             pass
     cur = obs["current"]
     me = cur["yourIndex"]
-    seen = search_core.seen_counts(cur, 1 - me, me)
-    return search_core.opponent_deck(seen, my_deck, search_core.load_prior(), rng)
+    return search_core.fallback_opp_deck(search_core.seen_counts(cur, 1 - me, me), my_deck)
 
 
 # ---------------------------------------------------------------- leaves
 def default_leaf(d: dict, me: int) -> dict:
-    """Without ctx.leaf: the value model's win chance, or v7's heuristic squashed to 0..1."""
-    model = search_core.leaf_model()
+    """Without ctx.leaf: the v11 value model's win chance, else a coin flip."""
+    model = v11_value.get() if v11_value is not None else None
     if model is not None:
         try:
             return {"win": float(model.value(d, me))}
-        except Exception:  # noqa: BLE001, S110 - a model failure falls back to the heuristic
+        except Exception:  # noqa: BLE001, S110 - a model failure scores the leaf as even
             pass
-    return {"win": 1.0 / (1.0 + math.exp(-search_core.heuristic(d, me) / 400.0))}
+    return {"win": 0.5}
 
 
 class _Search:
@@ -318,10 +319,10 @@ class _Search:
         return ch
 
     def our_options(self, d: dict, branch: bool, model: bool = True) -> list[list[int]]:
-        if not model:
-            self.stats["ours_generic"] += 1
-            return [self._ask(_generic, d)]
         greedy = self._ask(self.ours, d)
+        if not model:  # past OURS_MODEL_STEPS: the policy's move, no branching
+            self.stats["ours_generic"] += 1
+            return [greedy]
         sel = d["select"]
         if not branch or self.width < 2 or sel["maxCount"] != 1 or len(sel["option"]) < 2:
             return [greedy]
@@ -411,9 +412,9 @@ class _Search:
                 policy = self.ours
             elif theirs_model < REPLY_MODEL_STEPS:
                 policy, theirs_model = self.theirs, theirs_model + 1
-            else:
-                policy = _generic
+            else:  # v11.2: the reply stops at the move-model cap; the chain scores this position
                 self.stats["reply_generic"] += 1
+                break
             st = self.step(st, self._ask(policy, d))
         out = self.score(st)
         if key is not None:

@@ -66,9 +66,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "agent"))
 
+import importlib
+
 import numpy as np
-import policy_features as pf
-import policy_model
+
+# v11.2: POLICY_FEATURES=v11_features trains on the v11 encoder with agent/v11_move_model.py's loader
+_FEATURES = os.environ.get("POLICY_FEATURES", "policy_features")
+pf = importlib.import_module(_FEATURES)
+policy_model = importlib.import_module("v11_move_model" if _FEATURES == "v11_features" else "policy_model")
 
 DATA_DIR = ROOT / "logs" / "policy_data"
 OUT = ROOT / "reports" / "artifacts"

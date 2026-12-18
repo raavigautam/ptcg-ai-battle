@@ -7,23 +7,23 @@ generic.npz, from tools/opponent_model.py's agent-half run). Needs agent/card_ta
 
     mp = MovePolicy(folder)            # None-safe: a missing index gives a policy that plays generic
     mp.choose(obs, deck)               # obs: the acting player's observation dict; deck: their 60 ids
-    mp.policy_for(deck)                # obs -> choice, for search_core.rollout's opponent side
+    mp.policy_for(deck)                # obs -> choice, for the whole-turn search's opponent side
 
 A deck plays its main attacker's model from index.json, else generic.npz. Single pick: top option.
-Multi-card pick: the count model's k (else as many as generic_choice takes), then the top k. Anything
-the model doesn't cover, or any failure: search_core.generic_choice.
+Multi-card pick: the count model's k (else minCount), then the top k. Anything the model doesn't cover, or
+any failure: the first legal answer (v11.2: no generic rule player).
 """
 
 import json
 import os
 
-try:
-    import policy_features as pf
-    import policy_model
-    import value_features as vf
-except ImportError:  # numpy missing (CI): every choice is generic
+try:  # v11.2: the v11 encoder and move-model loader
+    import cards as vf
+    import v11_features as pf
+    import v11_move_model as policy_model
+except ImportError:  # numpy missing (CI): every choice is the first legal answer
     pf = policy_model = vf = None
-import search_core
+import v11_core
 
 
 def main_attacker(deck) -> int | None:
@@ -79,16 +79,16 @@ class MovePolicy:
                         return [order[0]]
                     k = m.count(obs)
                     if not (isinstance(k, int) and sel["minCount"] <= k <= min(sel["maxCount"], len(sel["option"]))):
-                        k = len(search_core.generic_choice(obs))
+                        k = len(v11_core.first_legal(sel))
                     return order[:k]
             except Exception:  # noqa: BLE001 - a model failure plays the generic choice
                 self.errors += 1
-        return search_core.generic_choice(obs)
+        return v11_core.first_legal(sel)
 
     def policy_for(self, deck):
         """A rollout policy (obs -> choice) for one player's deck."""
         deck = list(deck)
 
         def policy(obs):
-            return self.choose(search_core.to_dict(obs), deck)
+            return self.choose(v11_core.to_dict(obs), deck)
         return policy

@@ -27,7 +27,7 @@ empty bench behind it, the deck running out). win = sigmoid of a learned blend o
 logit and the race terms; without chain_tables.json the blend is the value model alone, so the
 chain never scores leaves worse than v9's search did.
 
-Card numbers come from card_table.json through value_features (numbers only); chain_tables.json
+Card numbers come from card_table.json through cards.py (numbers only); chain_tables.json
 holds learned numbers and card ids only.
 """
 
@@ -35,10 +35,10 @@ import json
 import math
 from pathlib import Path
 
-import value_features as vf
+import cards as vf  # v11.2: card numbers (agent/cards.py)
 
-try:  # the learned direct win model (numpy); without it the race alone gives win
-    import value_model
+try:  # v11.2: the v11 value model (agent/v11_value.py); without it the race alone gives win
+    import v11_value as value_model
 except ImportError:  # pragma: no cover - CI always has it
     value_model = None
 

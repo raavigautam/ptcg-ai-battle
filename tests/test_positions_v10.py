@@ -2,6 +2,8 @@
 
 import pytest
 
+pytestmark = pytest.mark.skip(reason="v11.2 replaced v10's policy features in agent/ (docs/strategy/v11.2.md)")
+
 np = pytest.importorskip("numpy")  # CI installs only ruff and pytest
 import test_policy_model as tpm
 import test_positions_v9 as t9

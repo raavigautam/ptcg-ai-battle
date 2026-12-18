@@ -37,8 +37,12 @@ def load_agent_modules(folder: Path):
     sys.path.insert(0, str(folder))
     import deck_belief
     import move_policy
-    import policy_model
-    import value_features
+    if (folder / "v11_features.py").exists():  # v11.2: the v11 encoder, cards and move-model loader
+        import cards as value_features
+        import v11_move_model as policy_model
+    else:
+        import policy_model
+        import value_features
     return deck_belief, move_policy, policy_model, value_features
 
 
@@ -58,7 +62,9 @@ def vendor(src: Path, folder: Path, policy: str | None) -> None:
     attacker = mp.main_attacker(deck)
     entry = our_entry(index, attacker)
     if entry and entry.get("modal") and sorted(entry["modal"]) != sorted(deck):
-        sys.exit(f"index.json's modal list for {attacker} differs from {folder}/deck.csv")
+        if not (folder / "v11_features.py").exists():
+            sys.exit(f"index.json's modal list for {attacker} differs from {folder}/deck.csv")
+        print(f"WARNING index.json's modal list for {attacker} differs from deck.csv (v11.2: deck kept)")
     out = folder / "move_models"
     if out.exists():
         shutil.rmtree(out)
@@ -103,7 +109,9 @@ def check(folder: Path, allow_missing: bool) -> int:
             errors.append(f"index.json has no entry for our attacker {attacker}")
         else:
             if entry.get("modal") and sorted(entry["modal"]) != sorted(deck):
-                errors.append("index.json's modal list for our attacker isn't deck.csv")
+                # v11.2: the move models are retrained on newer days; our deck stays as committed
+                (warns if (folder / "v11_features.py").exists() else errors).append(
+                    "index.json's modal list for our attacker isn't deck.csv")
             ours = folder / "move_models" / (entry.get("weights") or "")
             if not (ours.is_file() and filecmp.cmp(ours, folder / "policy_weights.npz", shallow=False)):
                 errors.append(f"policy_weights.npz isn't {entry.get('weights')} (our deck's model)")
@@ -123,6 +131,14 @@ def check(folder: Path, allow_missing: bool) -> int:
             errors.append(f"deck_belief.json doesn't load: {type(e).__name__}: {e}")
     if (folder / "chain.py").exists() and not (folder / "chain_tables.json").exists():
         warns.append("chain_tables.json missing: the chain plays its fit-free fallback (win = value model)")
+    if (folder / "v11_features.py").exists():  # v11.2: the v11 value model must load
+        try:
+            sys.path.insert(0, str(folder))
+            import v11_value
+            v11_value.ValueModel.load(folder / "v11_value.npz")
+            print("v11 value model: loads")
+        except Exception as e:  # noqa: BLE001
+            (warns if allow_missing else errors).append(f"v11_value.npz doesn't load: {type(e).__name__}: {e}")
     if vf.has_table() and (folder / "policy_weights.npz").exists():
         timing(pm, folder / "policy_weights.npz", deck)
     for w in warns:

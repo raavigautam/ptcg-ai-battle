@@ -3,8 +3,10 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
-- 2026-12-18: `scripts/build_v11_2.sh` trains our deck's value model (`--anchors 849`) and the chain tables, copies them
-  into `agent/`, checks the tables load, gates on stage 3 and submits (v11.2).
+- 2026-12-18: `scripts/build_v11_2.sh` (rewritten): daily top games -> chain tables -> `train_v11_value.py` -> chain blend refit ->
+  `opponent_model.py` with `POLICY_FEATURES=v11_features` -> vendor -> stage 3 -> submit. `build_submission.sh` drops the
+  pre-v11 modules when the folder has `v11_features.py`; `v11_bundle.py` checks v11 loaders. The v8-recipe draft run
+  (`d628e3c3`) was cancelled before training.
 - 2026-12-18: sub-v11.1 submitted from `agent/` (`build_card_table`, `v11_bundle.py check`, `submit.sh`) with no stage 3
   gate, on the owner's call; `agents/v11` freezes sub-v11; `model_replay.py` reports worlds finished per search.
 - 2026-12-18: `tools/kaggle_episodes.py --keep-input`; `tools/model_replay.py` re-runs `agent/` on a submission's

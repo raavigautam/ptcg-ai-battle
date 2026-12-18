@@ -49,6 +49,11 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 rsync -a --exclude='__pycache__' --exclude='*.pyc' "$SRC/" "$STAGE/"
+# v11.2 (docs/strategy/v11.2.md): an agent on the v11 encoder ships none of the pre-v11 modules or weights
+if [[ -f "$SRC/v11_features.py" ]]; then
+  rm -f "$STAGE"/{search_core,policy_features,policy_model,value_features,value_model}.py \
+        "$STAGE"/value_weights.npz "$STAGE"/deck_prior.json
+fi
 # the card table is built into agent/ (git-ignored); a frozen folder gets the same file
 if [[ "$SRC" != "agent" && -s agent/card_table.json ]]; then cp agent/card_table.json "$STAGE/"; fi
 echo "Packing $SRC"

@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
+import cards as vf
 import chain
-import value_features as vf
 from test_positions import mon, obs, opp_player, player
 
 # rows: [kind, hp, prizes, stage, retreat, max_dmg, min_cost, max_cost, type, weak, resist, ability,
