@@ -405,6 +405,7 @@ tuning). See `docs/architecture.md` §6.8.
 
 ## Change log
 
+- Owner reference — [Big-body battery](../decks/big-body-battery.md), the Steven's Metagross ex / Mega Excadrill ex / Mega Gardevoir ex TCG Live export and playbook. Active deck unchanged.
 - 2026-12-17: `agent/deck.csv` is now Mega Lopunny ex (meta-849, `decks/mega_lopunny.csv`; owner's
   decision 11.2 in docs/strategy/v11.md), for v11; the Ogerpon / Kangaskhan toolbox stays in `agents/v9`.
 - 2026-12-16: `agent/deck.csv` is now the Teal Mask Ogerpon ex / Mega Kangaskhan ex toolbox (meta-756,
