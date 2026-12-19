@@ -115,3 +115,53 @@ def test_identity_evidence():
     assert identify(counts) == {"spread": 123}
     counts["damage", 123] += 1
     assert not identify(counts)
+
+
+def test_empty_setup_slots(model):
+    opts = [{"type": 3, "area": 2, "index": i} for i in range(2)]
+    obs = state(2, opts, hand=[184, 639])
+    for player in obs["current"]["players"]:
+        player.update(active=[None], bench=[None])
+    assert choose(model, obs) == [1]
+
+
+@pytest.mark.parametrize("case", ["direct", "late", "other", "missing", "stale"])
+def test_damage_window(case):
+    obs = state(0, [{"type": 13, "attackId": 1079}], active=747)
+    after = state(0, [], active=747)
+    after["current"]["players"][1]["active"][0]["hp"] -= 20
+    attack = {"type": 15, "cardId": 747, "attackId": 1079}
+    damage = {"type": 16, "cardId": 849, "value": -20}
+    end = {"type": 3}
+    after["logs"] = {
+        "direct": [attack, damage, end],
+        "late": [attack, end, damage],
+        "other": [attack, dict(damage, cardId=123), end],
+        "missing": [],
+        "stale": [attack, damage, end, dict(attack, attackId=1078), end],
+    }[case]
+    lines = [
+        {"event": "decision", "player": 0, "obs": obs, "choice": [0]},
+        {"event": "final", "obs": after},
+    ]
+    assert list(observe_attacks(lines)) == (
+        [("damage", 1079)] if case == "direct" else []
+    )
+
+
+def test_blank_stages():
+    from battery_challenge import blank_loss
+
+    row = {
+        "event": "decision",
+        "player": 1,
+        "obs": state(0, [{"type": 13}, {"type": 14}]),
+        "choice": [1],
+    }
+    lines = [dict(row, player=0, choice=[0]), row, {"event": "result", "a_seat": 1}]
+    game = {"flags": {"blank": 2}, "misses": {}}
+    assert blank_loss(lines, game)["stage"] == "offered_never_selected"
+    row["choice"] = [0]
+    assert blank_loss(lines, game)["first_attack"] == 1
+    assert blank_loss(lines[:1] + lines[-1:], game)["stage"] == "never_offered"
+    assert blank_loss(lines, {"flags": {}}) is None

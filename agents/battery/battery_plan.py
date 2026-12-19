@@ -50,11 +50,11 @@ def proposal(obs, order, features, garde_ids):
     me = st["yourIndex"]
     us, them = st["players"][me], st["players"][1 - me]
     active = us.get("active") or []
-    board = active + (us.get("bench") or [])
+    board = [m for m in active + (us.get("bench") or []) if m]
     ids = Counter(m["id"] for m in board)
     hand = Counter(c["id"] for c in us.get("hand") or [] if c)
-    attacker = active[0] if active else {}
-    target = (them.get("active") or [{}])[0]
+    attacker = (active or [{}])[0] or {}
+    target = (them.get("active") or [{}])[0] or {}
     psychic = sum((m.get("energies") or []).count(PSYCHIC) for m in board)
 
     def basic(cid):

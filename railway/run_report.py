@@ -63,6 +63,29 @@ def battery(data):
     return lines
 
 
+def playbook_summary(data):
+    delta = data["paired_delta"]
+    low, high = delta["bootstrap95"]
+    lines = [
+        (
+            f"Playbook minus original BO3 score {delta['mean']:+.1%} "
+            f"(paired bootstrap 95% interval {low:+.1%} to {high:+.1%})."
+        )
+    ]
+    for arm, counts in data.items():
+        if "blank_stages" in counts:
+            stages = counts["blank_stages"]
+            lines.append(
+                f"- {arm} zero-Prize losses · no attack offered {stages.get('never_offered', 0)}, "
+                f"offered but never chosen {stages.get('offered_never_selected', 0)}, "
+                f"attack chosen {stages.get('attack_selected', 0)}."
+            )
+    lines.append(
+        "Review logs/zero-prize.json and logs/playbook-check.json before promotion."
+    )
+    return lines
+
+
 def build(root, status, seconds):
     logs = root / "logs"
     meta = {
@@ -105,6 +128,9 @@ def build(root, status, seconds):
         lines.append(
             "Pilot only. Search disabled or reduced. See logs/battery-pilot.json."
         )
+    challenge = logs / "playbook-check.json"
+    if challenge.exists():
+        lines.extend(read(challenge, playbook_summary) or [])
     audit = logs / "battery-audit.json"
     if audit.exists():
         lines.extend(read(audit, battery) or [])

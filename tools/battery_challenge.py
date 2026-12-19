@@ -13,6 +13,32 @@ import battery_pilot
 PILOT = "20261219-152801_9ae597d1-c454-4f"
 
 
+SEED = 11405
+
+
+def direct_damage(logs, attack, target):
+    """Require a complete attack window ending at the turn boundary."""
+    if target is None:
+        return False
+    hit = ended = False
+    for event in reversed(logs or []):
+        kind = event.get("type")
+        if kind == 3:
+            if ended:
+                return False
+            ended = True
+        elif kind == 15:
+            return (
+                ended
+                and hit
+                and event.get("cardId") == 747
+                and event.get("attackId") == attack
+            )
+        elif ended and kind == 16 and event.get("cardId") == target:
+            hit |= (event.get("value") or 0) < 0
+    return False
+
+
 def observe_attacks(lines):
     """Infer an ID only from an observed change before the opponent's first main action."""
     pending = None
@@ -25,7 +51,7 @@ def observe_attacks(lines):
             continue
         st = obs["current"]
         if pending:
-            attack, seat, before, hp, serial = pending
+            attack, seat, before, hp, serial, target_id = pending
             after = st["players"][seat]
             delta = (
                 sum(
@@ -33,13 +59,15 @@ def observe_attacks(lines):
                 )
                 - before
             )
-            target = (st["players"][1 - seat].get("active") or [{}])[0]
+            target = (st["players"][1 - seat].get("active") or [{}])[0] or {}
             if delta >= 2:
                 yield "spread", attack
             elif (
                 serial is not None
                 and target.get("serial") == serial
                 and target.get("hp", hp) < hp
+                and target.get("id") == target_id
+                and direct_damage(obs.get("logs"), attack, target_id)
             ):
                 yield "damage", attack
             pending = None
@@ -52,7 +80,7 @@ def observe_attacks(lines):
         for i in line["choice"]:
             o = sel["option"][i]
             if o["type"] == 13 and isinstance(o.get("attackId"), int):
-                target = (st["players"][1 - seat].get("active") or [{}])[0]
+                target = (st["players"][1 - seat].get("active") or [{}])[0] or {}
                 pending = (
                     o["attackId"],
                     seat,
@@ -62,6 +90,7 @@ def observe_attacks(lines):
                     ),
                     target.get("hp", 0),
                     target.get("serial"),
+                    target.get("id"),
                 )
 
 
@@ -134,14 +163,54 @@ def install(folder, ids):
     )
 
 
+def blank_loss(lines, game):
+    """One descriptive stage per loss plus independently observed milestones."""
+    if "blank" not in game["flags"]:
+        return None
+    seat = lines[-1]["a_seat"]
+    offered = chosen = None
+    step = -1
+    for row in lines:
+        if row["event"] not in ("decision", "final"):
+            continue
+        step += 1
+        if row["event"] != "decision" or row["player"] != seat:
+            continue
+        sel = row["obs"]["select"]
+        if sel["context"] != 0:
+            continue
+        for i, option in enumerate(sel["option"]):
+            if option["type"] == 13:
+                if offered is None:
+                    offered = step
+                if i in row["choice"] and chosen is None:
+                    chosen = step
+    stage = (
+        "attack_selected"
+        if chosen is not None
+        else "offered_never_selected"
+        if offered is not None
+        else "never_offered"
+    )
+    return {
+        "stage": stage,
+        "first_offer": offered,
+        "first_attack": chosen,
+        "milestones": game["flags"],
+        "unused_options": game["misses"],
+    }
+
+
 def audit():
     # One block is both seats for a given engine seed, across both arms.
     from dashboard.playbook import aggregate, inspect_game
 
     blocks = []
     result = {}
+    losses = {}
     for arm in json.loads(Path("logs/battery-pilot.json").read_text()):
         outcomes = {}
+        blanks = losses[arm["arm"]] = {}
         games = []
         for path in sorted(Path(arm["summary"]["replays"]).glob("*.jsonl.gz")):
             with gzip.open(path, "rt") as stream:
@@ -152,7 +221,12 @@ def audit():
                 0 if row["winner"] == 2 else 1 if row["winner"] == row["a_seat"] else -1
             )
             outcomes[match] = outcomes.get(match, 0) + value
-            games.append((path.name.split(".")[0], inspect_game(lines)))
+            stem = path.name.split(".")[0]
+            game = inspect_game(lines)
+            games.append((stem, game))
+            loss = blank_loss(lines, game)
+            if loss:
+                blanks[stem] = loss
         if set(outcomes) != set(range(24)):
             raise ValueError("missing paired matches")
         scores = [
@@ -160,8 +234,12 @@ def audit():
         ]
         blocks.append([(scores[i] + scores[i + 1]) / 2 for i in range(0, 24, 2)])
         result[arm["arm"]] = aggregate(games)["counts"]
+        result[arm["arm"]]["blank_stages"] = dict(
+            Counter(x["stage"] for x in blanks.values())
+        )
+    Path("logs/zero-prize.json").write_text(json.dumps(losses))
     differences = [b - a for a, b in zip(*blocks, strict=True)]
-    rng = random.Random(11404)
+    rng = random.Random(SEED)
     samples = sorted(sum(rng.choices(differences, k=12)) / 12 for _ in range(10000))
     result["paired_delta"] = {
         "mean": sum(differences) / 12,
@@ -183,8 +261,7 @@ def main():
 
     battery_pilot.main(
         plan=[
-            (name, 24, 11404, 0.025)
-            for name in ("battery-original", "battery-playbook")
+            (name, 24, SEED, 0.025) for name in ("battery-original", "battery-playbook")
         ],
         stage=stage,
     )

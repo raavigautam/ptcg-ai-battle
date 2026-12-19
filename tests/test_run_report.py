@@ -51,3 +51,17 @@ def test_audit_and_losses(tmp_path):
     s = (logs / "summary.md").read_text()
     assert "Command succeeded" in s and "3 completed" in s and "miss (1)" in s
     assert "Exact 60 · 0 wins in 0" in s
+
+
+def test_playbook_summary(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    report = {
+        "paired_delta": {"mean": 0.1, "bootstrap95": [-0.1, 0.3]},
+        "battery-playbook": {"blank_stages": {"attack_selected": 4}},
+    }
+    (logs / "playbook-check.json").write_text(json.dumps(report))
+    build(tmp_path, 0, 3)
+    summary = (logs / "summary.md").read_text()
+    assert "attack chosen 4" in summary and "no attack offered 0" in summary
+    assert "-10.0% to +30.0%" in summary
