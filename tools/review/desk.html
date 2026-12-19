@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Trainer Desk · Battle review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Inter,system-ui,sans-serif;background:#f1f4f6;color:#192639;--ink:#132234;--green:#006d61;--muted:#5c697a;--line:#dce3e9}
+button,input,textarea,select{font:inherit;color:inherit;border:1px solid #d3dce4;background:white;border-radius:8px;padding:8px 11px;max-width:100%}
+button,select{cursor:pointer}button:hover{border-color:#088d7b;background:#e6f6f1;color:#075948}button:disabled{opacity:.42;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #f6b936}
+header,.row,.nav,.brand,.tabs,.flex,.bar{display:flex;align-items:center;gap:10px}.row{justify-content:space-between}.flex{flex-wrap:wrap}
+header{background:#101e2f;color:white;padding:0 2.4vw;gap:4vw;min-height:68px}.brand{font-size:20px;font-weight:750;letter-spacing:-.7px;white-space:nowrap}.nav button{background:none;border:0;border-radius:0;color:#c5d0dd;font-weight:550;padding:22px 12px;border-bottom:3px solid transparent}.nav button.active{border-color:#b6f475;color:#c9ff93}header .bar{margin-left:auto;color:#cadae3;font-size:12px} .dot{width:7px;height:7px;border-radius:50%;background:#b2ed75}
+main{max-width:1740px;padding:20px 2.4vw;margin:auto}.desk{display:grid;grid-template-columns:minmax(220px, .78fr) minmax(465px,2fr) minmax(300px,1.12fr);gap:16px;align-items:start}
+h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.8px}h2{font-size:17px;letter-spacing:-.4px}h3{font-size:14px}.muted,small{color:var(--muted);font-size:12px}.label{font-size:10.5px;text-transform:uppercase;font-weight:750;letter-spacing:1.2px;color:var(--muted)}
+.box{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 2px 4px #13223404}.pad{padding:16px}.gap{display:grid;gap:12px;min-width:0}.top{margin-bottom:16px}.tabs{background:#e1e7ec;gap:2px;padding:3px;border-radius:9px}.tabs button{border:0;background:none;font-size:13px;font-weight:650;padding:7px 15px}.tabs .active{background:white;box-shadow:0 1px 4px #17314c21;color:var(--green)}
+.queue{max-height:64vh;overflow:auto}.queue button{display:block;width:100%;text-align:left;border:none;border-top:1px solid var(--line);border-radius:0;padding:13px 16px;line-height:1.75}.queue .active{background:#e6f5f0;box-shadow:inset 4px 0 #008774}.name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;font-weight:650}.badge{border-radius:6px;font-size:11px;padding:2px 7px;font-weight:700;white-space:nowrap;color:#095f53;background:#dff6ea}.lost{background:#ffe8e5;color:#ae3a37}
+.mat{background:radial-gradient(ellipse at center,#24645f,#123b42);color:white;padding:14px 16px;border-radius:14px;position:relative}.side{display:grid;gap:9px}.side .row{font-size:12px;color:#d9eeed}.side strong{font-size:13px;color:white}.mons{display:flex;flex-wrap:wrap;justify-content:center;gap:5px}.mon{min-width:0;flex:1;max-width:150px;background:#ffffff10;border:1px solid #ffffff36;border-radius:8px;padding:7px;font-size:11px}.mon b{display:block;line-height:1.3;overflow-wrap:anywhere}.hp{height:4px;margin:6px 0;background:#ffffff32;border-radius:4px;overflow:hidden}.hp i{display:block;height:100%;background:#aef2a0}.lead{width:60%;max-width:305px;margin:auto;padding:9px 12px;background:#092d36;border:1px solid #a7e4cc90;border-radius:10px}.lead b{font-size:14px}.lead .hp{height:5px}
+.divider{border-top:1px solid #c1f4e649;margin:14px 0;position:relative}.divider span{position:absolute;background:#204f50;border:1px solid #82b1a8;border-radius:20px;padding:2px 11px;left:50%;transform:translate(-50%,-50%);font-size:11px;white-space:nowrap}.hand{padding-top:12px;margin-top:12px;border-top:1px solid #ffffff35;font-size:12px}.hand span{background:#e0f2ee;color:#153f3d;padding:3px 7px;border-radius:5px}.hand .flex{gap:5px;margin-top:6px}
+.strip{display:flex;overflow:auto;gap:5px;padding:4px 1px}.strip button{padding:6px;min-width:34px;font-size:12px;border:0;background:#eef2f6;border-bottom:3px solid #c4cfdb}.strip .own{border-color:#0a9180}.strip .flag{color:#995009;background:#fff1d8}.strip .active{background:#152c40;color:white;border-color:#b4e97e}.primary{background:#096b60;color:white;border-color:#096b60;font-weight:600}.call{font-size:12px;padding:10px;background:#fff4dc;color:#804708;border-radius:8px}
+.tree{border-left:2px solid #d6dfe5;margin-left:6px;padding-left:14px;display:grid;gap:6px;max-height:300px;overflow:auto}.tree button{position:relative;text-align:left;font-size:12px;overflow-wrap:anywhere}.tree button:before{content:'';position:absolute;top:50%;width:15px;left:-15px;border-top:2px solid #d6dfe5}.tree .played{background:#e5f7ed;border-color:#6cbfa4;color:#07594c;font-weight:650}.tree .pick{outline:2px solid #bd7417;outline-offset:-2px}.tree small{display:block;font-size:11px}
+textarea{width:100%;resize:vertical;min-height:80px}select{width:100%;font-size:13px}.score{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.big{font-size:36px;letter-spacing:-1.6px;font-weight:750}.track{background:#e5ebef;border-radius:6px;height:8px;overflow:hidden}.track i{display:block;background:#158776;height:100%}.metric{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;padding:13px 0}.metric b{white-space:nowrap}.note{padding:14px;border-bottom:1px solid var(--line)}.note p{white-space:pre-wrap;overflow-wrap:anywhere}.log{max-height:230px;overflow:auto}.log button{width:100%;text-align:left;border:0;padding:6px;font-size:12px}.log .active{background:#def2ed}details summary{cursor:pointer}.mobile{display:none}
+@media(max-width:1040px){.desk{grid-template-columns:minmax(0,1.6fr) minmax(285px,1fr)}aside{grid-column:1/-1}aside .filters{grid-template-columns:repeat(3,1fr)}.queue{display:flex;max-height:145px}.queue button{min-width:200px}header .bar{display:none}.score{grid-template-columns:1fr}}
+@media(max-width:720px){.desk{grid-template-columns:100%}main{padding:12px}.top,header{flex-wrap:wrap;gap:8px}header{padding:12px 12px 0}.nav button{padding:10px 7px}.brand{width:100%}aside .filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}.pad{padding:12px}.mon{min-width:70px}.lead{width:87%}.mat{padding:12px}.side .row{flex-wrap:wrap;gap:4px}.mobile{display:block}.top h1{font-size:21px}}
+</style>
+<header><div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="#bafa82" stroke-width="2.6" stroke-linejoin="round"><path d="m2 10 14-7 14 7-14 7z" fill="#bafa82"/><path d="m2 16 14 7 14-7M2 22l14 7 14-7"/></svg>Trainer Desk</div><nav class="nav" id="nav"></nav><div class="bar"><i class="dot"></i> Private · Offline review</div></header>
+<main id="app"></main>
+<script type="application/json" id="dataset">__GAMES__</script>
+<script>
+const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const games=JSON.parse($('dataset').textContent).map(([sub,stem,result,end,turns,seat,first,pz,tags,opp,data],id)=>{
+ const [,ep,game]=stem.match(/ep(\d+)_g(\d+)/)
+ return {id,sub,stem,result,end,turns,seat,first,pz,tags,opp,data,ep,game:+game+1,key:sub+'_'+stem}
+})
+const versions={'60086775':'V11.3','60076607':'V11.2','60057220':'V11.1'},subs=Object.keys(versions).reverse().filter(x=>games.some(g=>g.sub===x))
+const pass='ended turn with an attack available', filters={'All games':()=>true,'Passed with attack':g=>g.tags.includes(pass),'Losses with zero prizes taken':g=>g.result==='lost'&&g.pz?.[g.seat]===6,'Deck-out losses':g=>g.result==='lost'&&g.end==='deck ran out','Empty board losses':g=>g.result==='lost'&&g.end==='no Pokémon left in play','Prize losses':g=>g.result==='lost'&&g.end==='all prizes taken','Went first':g=>g.seat===g.first,'Went second':g=>g.first!=null&&g.seat!==g.first}
+for(const t of new Set(games.flatMap(g=>g.tags)))if(t!==pass)filters[t]=g=>g.tags.includes(t)
+const opt=(list,x)=>list.map(v=>`<option ${v===x?'selected':''}>${esc(v)}</option>`).join('')
+let mode=0,sub=subs[0],filter='Passed with attack',res='Lost',query='',game,steps=[],pos=0,notes={},preferred=[],ticket=0,dirty=false
+const storage='trainer-desk-notes-v1'
+try{notes=JSON.parse(localStorage.getItem(storage)||'{}')}catch{}
+function nav(){
+ $('nav').innerHTML=['Review desk','Scorecard','My notes · '+Object.keys(notes).length].map((v,i)=>`<button class="${mode===i?'active':''}" onclick="page(${i})">${v}</button>`).join('')
+}
+function leave(){return !dirty||confirm('Discard unsaved review changes?')}
+function page(i){
+ if(!leave())return
+ dirty=false;mode=i;ticket++;nav()
+ $('app').innerHTML=`<div class="row top"><div><h1>${['Game review','Ladder scorecard','Expert reviews'][i]}</h1><div class="muted">Kaggle · Public matches only · ${games.length} games</div></div>${i===0?`<div class="tabs">${subs.map(k=>`<button class="${k===sub?'active':''}" onclick="selectVersion('${k}')">${versions[k]}</button>`).join('')}</div>`:''}</div><div id="body"></div>`
+ if(i===1)return scores()
+ if(i===2)return reviews()
+ $('body').innerHTML=`<div class="desk"><aside class="box"><div class="pad gap filters"><div class="row"><h2>Review queue</h2><span class="badge" id="total"></span></div><select aria-label="Review signal" id="filter" onchange="updateFilters()">${opt(Object.keys(filters),filter)}</select><select aria-label="Result" id="result" onchange="updateFilters()">${opt(['All results','Lost','Won'],res)}</select><input id="q" aria-label="Opponent or episode" placeholder="Opponent or episode" value="${esc(query)}" oninput="updateFilters()"></div><div id="queue" class="queue"></div></aside><section class="gap" id="center"></section><section class="gap" id="right"></section></div>`
+ queue()
+}
+function matchGame(id){
+ if(!leave())return
+ dirty=false;filter='All games';res='All results';query=game.ep;game=games[id];pos=0;page(0)
+}
+function selectVersion(k){if(!leave())return;dirty=false;sub=k;query='';game=null;page(0)}
+function updateFilters(){if(!leave()){ $('filter').value=filter;$('result').value=res;$('q').value=query;return }dirty=false;filter=$('filter').value;res=$('result').value;query=$('q').value;game=null;queue()}
+function queue(){
+ const list=games.filter(g=>g.sub===sub&&filters[filter](g)&&(res==='All results'||res.toLowerCase()===g.result)&&(g.opp+' '+g.ep).toLowerCase().includes(query.trim().toLowerCase()))
+ $('total').textContent=list.length
+ $('queue').innerHTML=list.map(g=>`<button id="g${g.id}" onclick="openGame(${g.id})"><span class="row"><span class="name">${esc(g.opp)}</span><span class="badge ${g.result}">${esc(g.result)}</span></span><small>#${g.ep} · Game ${g.game} · ${g.turns} turns</small></button>`).join('')
+ if(!list.length){ticket++;game=null;$('center').innerHTML='<div class="box pad">No games match. <button onclick="jump(sub,0)">Clear filters</button></div>';$('right').innerHTML='';return}
+ const selected=list.includes(game)
+ openGame(selected?game.id:list[0].id,selected?pos:null)
+}
+async function openGame(id,start=null){
+ if(!leave())return
+ dirty=false;let token=++ticket
+ game=games[id];steps=[]
+ document.querySelectorAll('.queue .active').forEach(e=>e.classList.remove('active'))
+ $('g'+id).classList.add('active')
+ $('center').textContent='Loading game…';$('right').innerHTML=''
+ try{
+ const stream=new Blob([Uint8Array.from(atob(game.data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const [pool,rows]=await new Response(stream).json()
+ if(ticket!==token)return
+ steps=rows.map(([t,p,c,o,ch,b,tags])=>({t,p,c,o:o.map(i=>pool[i]),ch,b:b.map(i=>pool[i]),tags}))
+ const signal=filter==='Passed with attack'?pass:filter
+ let found=steps.findIndex(s=>s.tags.includes(signal))
+ if(found<0)found=steps.findIndex(s=>s.p===game.seat&&s.c==='MAIN')
+ move(start??Math.max(0,found))
+ }catch(e){$('center').textContent='Could not open replay. Use current Chrome or Firefox. '+e.message}
+}
+function mon(m,lead=false){
+ if(!m)return lead?'<div class="lead">No Active</div>':''
+ const pct=Math.max(0,Math.min(100,100*m.hp/(m.max||1)))
+ return `<div class="${lead?'lead':'mon'}"><b>${esc(m.n)}</b><div class="hp"><i style="width:${pct}%;background:${pct<33?'#ffa18a':'#aef2a0'}"></i></div>${m.hp}/${m.max} HP · ${esc(m.e)||'—'}</div>`
+}
+function side(b,ours){
+ if(!b||b.prizes==null)return '<div>Setup</div>'
+ const bench=`<div class="mons">${b.bench.filter(Boolean).map(x=>mon(x)).join('')||'Empty bench'}</div>`
+ const label=`<div class="row"><strong>${ours?'Our side':'Opponent'}</strong><span>${b.prizes} prizes left &nbsp; · &nbsp; ${b.deck} deck &nbsp; · &nbsp; ${b.hand} hand</span></div>`
+ return `<div class="side">${ours?mon(b.active,true)+bench+label:label+bench+mon(b.active,true)}</div>`
+}
+function action(s){return s.ch.map(i=>s.o[i]).join(' + ')||'Skip'}
+function move(i){
+ if(!steps[i]||!leave())return
+ dirty=false;pos=i
+ const s=steps[i],me=game.seat,our=s.b[me],turns=[...new Set(steps.map(x=>x.t))],same=steps.map((x,j)=>x.t===s.t?j:-1).filter(j=>j>=0)
+ const prev=steps.slice(0,i).findLastIndex(x=>x.tags.length),next=steps.findIndex((x,j)=>j>i&&x.tags.length)
+ $('center').innerHTML=`<div class="box pad gap">
+ <div class="row"><div><div class="label">#${game.ep} · Game ${game.game} · ${game.turns} turns</div><h2>vs ${esc(game.opp)}</h2></div><div style="text-align:right"><span class="badge ${game.result}">${game.result.toUpperCase()}</span><div class="muted">${esc(game.end)}</div></div></div>
+ <div class="flex"><small>Match</small>${games.filter(g=>g.sub===game.sub&&g.ep===game.ep).sort((a,b)=>a.game-b.game).map(g=>`<button class="${g===game?'primary':''}" onclick="matchGame(${g.id})">G${g.game} · ${g.result}</button>`).join('')}</div>
+ <div class="strip" id="strip">${turns.map(t=>{let j=steps.findIndex(x=>x.t===t&&x.tags.length),k=steps.findIndex(x=>x.t===t);return `<button title="Turn ${t}${j>=0?' · Review flag':''}" class="${steps[k].p===me?'own':''} ${j>=0?'flag':''} ${s.t===t?'active':''}" onclick="move(${j>=0?j:k})">${t||'Set'}</button>`}).join('')}</div>
+ <div class="row"><small>Turn ${s.t||'setup'} · ${same.indexOf(i)+1} of ${same.length} steps</small><div class="bar"><button title="Previous flagged action" onclick="move(${prev})" ${prev<0?'disabled':''}>‹ Flag</button><button title="Next flagged action" onclick="move(${next})" ${next<0?'disabled':''}>Flag ›</button></div></div></div>
+ <div class="mat">${side(s.b[1-me],false)}<div class="divider"><span>${s.p<0?'Game over':s.p===me?'Our decision':'Their decision'} · T${s.t}</span></div>${side(our,true)}
+ <div class="hand">Our hand<div class="flex">${our?.handCards?.map(c=>`<span>${esc(c)}</span>`).join('')||'Cards unavailable in this view'}</div></div></div>
+ <div class="box pad gap"><div class="row"><h3>Turn sequence</h3><small>Green underline = our pick · Amber = flag</small></div>
+ <div class="log" id="log">${same.map(j=>`<button onclick="move(${j})" class="${i===j?'active':''}">${j+1} · ${steps[j].p===me?'Us':steps[j].p<0?'End':'Them'} · ${esc(action(steps[j]))}</button>`).join('')}</div>
+ <small>HP and energy are shown before the pick. C Colorless · G Grass · R Fire · W Water · L Lightning · P Psychic · F Fighting · D Dark · M Metal · N Dragon</small></div>`
+ const curr=$('strip').querySelector('.active');if(curr)$('strip').scrollLeft=curr.offsetLeft-$('strip').offsetLeft-$('strip').clientWidth/2
+ $('log').scrollTop=$('log').querySelector('.active').offsetTop-$('log').offsetTop-48
+ decision()
+}
+const key=()=>game.key+'_'+pos
+function decision(){
+ const s=steps[pos],me=game.seat,n=notes[key()],end=steps.find(x=>x.t>s.t)||steps.at(-1),reply=steps.find(x=>x.t>s.t+1)||steps.at(-1)
+ preferred=n?.preferred?.slice()||[]
+ const delta=(a,b,p)=>a.b[p]?.prizes==null||b.b[p]?.prizes==null?'—':a.b[p].prizes-b.b[p].prizes
+ $('right').innerHTML=`<div class="box pad gap">
+ <div class="row"><h2>Decision tree</h2><small>${pos+1} / ${steps.length}</small></div>
+ <div class="row"><button onclick="move(pos-1)" ${!pos?'disabled':''}>← Back</button><span class="label">${esc(s.c)}</span><button class="primary" onclick="move(pos+1)" ${pos===steps.length-1?'disabled':''}>Next →</button></div>
+ ${s.tags.length?`<div class="call"><b>Review signal</b><br>${s.tags.map(esc).join('<br>')}</div>`:''}
+ <div><div class="label">${s.p===me?'Agent':s.p<0?'Final':'Opponent'} · Recorded</div><strong>${esc(action(s))}</strong></div>
+ ${s.p>=0?`<div class="tree">${s.o.map((o,j)=>`<button class="${s.ch.includes(j)?'played':''}" onclick="chooseOption(${j})"><b>${j+1} · </b>${esc(o)}<small>${s.ch.includes(j)?'✓ Played':'Offered'}</small></button>`).join('')}</div>
+ <small>Choose options to mark your line. Numbers follow the option list. Picks are annotations. Only the played branch has outcomes. Search ranks and alternative results are unavailable.</small>`:''}
+ ${pos+1<steps.length?`<button style="text-align:left" onclick="move(pos+1)"><small>Next recorded action · T${steps[pos+1].t}</small><br>${esc(action(steps[pos+1]))}</button>`:''}
+ ${s.t>0&&s.p>=0?`<div class="row"><small>Prizes taken from here<br>Us / them</small><div>Turn ${s.t} · <b>${delta(s,end,me)} / ${delta(s,end,1-me)}</b><br>${end.t>s.t?`Turn ${end.t} · <b>${delta(end,reply,me)} / ${delta(end,reply,1-me)}</b>`:'No reply'}</div></div>`:''}
+ </div><div class="box pad gap"><div class="row"><h2>Your verdict</h2><small id="saved">${n?'Saved':''}</small></div>
+ <select aria-label="Verdict" onchange="dirty=true" id="verdict">${opt(['Needs review','Correct play','Missed win','Missed KO','Sequencing','Target choice','Energy allocation','Resource management','Bench setup','Opponent threat','Other'],n?.verdict)}</select>
+ <div id="preferred" class="muted"></div>
+ <textarea aria-label="Preferred sequence" oninput="dirty=true" id="why" placeholder="What would you play, in what order, and why?">${esc(n?.why)}</textarea>
+ <div class="row"><button class="primary" onclick="save()">Save review</button>${n?'<button onclick="removeNote()">Delete</button>':''}<button onclick="page(2)">My notes</button></div>
+ <small>Stored in this browser. Export notes to keep a copy.</small></div>`
+ mark()
+ const branch=document.querySelector('.tree .played')
+ if(branch)branch.parentNode.scrollTop=branch.offsetTop-branch.parentNode.offsetTop-96
+}
+function chooseOption(j){dirty=true;preferred=preferred.includes(j)?preferred.filter(k=>k!==j):[...preferred,j];mark()}
+function mark(){
+ document.querySelectorAll('.tree button').forEach((e,j)=>{e.classList.toggle('pick',preferred.includes(j));e.setAttribute('aria-pressed',preferred.includes(j))})
+ $('preferred').textContent=preferred.length?'Your picks · '+preferred.map(j=>steps[pos].o[j]).join(' → '):''
+}
+function persist(){
+ dirty=false;nav()
+ try{localStorage.setItem(storage,JSON.stringify(notes));return true}catch{return false}
+}
+function save(){
+ const s=steps[pos]
+ notes[key()]={sub,version:versions[sub],stem:game.stem,episode:game.ep,game:game.game,turn:s.t,step:pos+1,actor:s.p===game.seat?'agent':s.p<0?'final':'opponent',played:action(s),playedIndices:s.ch,signals:s.tags,preferred,options:preferred.map(j=>s.o[j]),verdict:$('verdict').value,why:$('why').value}
+ const ok=persist();decision();if(!ok)$('saved').textContent='Memory only — export now'
+}
+function removeNote(){if(confirm('Delete this review?')){delete notes[key()];persist();decision()}}
+function reviews(){
+ $('body').innerHTML=`<section class="box pad"><div class="row"><h2>${Object.keys(notes).length} reviewed positions</h2><button class="primary" onclick="downloadNotes()">Export JSON ↓</button></div><p class="muted">Each review links to its exact game and decision. Pick a branch in Review desk and save your verdict.</p>
+ ${Object.values(notes).reverse().map(n=>`<div class="note"><div class="row"><b>${esc(n.verdict)}</b><button onclick="revisit('${esc(n.stem)}','${esc(n.sub)}',${Number(n.step)})">Open position →</button></div><small>${esc(n.version)} · #${esc(n.episode)} · G${n.game} · T${n.turn} · Step ${n.step}</small><p>${esc(n.actor)} · ${esc(n.played)}</p><p>${esc(n.options.join(' → '))}</p><p>${esc(n.why)}</p></div>`).join('')}</section>`
+}
+function downloadNotes(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.values(notes),null,2)],{type:'application/json'}));a.download='trainer-reviews.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function revisit(stem,k,j){game=games.find(g=>g.stem===stem&&g.sub===k);if(!game)return alert('Game missing from this snapshot');sub=k;filter='All games';res='All results';query='';pos=j-1;page(0)}
+function jump(k,j){sub=k;filter=Object.keys(filters)[j];res='All results';query='';game=null;page(0)}
+function scores(){
+ $('body').innerHTML=`<div class="score">${subs.map(k=>{
+ const gg=games.filter(g=>g.sub===k),matches=new Map()
+ for(const g of gg)matches.set(g.ep,(matches.get(g.ep)||0)+(g.result==='won'?1:g.result==='lost'?-1:0))
+ const wins=[...matches.values()].filter(v=>v>0).length,n=matches.size,p=wins/n,z=1.96
+ const ci=[-1,1].map(d=>((p+z*z/(2*n)+d*z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)*100).toFixed(1))
+ const w=gg.filter(g=>g.result==='won').length
+ return `<div class="box pad gap"><div class="row"><h2>${versions[k]}</h2><small>${k}</small></div>
+ <div><div class="label">Match win rate</div><div class="big">${(100*p).toFixed(1)}%</div><div class="track"><i style="width:${100*p}%"></i></div></div>
+ <p>${wins} of ${n} matches won<br><small>95% interval ${ci.join('–')}% · Wilson</small></p>
+ <button onclick="jump('${k}',0)">${w} of ${gg.length} games won · Review →</button>
+ <div><div class="label">Games to inspect</div>${Object.keys(filters).slice(1,8).map((f,i)=>`<button class="metric row" onclick="jump('${k}',${i+1})">${esc(f)} <b>${gg.filter(filters[f]).length} ›</b></button>`).join('')}</div></div>`
+ }).join('')}</div><p class="pad muted">Matches are grouped by episode and scored from individual game wins. Signal counts can overlap. Passing with an attack available can be correct. Differences across opponent pools are descriptive.</p>`
+}
+window.addEventListener('keydown',e=>{if(mode||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='ArrowRight')move(pos+1);if(e.key==='ArrowLeft')move(pos-1)})
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+page(0)
+</script></html>

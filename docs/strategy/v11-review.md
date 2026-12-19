@@ -84,6 +84,8 @@ rates across different opponent pools.
 
 ## Can a user trace a decision?
 
+[Trainer Desk](../../tools/review/README.md) connects public match scores to recorded decisions and private expert annotations.
+
 Proposed report path — submission → matchup → match → game → turn → decision.
 Label every item **observed**, **rerun** or **simulated alternative**. Retain
 the engine-visible position, legal action names, action played, policy default,
