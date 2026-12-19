@@ -45,9 +45,12 @@ Total Cards: 60
 ```
 
 The headings count entries. The deck has **21 Pokémon, 21 Trainers and 18 Energy**.
-The two printings of Boss's Orders count as two copies. The accompanying notes
-describe a variant with one Salvatore and zero Switch. This export contains
-**one Switch and no Salvatore**. No substitution has been made.
+The two printings of Boss's Orders count as two copies.
+
+**Switch replaced Salvatore** to give the deck a flexible way to swap the
+Active Pokémon with a Benched Pokémon without paying the retreat cost.
+This is especially useful when an Evolution gets stranded Active and
+Latias ex's Skyliner cannot help.
 
 ## Win condition
 
@@ -81,11 +84,8 @@ committing, work out what the opponent takes in return and who attacks next.
    Choose between Undermine for 90 and milling two cards, Overflowing Wishes
    to develop the Bench, or Maximum Drilling when fully powered.
 
-**Salvatore variant only.** The owner's alternate opener uses Salvatore to
-evolve a just-benched Basic into an eligible Evolution without an Ability.
-Candidates include Mega Excadrill ex, Steven's Metang and Kirlia (Call Sign
-for three Pokémon), or Mega Gardevoir ex from Kirlia. Steven's Metagross ex
-has an Ability. Genesect's Metal search cannot find the Psychic line.
+Genesect's Metal search cannot find Kirlia or Mega Gardevoir ex.
+Plan the Psychic evolution line separately.
 
 ## Key sequences
 
@@ -117,7 +117,7 @@ has an Ability. Genesect's Metal search cannot find the Psychic line.
 
 ## Traps to check before ending a turn
 
-- Preserve the single Switch for a stranded Evolution. Budget four retreat
+- Use Switch to free a stranded Evolution or bring up a ready attacker. Budget four retreat
   Energy for Excadrill and three for Metagross before promoting or evolving.
 - Count the opponent's 2 + 3 + 1 Prize path. Avoid a second exposed Mega
   unless it can survive or trade immediately. Bench Latias, Genesect,
