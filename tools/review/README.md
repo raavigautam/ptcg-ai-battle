@@ -37,3 +37,13 @@ player's hand cards. Avoid committing generated files or private links.
 The Dec 19 snapshot was assembled from the embedded game data in Railway's
 report pages and public episode IDs in its console output. See the
 [scorecard](../../docs/strategy/v11-review.md) for the run and denominators.
+
+## Railway audit
+
+The [Dec 19 audit](../../evals/error_analysis/2026-12-19_sub-v11.3-audit.md)
+records the run ID, commands, denominators and exact review positions.
+For future Railway analysis use `python tools/review/audit.py /path/to/run`
+with the same private inputs as the desk. Use `--out logs/v11-audit.jsonl`
+to retain one observation per public game. Keep individual records private.
+The printed comparisons assume complete decisive matches. A deck can appear
+in several named cohorts. Attack counts refer to selections, regardless of damage.

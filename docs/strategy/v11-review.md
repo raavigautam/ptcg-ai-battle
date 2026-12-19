@@ -22,7 +22,7 @@ All 282 episodes ended DONE for both agents with no health flags.
 
 All 138 previously counted V11.1 and V11.2 public episode IDs were present.
 The observed differences are too small to establish which version is stronger.
-V11.3 has 96 lost games available for review. No causal loss analysis yet.
+The [V11.3 audit](../../evals/error_analysis/2026-12-19_sub-v11.3-audit.md) covers 96 losses and three priority decisions for simulator checks.
 
 ## Historical comparison
 
