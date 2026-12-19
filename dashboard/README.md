@@ -11,7 +11,7 @@ and share only the eval-results S3 variables from eval-runs. Login as trainer.
 No Kaggle credentials. The service reads runs/ and reads/writes reviews/v1/
 in that bucket. Use prefix-scoped permissions where available. Keep the bucket
 private. Saved reviews overwrite by decision. Export /feedback.json privately.
-Open / to refresh the run list. Replays must include games.json and game pages.
+Open /runs to refresh the run list. Replays must include games.json and game pages.
 The app extracts embedded JSON and never serves bucket HTML. Browser sign-out
 requires clearing HTTP Basic credentials or closing a private session.
 Five failed logins in 60 seconds temporarily pause access for all clients on the single worker. Restarting clears this counter.

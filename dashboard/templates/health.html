@@ -1,0 +1,61 @@
+<style>
+.score{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.track{height:9px;border-radius:8px;background:#dfebe6;position:relative;margin:12px 0}
+.track:after{content:"";height:17px;width:1px;position:absolute;left:50%;top:-4px;background:#67857b}
+.band{background:#77b4a6;height:100%;position:absolute;border-radius:8px}
+.dot{position:absolute;top:-3px;width:5px;height:15px;background:#093d36}
+.eyebrow{font-size:12px;letter-spacing:1.3px;text-transform:uppercase;font-weight:700}
+.hero a{color:#c7f68c}
+</style>
+<p class="eyebrow">Kaggle ladder · {{snapshot[:4]}}-{{snapshot[4:6]}}-{{snapshot[6:8]}} UTC · <a href="/run/{{snapshot}}">Snapshot details</a></p>
+{% if health %}
+{% set top=health[0] %}
+<h1>Is {{top.version}} improving?</h1>
+<section class="hero">
+<div class="eyebrow">{{top.version}} · Public matches</div>
+{% if top.n %}<strong>{{top.rate}}%</strong> wins · {{top.w}} W / {{top.l}} L / {{top.d}} D{% else %}No completed public matches{% endif %}
+{% if top.incomplete %}<h2>Check {{top.incomplete}} incomplete or unresolved matches first</h2>
+{% elif audited %}<h2>Keep V11.3 as the baseline</h2>
+<p>The three win-rate ranges overlap. Opponents differ. A controlled test is still needed to tell whether search helps.</p>
+{% else %}<h2>Compare identical opponents and seeds before changing strategy.</h2>{% endif %}
+{% if top.cases %}<a href="#review">Review {{top.cases|length}} audited positions ↓</a>{% endif %}
+</section>
+<h2>Match wins · 95% Wilson intervals</h2>
+<p class="muted">The line marks 50%. Each band shows sampling uncertainty. Opponent strength is unadjusted.</p>
+{% for c in health %}
+<section>
+<div class="score"><a href="/run/{{snapshot}}/{{c.group}}">{{c.version}} ↗</a><b>{{c.w}} / {{c.n}} wins</b></div>
+{% if c.interval %}<div class="track"><div class="band" style="left:{{c.interval[0]}}%;width:{{c.interval[1]-c.interval[0]}}%"></div><div class="dot" style="left:{{c.rate}}%"></div></div>
+<div class="score"><b>{{c.rate}}%</b><span>{{c.interval[0]}}–{{c.interval[1]}}%</span></div>{% endif %}
+<small>{{c.errors}} agent status failures · {{c.incomplete}} unresolved public matches · {{c.excluded}} total records excluded</small>
+</section>
+{% endfor %}
+<h2>Where do games go wrong?</h2>
+<p>Tap a count to inspect games. Each game counts once per signal. Compare losses with wins before judging a pass.</p>
+{% for c in health %}
+<section><b>{{c.version}} · {{c.losses}} saved losses</b>
+{% for metric,label,num,den,res in [('zero','No Prizes taken',c.zero,c.known,'lost'),('deck','Deck ran out',c.deck,c.ends,'lost'),('pass','Passed with attack · losses',c.passes,c.losses,'lost'),('pass','Passed with attack · wins',c.winpasses,c.wins,'won')] %}
+<a class="item" href="{{url_for('games',run=snapshot,group=c.group,metric=metric,result=res,flag=pass_tag if metric=='pass' else '')}}">{{label}}<br>{{num}} / {{den}} {% if den %}· {{(100*num/den)|round(1)}}%{% else %}· unavailable{% endif %} →</a>
+{% endfor %}</section>
+{% endfor %}
+{% if audited %}
+<h2 id="review">Which play would you change?</h2>
+<p>From the Dec 19 audit. Each question opens the board before the decision.</p>
+{% for stem,step,turn,title,why in top.cases %}
+<a class="item" href="{{url_for('play',run=snapshot,group=top.group,stem=stem,i=step-1)}}"><small>TURN {{turn}} · STEP {{step}}</small><h2>{{title}} →</h2><span class="muted">{{why}}</span></a>
+{% endfor %}
+<section><h2>Two matchups to investigate</h2>
+<p><b>Mega Lucario ex</b> · Across the three versions, 16/65 match wins against lists with Lucario versus 111/214 elsewhere. Check opening speed and three-Prize exposure.</p>
+<p><b>Crustle</b> · 31/42 deck-out losses involved Crustle. Check the first chance to use a non-ex attacker or switch targets.</p>
+<small>Historical opponent deck membership can overlap. The counts do not establish a cause.</small></section>
+{% endif %}
+<h2>Can we trust the forecasts?</h2>
+<section><div class="eyebrow">Separate experiment · V11.3 on V11.2 positions</div>
+<p>52 episodes · 9,458 decisions · 0 replay errors. These predictions came from a rerun. The ladder games above do not contain the original search scores.</p>
+<p class="flag"><b>Opponent reply in losses</b><br>0.44 Prizes forecast · 0.89 observed<br>Underestimated by 0.45 on average.</p>
+<p><b>Opponent reply in wins</b><br>0.22 forecast · 0.23 observed.</p>
+<p class="flag"><b>Our knockout chance across turns</b><br>48% forecast · 32% observed<br>Overestimated by 16 percentage points.</p>
+<p>Check reply forecasts on fresh positions before relying on a predicted Prize advantage. Grouping by final result can amplify differences.</p>
+<details><summary>What still needs testing?</summary><p>Search changed 25% of main-step choices. Compare search on and off with matched seeds and seats. Test unseen draws by holding visible information fixed and varying the hidden deck order. Neither test has a verdict here.</p>
+<small>Replay run 20261218-231108_d6e1c99a-89f7-42 · V11.3 strategy record</small></details></section>
+{% else %}<h1>No ladder reports in this run</h1><a href="/runs">Browse runs</a>{% endif %}

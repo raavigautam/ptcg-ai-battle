@@ -12,6 +12,7 @@ from time import monotonic
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import Flask, abort, redirect, render_template, request, url_for
 
+from dashboard.health import AUDIT, PASS, signal, summarize, trade
 from railway.upload_results import client
 
 VERSIONS = {"60086775": "V11.3", "60076607": "V11.2", "60057220": "V11.1"}
@@ -125,6 +126,10 @@ def create_app(storage=None):
 
     @app.get("/")
     def home():
+        return diagnostics(AUDIT)
+
+    @app.get("/runs")
+    def history():
         return page(runs=sorted(paths("runs/"), reverse=True))
 
     @app.get("/run/<run>")
@@ -146,16 +151,46 @@ def create_app(storage=None):
                 ]
         return page(run=run, summary=summary, metrics=metrics, groups=groups)
 
+    def records(run, sub):
+        src = read(f"runs/{run}/logs/kaggle_episodes/{sub}/episodes.jsonl")
+        return [json.loads(x) for x in src.splitlines() if x.strip()]
+
+    def cards(run):
+        result = []
+        for group in paths(f"runs/{run}/reports/"):
+            if "_kaggle-ladder-" not in group:
+                continue
+            sub = group.rsplit("-", 1)[-1]
+            if not sub.isdigit():
+                continue
+            raw = read(f"runs/{run}/reports/{group}/games.json", True)
+            if raw is None:
+                continue
+            report = json.loads(raw)
+            if str((report.get("summary") or {}).get("submission")) != sub:
+                continue
+            stats = summarize(records(run, sub), report["games"])
+            result.append(
+                {**stats, "group": group, "version": VERSIONS.get(sub, sub), "sub": sub}
+            )
+        return sorted(result, key=lambda x: int(x["sub"]), reverse=True)
+
+    @app.get("/health/<run>")
+    def diagnostics(run):
+        return page(
+            health=cards(run), snapshot=run, audited=run == AUDIT, pass_tag=PASS
+        )
+
     def dataset(run, group):
         report = json.loads(read(f"runs/{run}/reports/{group}/games.json"))
         info = report.get("summary") or {}
         sub = str(info.get("submission", ""))
         rows = report["games"]
         if sub:
-            src = read(f"runs/{run}/logs/kaggle_episodes/{sub}/episodes.jsonl")
+            episodes = records(run, sub)
             public = {
                 str(r["episode"])
-                for r in map(json.loads, src.splitlines())
+                for r in episodes
                 if str(r["type"]).upper().endswith("PUBLIC")
             }
             rows = [g for g in rows if g["stem"].split("_")[0][2:] in public]
@@ -166,6 +201,10 @@ def create_app(storage=None):
         rows, sub = dataset(run, group)
         tag = request.args.get("flag", "")
         result = request.args.get("result", "")
+        metric = request.args.get("metric", "")
+        if metric and sub:
+            ids = summarize(records(run, sub), rows)["ids"]
+            rows = [g for g in rows if g["stem"].split("_")[0][2:] in ids]
         counts = Counter(g["result"] for g in rows)
         tags = Counter(t for g in rows if g["result"] == "lost" for t in g["tags"])
         opponents = Counter()
@@ -179,6 +218,7 @@ def create_app(storage=None):
             g
             for g in rows
             if (not tag or tag in g["tags"])
+            and (not metric or signal(g, metric))
             and (not result or result == g["result"])
             and (not vs or vs == g.get("opponent"))
         ]
@@ -186,6 +226,7 @@ def create_app(storage=None):
             run=run,
             group=group,
             rows=selected,
+            metric=metric,
             counts=counts,
             tags=tags,
             tag=tag,
@@ -255,6 +296,7 @@ def create_app(storage=None):
             s=s,
             i=i,
             total=len(steps),
+            trade=trade(steps, i, seat),
             note=note,
             flags=[(k, x["t"]) for k, x in enumerate(steps) if x.get("tags")],
         )
@@ -275,4 +317,34 @@ def create_app(storage=None):
             )
         return page(notes=notes)
 
+    if storage is None:
+
+        def verify():
+            try:
+                with app.test_request_context("/"):
+                    report_cards = cards(AUDIT)
+                    page(
+                        health=report_cards, snapshot=AUDIT, audited=True, pass_tag=PASS
+                    )
+                    print(
+                        "Desk audit checked",
+                        [
+                            (
+                                c["version"],
+                                c["w"],
+                                c["l"],
+                                c["losses"],
+                                c["zero"],
+                                c["passes"],
+                            )
+                            for c in report_cards
+                        ],
+                        flush=True,
+                    )
+            except Exception as exc:  # noqa: BLE001 - diagnostic errors must not stop the viewer
+                print("Desk audit unavailable", type(exc).__name__, flush=True)
+
+        from threading import Thread
+
+        Thread(target=verify, daemon=True).start()
     return app
