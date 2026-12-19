@@ -1,0 +1,134 @@
+"""Summarize one Railway command using only structured outputs."""
+
+import json
+import os
+import sys
+from collections import Counter
+from pathlib import Path
+
+
+def match(row):
+    w, l, d = (row["match_" + k] for k in "wld")
+    n = w + l + d
+    score = (w + d / 2) / n if n else None
+    paired = row.get("paired")
+    interval = (
+        f"Paired score {paired['rate']:.1%} ± {paired['margin95']:.1%} (95%, {paired['pairs']} pairs)"
+        if paired and paired["pairs"] > 1
+        else "Paired interval unavailable"
+    )
+    result = f"{score:.1%}" if n else "unavailable"
+    return (
+        f"- {row['a']} vs {row['b']} · W/L/D {w}/{l}/{d} of {row['matches']} scheduled · "
+        f"score {result} (half credit for draws). {interval}. "
+        f"Errors A/B {row['errors_a']}/{row['errors_b']}, fallbacks {row['fallbacks_a']}/{row['fallbacks_b']}, "
+        f"A mean/max {row['avg_ms_a']}/{row['max_ms_a']} ms."
+    )
+
+
+def battery(data):
+    days = data["days"]
+    if not days:
+        raise ValueError
+    lines = [
+        (
+            f"{min(d[0] for d in days)} through {max(d[0] for d in days)}, {len(days)} dates, "
+            f"{sum(d[2] for d in days)} completed matches, {sum(data['errors'].values())} exclusions."
+        )
+    ]
+    for k, label in [
+        ("exact", "Exact 60"),
+        ("near", "54+ shared"),
+        ("MEG", "All three"),
+        ("ME", "Metagross + Excadrill"),
+        ("G", "Mega Gardevoir"),
+    ]:
+        s = data["stats"].get(k, {})
+        lines.append(
+            f"- {label} · {s.get('w', 0)} wins in {s.get('n', 0)} deck appearances, {s.get('dec', 0)} decisions."
+        )
+    lines.append(
+        "Groups overlap. Missing examples cannot establish performance. See logs/battery-audit.json."
+    )
+    return lines
+
+
+def build(root, status, seconds):
+    logs = root / "logs"
+    meta = {
+        "version": 1,
+        "run": os.getenv("RUN_ID", "local"),
+        "revision": os.getenv("RAILWAY_GIT_COMMIT_SHA", "unknown"),
+        "exit_code": status,
+        "seconds": seconds,
+        "matches": [],
+        "replays": [],
+        "warnings": [],
+    }
+    lines = []
+
+    def read(path, fn):
+        try:
+            return fn(json.loads(path.read_text()))
+        except (ValueError, TypeError, KeyError, IndexError, OSError, AttributeError):
+            meta["warnings"].append(str(path.relative_to(root)))
+            return None
+
+    runs = logs / "runs.jsonl"
+    if runs.exists():
+        for line in runs.read_text(errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+                lines.append(match(row))
+                meta["matches"].append(row)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                meta["warnings"].append("logs/runs.jsonl")
+    audit = logs / "battery-audit.json"
+    if audit.exists():
+        lines.extend(read(audit, battery) or [])
+    for folder in sorted((root / "replays").glob("*/")):
+        path = root / "reports" / folder.name / "games.json"
+        games = read(path, lambda obj: obj["games"])
+        if games is None:
+            continue
+        losses = [g for g in games if g["result"] == "lost"]
+        counts = Counter(t for g in losses for t in g["tags"])
+        index = f"reports/{folder.name}/index.html"
+        meta["replays"].append(
+            {
+                "index": index,
+                "saved": len(games),
+                "losses": len(losses),
+                "flags": dict(counts),
+            }
+        )
+        if len(games) != sum(1 for _ in folder.glob("*.jsonl.gz")):
+            meta["warnings"].append(index)
+        flags = (
+            ", ".join(f"{t} ({n})" for t, n in counts.most_common(3)) or "none recorded"
+        )
+        lines.append(
+            f"- {index} · {len(losses)} saved losses. Games per flag (review leads only) — {flags}."
+        )
+    state = "INCOMPLETE" if status or meta["warnings"] else "Command succeeded"
+    header = (
+        f"# {meta['run']} · {state} · exit {status}\n\nRevision {meta['revision']} · {seconds}s before upload. "
+        f"{len(meta['warnings'])} reporting warnings. Full records in logs/metrics.json.\n"
+    )
+    if not lines:
+        lines.append(
+            "No supported metrics found. Inspect job artifacts before drawing conclusions."
+        )
+    for i, line in enumerate(lines):
+        if len((header + line).split()) > 475 or len(header + line) > 3900:
+            header += (
+                f"\n{len(lines) - i} more entries omitted. See detailed artifacts.\n"
+            )
+            break
+        header += line + "\n"
+    (logs / "metrics.json").write_text(json.dumps(meta))
+    (logs / "summary.md").write_text(header)
+
+
+if __name__ == "__main__":
+    build(Path("."), int(sys.argv[1]), int(sys.argv[2]))

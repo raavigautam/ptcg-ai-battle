@@ -70,3 +70,12 @@ def test_old_replay_without_decks(tmp_path):
     games = replay_pages.build(src, tmp_path / "out")
     assert games[0]["result"] == "won"
     assert "Not recorded in this replay" in (tmp_path / "out" / "games" / "m0001_g0_aseat1.html").read_text()
+
+
+def test_flag_shortcut():
+    games = [{"result": "lost", "tags": {"attack & pass": 2}, "end": "KO"}]
+    index = replay_pages.index_page("test", games, {}, None)
+    assert 'data-flag="attack &amp; pass"' in index
+    assert "attack &amp; pass · 1/1" in index
+    assert "encodeURIComponent(tag)" in index
+    assert "includes(focusTag)" in replay_pages.GAME_JS

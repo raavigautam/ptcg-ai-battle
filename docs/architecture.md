@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset per analysis, §6.5); 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
+Last updated: 2026-12-19 (compact run reports and replay filters); 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset per analysis, §6.5); 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
 
 ## 1. Why it's built this way
 
@@ -75,7 +75,7 @@ Last updated: 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset pe
       `RUN_CMD`, teeing output to `logs/console.log`.
    6. Builds replay viewer pages for each replay folder (`tools/replay_pages.py` ->
       `reports/<run>/`); a failure here never fails the run.
-   7. Prints `logs/runs.jsonl` (one summary line per `run_matches.py` call).
+   7. Write logs/summary.md and logs/metrics.json via railway/run_report.py. Keep full runs.jsonl private. The summary covers command status, revision, elapsed time, match scores, reliability, paired uncertainty when available, and flags in saved losses. Filter a replay index by flag to open the first matching decision. Flags are review leads. Read the summary first via Railway MCP. Check final upload separately.
    5b. While `RUN_CMD` runs: checkpoints `logs/` and `reports/` every `CHECKPOINT_MIN` minutes and on SIGTERM.
    8. Uploads `logs/`, `replays/` and `reports/` to `runs/<run id>/` in the bucket: 16 files
       at a time, 10 s connect timeout, 3 attempts, and a 20-minute hard limit. Then uploads

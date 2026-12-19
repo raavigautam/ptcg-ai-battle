@@ -153,6 +153,8 @@ GAME_JS = r"""
 const G = JSON.parse(document.getElementById('data').textContent);
 const A = G.a_seat; let only = false, i = 0;
 const steps = G.steps.map((s, k) => ({...s, k}));
+const focusTag = new URLSearchParams(location.hash.slice(1)).get('flag');
+if(focusTag) i = Math.max(0, steps.findIndex(s => (s.tags || []).includes(focusTag)));
 const view = () => only ? steps.filter(s => s.p === A || s.p === -1) : steps;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const who = p => p === A ? 'Us' : (p === -1 ? 'Game over' : 'Opponent');
@@ -264,7 +266,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 function render(){
   const g = D.games.filter(x => (res==='all' || x.result===res) && (!tag || x.tags[tag]));
   document.getElementById('count').textContent = `${g.length} of ${D.games.length} games`;
-  document.getElementById('list').innerHTML = g.map(x => `<a href="${esc(D.links[x.stem])}" style="text-decoration:none;color:inherit">
+  document.getElementById('list').innerHTML = g.map(x => `<a href="${esc(D.links[x.stem] + (tag ? "#flag=" + encodeURIComponent(tag) : ""))}" style="text-decoration:none;color:inherit">
    <div class="card" style="display:flex;justify-content:space-between;gap:8px;align-items:center">
     <div><b>${esc(x.stem)}</b> <span class="${x.result}">${x.result}</span>
      <div class="mute" style="font-size:13px">${esc(x.end)} · ${x.turns} turns · went ${x.first===x.a_seat?'first':'second'}</div></div>
@@ -272,6 +274,10 @@ function render(){
 }
 document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {res = b.dataset.r;
   document.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); render();});
+document.querySelectorAll('[data-flag]').forEach(b => b.onclick = () => {
+  document.getElementById('tag').value = tag = b.dataset.flag;
+  document.querySelector('[data-r="lost"]').click();
+});
 document.getElementById('tag').onchange = e => {tag = e.target.value; render();};
 render();
 """
@@ -288,21 +294,29 @@ def index_page(run: str, games: list[dict], links: dict[str, str], run_summary: 
     if run_summary:
         s = run_summary
         head = (f"<div><b>{html.escape(str(s.get('a')))}</b> vs <b>{html.escape(str(s.get('b')))}</b>: matches "
-                f"{s.get('match_w')}-{s.get('match_l')}-{s.get('match_d')} (win rate {100 * s.get('match_win_rate', 0):.1f}%)</div>"
+                f"{s.get('match_w')}-{s.get('match_l')}-{s.get('match_d')} (match score {100 * s.get('match_win_rate', 0):.1f}%)</div>"
                 f"<div class='mute'>errors A/B {s.get('errors_a')}/{s.get('errors_b')} · fallbacks {s.get('fallbacks_a')} · "
                 f"avg {s.get('avg_ms_a')} ms/move (max {s.get('max_ms_a')}) · {s.get('workers', 1)} workers · {s.get('seconds')} s</div>")
     loss_ends = " · ".join(f"{html.escape(e)} {c}" for e, c in ends.most_common())
+    flags = collections.Counter(t for g in games if g["result"] == "lost" for t in g["tags"])
+    buttons = "".join(
+        f'<button data-flag="{html.escape(t)}">{html.escape(t)} · {c}/{n["lost"]}</button>'
+        for t,c in flags.most_common(3))
+    review = (f'<div class="card"><b>Review saved losses</b><p>Each count shows games with this flag. '
+              f'Open a game to jump to the first matching decision. Check whether the play was justified.</p>'
+              f'<div style="display:flex;gap:6px;flex-wrap:wrap">{buttons}</div></div>' if buttons else "")
     data = {"games": games, "links": links}
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(run)}</title>
 <style>{CSS}</style></head><body><main>
 <h1>{html.escape(run)}</h1>
 <div class="card">{head}
- <div>Games: <span class="won">{n['won']} won</span> · <span class="lost">{n['lost']} lost</span>{f" · {n['draw']} drawn" if n['draw'] else ''}{f" · {n['error']} errors" if n['error'] else ''}</div>
+ <div>Saved games: <span class="won">{n['won']} won</span> · <span class="lost">{n['lost']} lost</span>{f" · {n['draw']} drawn" if n['draw'] else ''}{f" · {n['error']} errors" if n['error'] else ''}</div>
  {f"<div class='mute'>Losses ended by: {loss_ends}</div>" if loss_ends else ''}</div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">
  <button data-r="all" class="on">All</button><button data-r="won">Won</button><button data-r="lost">Lost</button>
  <select id="tag" style="flex:1;min-width:180px"><option value="">Any mistake</option>{options}</select></div>
+{review}
 <div id="count" class="mute"></div><div id="list"></div></main>
 <script type="application/json" id="data">{_json(data)}</script>
 <script>{INDEX_JS}</script></body></html>"""

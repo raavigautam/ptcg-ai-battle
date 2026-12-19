@@ -42,7 +42,7 @@ RUN_ID="$(date -u +%Y%m%d-%H%M%S)_${RAILWAY_DEPLOYMENT_ID:-local}"
 RUN_ID="${RUN_ID:0:32}"
 export RUN_ID  # tools label their outputs with it (e.g. tools/gemini_record.py)
 echo "Run id: $RUN_ID"
-echo "Running: $RUN_CMD"
+SECONDS=0
 mkdir -p logs
 status=0
 
@@ -60,6 +60,7 @@ if [[ -n "${S3_BUCKET:-}" ]]; then
     echo "Stopping: uploading a last checkpoint."
     kill "$checkpoint_pid" 2>/dev/null || true
     [[ -n "${run_pid:-}" ]] && kill -TERM -- "-$run_pid" 2>/dev/null || true
+    timeout 10 python railway/run_report.py 143 "$SECONDS" || true
     timeout 60 python railway/upload_results.py checkpoint "$RUN_ID" || true
     exit 143
   }
@@ -81,10 +82,7 @@ for d in replays/*/; do
   timeout 900 python tools/replay_pages.py "$d" || echo "Replay pages failed for $d (run results are unaffected)."
 done
 
-if [[ -f logs/runs.jsonl ]]; then
-  echo "Summary (logs/runs.jsonl):"
-  cat logs/runs.jsonl
-fi
+timeout 60 python railway/run_report.py "$status" "$SECONDS" || echo "Report unavailable. Check raw artifacts."
 if [[ -n "${S3_BUCKET:-}" ]]; then
   if ! timeout 1200 python railway/upload_results.py upload "$RUN_ID"; then
     echo "Upload failed."

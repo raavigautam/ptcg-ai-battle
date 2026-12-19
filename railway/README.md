@@ -63,3 +63,12 @@ python tools/fetch_runs.py list
 python tools/fetch_runs.py get <run_id>            # -> runs/<run_id>/ (git-ignored)
 python tools/analyze_losses.py runs/<run_id>/replays/<run>
 ```
+
+## Reading a completed run
+
+Read `runs/<RUN_ID>/logs/summary.md` first. Match jobs use runs.jsonl and saved
+replay indexes. Battery coverage scans use battery-audit.json. Other jobs get
+status and runtime only. Per-run metrics.json preserves match rows and replay
+flag counts. Check the final upload status separately. Interrupted checkpoints
+can lack reports, especially before the command starts. The viewer's saved
+loss buttons open a filtered game list. Choose a game to inspect the decision.

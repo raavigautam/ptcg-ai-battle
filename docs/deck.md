@@ -437,3 +437,7 @@ tuning). See `docs/architecture.md` §6.8.
 - 2026-12-14: Opponent pool section: `decks/pool/` for ladder opponents.
 - 2026-12-15: `agent/deck.csv` is the v6 deck (9 Metal / 5 Psychic, 2 Deoxys, 2 Metang, 2 Poké Pad,
   no Full Metal Lab), owner's v6 strategy doc; v4.1 deck moves to "Previous" (`agents/v5`).
+
+## Big-body battery reference
+
+The [mapped 60](../decks/big-body-battery.md) passed Railway engine validation. See [episode coverage](../evals/2026-12-19_battery-feasibility.md) before benchmarking. The active deck is unchanged.
