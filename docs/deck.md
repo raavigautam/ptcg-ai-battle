@@ -441,3 +441,7 @@ tuning). See `docs/architecture.md` §6.8.
 ## Big-body battery reference
 
 The [mapped 60](../decks/big-body-battery.md) passed Railway engine validation. See [episode coverage](../evals/2026-12-19_battery-feasibility.md) before benchmarking. The active deck is unchanged.
+
+2026-12-19 — [Battery V11.4 pilot](../decks/battery_v11_4.csv) uses the
+[validated export](../decks/big-body-battery.md) with Switch. The control
+in agent/deck.csv stays on V11.3 Mega Lopunny ex.

@@ -93,6 +93,18 @@ def build(root, status, seconds):
                 meta["matches"].append(row)
             except (ValueError, TypeError, KeyError, AttributeError):
                 meta["warnings"].append("logs/runs.jsonl")
+    pilot = logs / "battery-pilot.json"
+    if pilot.exists():
+        for arm in read(pilot, lambda x: x) or []:
+            s = arm["stats"]
+            lines.append(
+                f"- {arm['arm']} · {s['games']} games, Metagross by own T2 {s.get('early', 0)}, "
+                f"attacked {s.get('attacked', 0)}, loaded Excadrill {s.get('loaded', 0)}, "
+                f"Gardevoir {s.get('gardevoir', 0)}, zero Prizes in {s.get('blank', 0)}/{s.get('losses', 0)} losses."
+            )
+        lines.append(
+            "Pilot only. Search disabled or reduced. See logs/battery-pilot.json."
+        )
     audit = logs / "battery-audit.json"
     if audit.exists():
         lines.extend(read(audit, battery) or [])

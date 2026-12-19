@@ -51,6 +51,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 | Deck | File | Status |
 |---|---|---|
 | Big-body battery | [TCG Live export and playbook](../decks/big-body-battery.md) | Owner reference, mapped 60 accepted by the engine on Railway (Dec 19) · [Kaggle coverage](2026-12-19_battery-feasibility.md) |
+| V11.4 battery pilot | [Design and checks](2026-12-19_v11.4-battery.md) | Experimental transfer study against V11.3 |
 | Sample deck | `agents/v0/deck.csv` | v0 only |
 | Metal pivot-and-accelerate toolbox | `decks/metal_toolbox.csv`, `agents/v2/deck.csv` | v1–v2 (sub-v1) |
 | v3 deck (no Mega Kangaskhan ex) | `agents/sub_v3/deck.csv`, `decks/metal_toolbox_v3.csv` / `.txt` | sub-v2, sub-v3 |
