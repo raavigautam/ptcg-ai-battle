@@ -137,3 +137,18 @@ def test_old_ladder(monkeypatch):
         }
     )
     assert b"4 W" in create_app(store).test_client().get("/run/" + RUN, auth=AUTH).data
+
+
+def test_password_boundary_and_throttle(monkeypatch):
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    monkeypatch.setenv("DASH_PASSWORD", "abcde")
+    assert create_app(Bucket()).test_client().get("/").status_code == 403
+    monkeypatch.setenv("DASH_PASSWORD", "abcdef")
+    c = create_app(Bucket()).test_client()
+    valid = ("trainer", "abcdef")
+    assert c.get("/", auth=valid).status_code == 200
+    for _ in range(5):
+        assert c.get("/", auth=AUTH).status_code == 401
+    assert c.get("/", auth=valid).status_code == 429
+    monkeypatch.setattr("dashboard.app.monotonic", lambda: 10**12)
+    assert c.get("/", auth=valid).status_code == 200

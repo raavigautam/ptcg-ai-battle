@@ -4,8 +4,10 @@ import json
 import os
 import re
 import secrets
-from collections import Counter
+from collections import Counter, deque
 from datetime import UTC, datetime
+from threading import Lock
+from time import monotonic
 
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import Flask, abort, redirect, render_template, request, url_for
@@ -20,12 +22,12 @@ def create_app(storage=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 16384
     password = os.environ.get("DASH_PASSWORD", "")
-    if len(password) < 24:
+    if len(password) < 6:
 
         @app.before_request
         def locked():
             return (
-                "Trainer Desk is locked. The owner must configure access in Railway.",
+                "Trainer Desk is locked. Set DASH_PASSWORD to at least 6 characters in Railway.",
                 403,
             )
 
@@ -33,18 +35,35 @@ def create_app(storage=None):
     bucket = os.environ["S3_BUCKET"]
     s3 = storage or client()
 
+    failures = deque()
+    guard = Lock()
+    challenge = "", 401, {"WWW-Authenticate": 'Basic realm="Trainer Desk"'}
+
     @app.before_request
     def protect():
         a = request.authorization
-        if (
-            not a
-            or a.type != "basic"
-            or a.username != "trainer"
-            or not secrets.compare_digest(
-                (a.password or "").encode(), password.encode()
-            )
-        ):
-            return "", 401, {"WWW-Authenticate": 'Basic realm="Trainer Desk"'}
+        if not a:
+            return challenge
+        # One account, one worker. Bound guesses across all clients and threads.
+        with guard:
+            now = monotonic()
+            while failures and failures[0] <= now - 60:
+                failures.popleft()
+            if len(failures) >= 5:
+                return (
+                    "Too many failed attempts. Retry in one minute.",
+                    429,
+                    {"Retry-After": "60"},
+                )
+            if (
+                a.type != "basic"
+                or a.username != "trainer"
+                or not secrets.compare_digest(
+                    (a.password or "").encode(), password.encode()
+                )
+            ):
+                failures.append(now)
+                return challenge
         for name in (request.view_args or {}).values():
             if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,240}", name):
                 abort(404)
