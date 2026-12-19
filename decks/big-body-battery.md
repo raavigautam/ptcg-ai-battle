@@ -1,8 +1,7 @@
 # Big-body battery — Steven's Metagross ex with two Mega finishers
 
 Owner's TCG Live reference deck. The export below is the source of truth.
-The playbook records the owner's strategy and matchup expectations. Competition
-card availability, effects and engine legality remain unverified. The active
+The playbook records the owner's strategy and matchup expectations. The competition engine accepted the mapped deck. Individual effects remain untested. The active
 V11.x deck remains unchanged.
 
 ## TCG Live export
@@ -51,6 +50,16 @@ The two printings of Boss's Orders count as two copies.
 Active Pokémon with a Benched Pokémon without paying the retreat cost.
 This is especially useful when an Evolution gets stranded Active and
 Latias ex's Skyliner cannot help.
+
+## Railway validation
+
+Run `20261219-081037_1096afe8-7fe5-4b` on commit `639f37a` resolved all
+60 cards and passed the competition engine's battle_start check against the
+starter deck. Heatran TWM (118) and Drilbur PBL (1387) matched by expansion.
+The engine uses PAL for both Boss's Orders, SVI for Switch, Rare Candy,
+Judge and Ultra Ball, and SVE for both Basic Energy types. Counts stayed
+unchanged. The validator did not recognize the Collection No. column,
+so exact collector numbers remain unverified. No games were played.
 
 ## Win condition
 
