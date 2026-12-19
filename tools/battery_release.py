@@ -131,7 +131,31 @@ def stage(folder):
     battery_challenge.install(folder, {"spread": 1078, "damage": 1079})
     shutil.copyfile("agents/battery/release_search.py", folder / "release_search.py")
     path = folder / "turn_search.py"
-    path.write_text(search_source(path.read_text()))
+    generated = search_source(path.read_text())
+    # A cached generic turn_search must never satisfy the release import.
+    destination = folder / "battery_v114_search.py"
+    destination.write_text(generated)
+    path.unlink()
+    main = folder / "main.py"
+    source = main.read_text()
+    start = source.index("try:  # v11 step 4:")
+    end = source.index("KAGGLE_AGENT_DIR =", start)
+    source = (
+        source[:start] + "import battery_v114_search as turn_search\n\n" + source[end:]
+    )
+    anchor = "found, info = turn_search.decide(obs, ctx, budget)"
+    if source.count(anchor) != 1:
+        raise ValueError("Unexpected release entrypoint")
+    source = source.replace(
+        anchor,
+        anchor
+        + """
+    info["battery_search_module"] = turn_search.__name__
+    if info.get("means") and info.get("confirmation") not in ("no challenger", "fresh"):
+        raise RuntimeError("Missing Battery confirmation diagnostics")""",
+    )
+    compile(source, str(main), "exec")
+    main.write_text(source)
 
 
 if __name__ == "__main__":

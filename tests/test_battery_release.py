@@ -18,7 +18,7 @@ def search(tmp_path, monkeypatch):
     folder = tmp_path / "staged"
     battery_release.stage(folder)
     spec = importlib.util.spec_from_file_location(
-        "release_test", folder / "turn_search.py"
+        "release_test", folder / "battery_v114_search.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -96,3 +96,35 @@ def test_attachment_route():
     assert release_search.winning_routes(obs, Cards()) == [[2]]
     us["prize"].append(None)
     assert not release_search.winning_routes(obs, Cards())
+
+
+def test_release_ignores_cached_generic_search(tmp_path, monkeypatch):
+    from run_matches import load_like_kaggle
+
+    monkeypatch.chdir(ROOT)
+    folder = tmp_path / "isolated"
+    battery_release.stage(folder)
+    monkeypatch.setitem(sys.modules, "turn_search", object())
+    agent = load_like_kaggle(str(folder / "main.py"))
+    assert not (folder / "turn_search.py").exists()
+    assert agent["turn_search"].__name__ == "battery_v114_search"
+    assert agent["__agent__"](
+        {"select": None}, {"__raw_path__": str(folder / "main.py")}
+    ) == [int(x) for x in (ROOT / "decks/battery_v11_4.csv").read_text().split()]
+
+    def value(h):
+        return 0.8 if h[0] == 1 else 0.3
+
+    mod = agent["turn_search"]
+    mod.api = TurnEngine(value)
+    mod.MAX_WORLDS = 4
+    mod.world_guess = lambda *args: ()
+    agent["make_ctx"] = lambda *args: make_ctx(leaf=value)
+    agent["turn_searchable"] = lambda obs: True
+    records = []
+    monkeypatch.setattr(agent["v11_core"], "log_search", records.append)
+    choice, _ = agent["maybe_search"](obs_root(), None, [0], "policy")
+    assert choice == [1]
+    assert records[0]["battery_search_module"] == "battery_v114_search"
+    assert records[0]["confirmation"] == "fresh"
+    assert records[0]["fresh_pairs"] == 4
