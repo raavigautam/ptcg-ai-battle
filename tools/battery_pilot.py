@@ -71,6 +71,10 @@ def observe(lines):
             stats["attacked"] = 1
             if len(turns) <= 2:
                 stats["early_attack"] = 1
+        if "battery policy:" in row["reason"]:
+            stats["proposals"] += 1
+            if row["reason"].startswith("battery policy:"):
+                stats["retained"] += 1
         stats["main"] += 1
         stats["policy"] += int("policy" in row["reason"])
         stats["search"] += int("turn search" in row["reason"])
@@ -89,12 +93,17 @@ def measure(path):
     return stats
 
 
-def main():
+def main(plan=None, stage=None):
+    if plan is None:
+        plan = PLAN
     subprocess.run([sys.executable, "tools/build_card_table.py"], check=True)
     pilot = []
-    for name, n, seed, scale in PLAN:
+    for name, n, seed, scale in plan:
         folder = Path("dist") / name
-        prepare(folder, name != "battery-original")
+        if stage:
+            stage(folder, name)
+        else:
+            prepare(folder, name != "battery-original")
         env = dict(
             os.environ,
             AGENT_OFF="" if scale else "turn_search",
@@ -137,6 +146,8 @@ def main():
             or stats["games"] != sum(result[k] for k in ("game_w", "game_l", "game_d"))
         ):
             raise RuntimeError("pilot health check failed")
+        if name == "battery-playbook" and not stats["proposals"]:
+            raise RuntimeError("playbook inactive")
         if scale and not stats["search"]:
             raise RuntimeError("no search decisions observed")
 

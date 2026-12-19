@@ -3,6 +3,7 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-19 — Battery challenger stages an isolated proposal module, resolves attack effects from prior games and compares by paired engine seed.
 - 2026-12-19 — Trainer Desk runs two fixed Battery audits asynchronously, with private progress and decision links.
 - 2026-12-19 — Verify explicitly transferred policy weights against the exact Battery list and donor, leaving the normal V11 bundle check unchanged for other decks.
 - 2026-12-19 — Isolated V11.4 battery candidates, paired transfer diagnostic and game-level setup report.
