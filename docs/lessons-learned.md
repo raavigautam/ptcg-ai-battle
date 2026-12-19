@@ -206,6 +206,12 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Infrastructure
 
+- **2026-12-19 — Check the deployed branch before starting an evaluation.**
+  Run `20261219-151727_010ed077-efb1-4f` built railway-runs at c5f6ec1 while
+  the pilot was on main at f7e1168. Python exited 2 before gameplay. Compare
+  the service source, remote branch SHA and tested SHA before changing RUN_CMD.
+  Verify the deployment commit again before interpreting results.
+
 - **2026-12-18 · Two stage 3 checks side by side raced on one folder.** v11.2's build run trained every model, then
   failed: `kaggle_env_match.py first` and `random` (started in parallel, as `submit_v11.sh` did) both deleted and
   re-created `/kaggle_simulations/agent`; one hit `FileExistsError` before playing. It had worked before by luck, and
