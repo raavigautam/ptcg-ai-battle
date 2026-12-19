@@ -12,6 +12,7 @@ from time import monotonic
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import Flask, abort, redirect, render_template, request, url_for
 
+from dashboard.experiments import PREFIX, install
 from dashboard.health import AUDIT, PASS, signal, summarize, trade
 from railway.upload_results import client
 
@@ -178,7 +179,13 @@ def create_app(storage=None):
     @app.get("/health/<run>")
     def diagnostics(run):
         return page(
-            health=cards(run), snapshot=run, audited=run == AUDIT, pass_tag=PASS
+            health=cards(run),
+            snapshot=run,
+            audited=run == AUDIT,
+            pass_tag=PASS,
+            notice=json.loads(read(PREFIX + "matched.json", True) or "{}").get("state")
+            if run == AUDIT
+            else None,
         )
 
     def dataset(run, group):
@@ -316,6 +323,10 @@ def create_app(storage=None):
                 {"Content-Disposition": "attachment; filename=feedback.json"},
             )
         return page(notes=notes)
+
+    app.extensions["battery_jobs"] = install(
+        app, s3, bucket, read, paths, page, storage is None
+    )
 
     if storage is None:
 

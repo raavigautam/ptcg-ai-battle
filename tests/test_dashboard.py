@@ -152,3 +152,172 @@ def test_password_boundary_and_throttle(monkeypatch):
     assert c.get("/", auth=valid).status_code == 429
     monkeypatch.setattr("dashboard.app.monotonic", lambda: 10**12)
     assert c.get("/", auth=valid).status_code == 200
+
+
+def ladder_store():
+    from dashboard.health import AUDIT, PASS
+
+    store = Bucket()
+    store.files = {
+        k.replace(RUN, AUDIT).replace(
+            "sample", "20261219-065200_kaggle-ladder-60086775"
+        ): v
+        for k, v in store.files.items()
+    }
+    for key, data in store.files.items():
+        if key.endswith("episodes.jsonl"):
+            store.files[key] = json.dumps(
+                {
+                    "episode": 1,
+                    "type": "PUBLIC",
+                    "result": "lost",
+                    "our_status": "DONE",
+                    "statuses": ["DONE", "DONE"],
+                }
+            )
+        if key.endswith("games.json"):
+            meta = json.loads(data)
+            meta["games"][0].update(tags={PASS: 1}, prizes=[6, 0], end="deck ran out")
+            store.files[key] = json.dumps(meta)
+        if key.endswith(".html"):
+            store.files[key] = data.replace("Attack available", PASS)
+    return store
+
+
+def test_scorecard(monkeypatch):
+    from dashboard.health import AUDIT
+
+    monkeypatch.setenv("DASH_PASSWORD", AUTH[1])
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    c = create_app(ladder_store()).test_client()
+    data = c.get("/", auth=AUTH).data
+    assert b"0 / 1 wins" in data and b"1 / 1" in data and b"V11.2 positions" in data
+    response = c.get(
+        f"/run/{AUDIT}/20261219-065200_kaggle-ladder-60086775?metric=zero&result=lost",
+        auth=AUTH,
+    )
+    assert b"ep1_g0" in response.data and b"ep2_g0" not in response.data
+
+
+def test_diagnostics():
+    from dashboard.health import summarize, trade, wilson
+
+    assert wilson(32, 73) == (33.0, 55.2)
+    rows = [
+        {"type": "PUBLIC", "episode": 9, "our_status": "ERROR", "result": "lost"},
+        {"type": "VALIDATION", "episode": 10},
+    ]
+    summary = summarize(rows, [])
+    assert summary["n"] == 0 and summary["errors"] == 1 and summary["rate"] is None
+    steps = [
+        {"t": t, "p": p, "ctx": "MAIN", "b": [{"prizes": a}, {"prizes": b}]}
+        for t, p, a, b in [(2, 1, 6, 6), (3, 0, 6, 4), (4, 1, 3, 4)]
+    ]
+    assert trade(steps, 0, 1) == (2, 3)
+    assert trade(steps[:-1], 0, 1) is None
+
+
+def battery_fixture():
+    us = {
+        "prize": [0] * 6,
+        "active": [{"id": 641}],
+        "bench": [{"id": 1406, "energies": [8, 8, 8, 5, 5]}],
+        "hand": [{"id": 1126}],
+    }
+    cur = {"players": [us, {"prize": [0] * 3}], "turn": 3}
+    sel = {
+        "context": 0,
+        "option": [
+            {"type": 10, "area": 4, "index": 0},
+            {"type": 7, "index": 0},
+            {"type": 14},
+        ],
+    }
+    row = {
+        "event": "decision",
+        "player": 0,
+        "obs": {"current": cur, "select": sel},
+        "choice": [0],
+    }
+    return [
+        row,
+        {**row, "choice": [2]},
+        {"event": "final", "obs": {"current": cur}},
+        {"event": "result", "a_seat": 0, "winner": 1},
+    ]
+
+
+def test_optional_actions():
+    from dashboard.playbook import inspect_game
+
+    lines = battery_fixture()
+    g = inspect_game(lines)
+    assert g["misses"] == {"1126": 0}
+    assert g["flags"]["boot"] == 0 and g["flags"]["loaded"] == 0
+    assert g["flags"]["blank"] == 2
+    assert "double" not in g["flags"]
+    lines[1]["choice"] = [1]
+    assert not inspect_game(lines)["misses"]
+
+
+def test_experiment(monkeypatch):
+    import gzip
+
+    from dashboard.playbook import RUNS
+
+    monkeypatch.setenv("DASH_PASSWORD", AUTH[1])
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    monkeypatch.setitem(RUNS, "matched", (RUN, 1, "Matched search"))
+
+    class Storage(Bucket):
+        def put_object(self, Key, Body, **kwargs):
+            assert Key.startswith("experiments/battery-v1/")
+            self.files[Key] = Body.decode()
+
+        def get_object(self, Key, **kwargs):
+            if Key.endswith(".gz"):
+                return {
+                    "Body": BytesIO(
+                        gzip.compress(
+                            "\n".join(map(json.dumps, battery_fixture())).encode()
+                        )
+                    )
+                }
+            return super().get_object(Key, **kwargs)
+
+    store = Storage()
+    key = (
+        BASE
+        + "replays/20261219-153215_battery-original-vs-agent/m0001_g0_aseat0.jsonl.gz"
+    )
+    store.files[key] = ""
+    app = create_app(store)
+    c = app.test_client()
+    assert c.get("/experiments").status_code == 401
+    assert (
+        c.post(
+            "/experiments", auth=AUTH, headers=ORIGIN, data={"name": "shell"}
+        ).status_code
+        == 400
+    )
+    assert (
+        c.post("/experiments", auth=AUTH, data={"name": "matched"}).status_code == 403
+    )
+    assert (
+        c.post(
+            "/experiments", auth=AUTH, headers=ORIGIN, data={"name": "matched"}
+        ).status_code
+        == 303
+    )
+    app.extensions["battery_jobs"].shutdown()
+    fresh = create_app(store)
+    result = fresh.test_client().get("/experiments", auth=AUTH)
+    assert b"Audit complete" in result.data
+    assert b"m0001_g0_aseat0?i=0" in result.data
+    assert b"Precious Trolley" in result.data
+    del store.files[key]
+    fresh.test_client().post(
+        "/experiments", auth=AUTH, headers=ORIGIN, data={"name": "matched"}
+    )
+    fresh.extensions["battery_jobs"].shutdown()
+    assert b"Incomplete" in fresh.test_client().get("/experiments", auth=AUTH).data

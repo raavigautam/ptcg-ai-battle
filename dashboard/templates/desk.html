@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trainer Desk · Battle review</title>
+{% if busy %}<meta http-equiv="refresh" content="12">{% endif %}<title>Trainer Desk · Battle review</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:920px;padding:20px;background:#f3f5ef;color:#152d2c;font:16px/1.5 system-ui;overflow-wrap:anywhere}
 header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #cbd6cc;padding-bottom:16px}header b{font-size:20px}
@@ -11,9 +11,11 @@ button,select,textarea{font:inherit;border:1px solid #aec8bf;border-radius:10px;
 .hero{background:#123b38;color:white}.hero strong{font-size:32px;color:#c7f68c}.flag{background:#fff0c8;padding:9px;border-radius:8px;color:#743a10}
 pre{white-space:pre-wrap;font:inherit}.item:hover{border-color:#117563}label{display:block;margin:12px 0}summary{cursor:pointer}
 </style>
-<header><b>◉ Trainer Desk</b><nav><a href="/">Health</a><a href="/runs">Runs</a><a href="/reviews">My reviews</a></nav></header>
+<header><b>◉ Trainer Desk</b><nav><a href="/">Health</a><a href="/experiments">Experiments</a><a href="/runs">Runs</a><a href="/reviews">My reviews</a></nav></header>
+{% if notice %}<a class="item" href="/experiments">Battery playbook audit · {{notice}} →</a>{% endif %}
 {% if run %}<nav><a href="/run/{{run}}">{{run}}</a>{% if group %} / <a href="/run/{{run}}/{{group}}">{{group}}</a>{% endif %}</nav>{% endif %}
-{% if health is defined %}{% include 'health.html' %}
+{% if jobs is defined %}{% include "experiments.html" %}
+{% elif health is defined %}{% include 'health.html' %}
 {% elif runs is defined %}
 <h1>Run history</h1><p class="muted">Private Railway results · newest first · UTC</p>
 {% for id in runs %}<a class="item" href="/run/{{id}}">{{id[:4]}}-{{id[4:6]}}-{{id[6:8]}} · {{id[9:11]}}:{{id[11:13]}} &nbsp; ↗<br><small>{{id}}</small></a>{% else %}No runs available.{% endfor %}

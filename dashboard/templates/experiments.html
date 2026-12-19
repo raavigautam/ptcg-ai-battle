@@ -1,0 +1,45 @@
+<style>
+progress{width:100%;height:16px;accent-color:#b5ed89}
+summary{padding:9px 0}details{border-bottom:1px solid #dfebe6}
+summary b{color:#056350}summary::marker{color:#27816c}
+.hero a{color:#c7f68c}
+</style>
+<h1>Battery experiments</h1>
+<p>Review how both policies played your deck against Mega Lopunny ex. These jobs analyse saved games on Railway. You can close this tab and return later.</p>
+{% for name,plan in plans.items() %}
+{% set job=jobs[name] %}
+<section class="hero">
+<small style="color:#c7f68c">V11.4 · {{job.state or 'Ready'}}</small>
+<h2>{{plan[2]}} · {{plan[1]}} games</h2>
+<p>{{'Both policies at 2.5% search time' if name=='matched' else 'Two policy-only groups and one short search test'}} · <a href="/run/{{plan[0]}}">Source run ↗</a></p>
+{% if job %}<progress value="{{job.done}}" max="{{plan[1]}}"></progress>
+<div role="status">{{job.done}} / {{plan[1]}} processed · {{job.updated}}</div>{% endif %}
+{% if job.state in ['Queued','Running'] %}<p>Progress refreshes every 12 seconds.</p>
+{% else %}
+{% if job.state in ['Failed','Interrupted'] %}<p>Incomplete · {{job.error}}. Retry from the start.</p>{% endif %}
+<form method="post"><input type="hidden" name="name" value="{{name}}"><button>{{'Repeat audit' if job else 'Start audit'}}</button></form>
+{% endif %}
+</section>
+{% if job.state=='Complete' %}
+<p>✓ Audit complete. Open a row to inspect the first occurrence in each game. Starting order is observational. Counts are games, not matches.</p>
+{% for group,arm in job.results.items() %}
+{% set c=arm.counts %}
+<section><h2>{{'Original policy' if 'original' in group else 'Excadrill policy'}} · {{'Search' if name=='matched' or 'search' in group else 'Policy only'}}</h2>
+<b>{{c.wins}} wins in {{c.games}} games</b>
+<p>Going first {{c.get('first_wins',0)}} / {{c.get('first',0)}} won · Going second {{c.get('second_wins',0)}} / {{c.get('second',0)}} won</p>
+<p class="flag">Metagross by turn two · {{c.get('early',0)}} / {{c.games}}<br>Excadrill fully powered · {{c.get('loaded',0)}} / {{c.games}}<br>Zero-Prize losses · {{c.get('blank',0)}} / {{c.games}} games</p>
+<h2>Which options went unused?</h2>
+<p class="muted">Games with at least one turn where this option was available but unused, out of games offering it. Saving a resource can be correct.</p>
+{% for key,title in actions.items()|list + labels.items()|list %}
+{% if key=='beldum' %}<h2>Did the plan come together?</h2>
+<p class="muted">Observed at our main decisions. Energy thresholds show readiness before effects. Prize routes use changes between observed boards.</p>{% endif %}
+{% set k=key|string %}{% set den=c.get('offered_'+k,0) if key in actions else c.games %}
+<details><summary>{{title}} · <b>{{c.get(k,0)}} / {{den}}</b></summary>
+{% for stem,i,won in arm.examples.get(k,[]) %}
+<a class="item" href="{{url_for('play',run=plan[0],group=group,stem=stem,i=i)}}">{{'Won' if won else 'Did not win'}} · {{stem}} · Step {{i+1}} →</a>
+{% else %}<p>{{'No recorded opportunities' if not den else 'No occurrences recorded'}}</p>{% endfor %}</details>
+{% endfor %}</section>
+{% endfor %}
+{% endif %}
+{% endfor %}
+<p>Use My reviews to save preferred plays. No model weights change when you run an audit.</p>
