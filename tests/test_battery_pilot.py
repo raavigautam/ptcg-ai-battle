@@ -61,3 +61,41 @@ def test_setup_and_attack():
     )
     assert stats["loaded"] == stats["attacked"] == stats["blank"] == stats["early"] == 1
     assert stats["main"] == 2
+
+
+def test_registered_transfer(tmp_path, monkeypatch):
+    import json
+
+    from v11_bundle import read_deck, transfer_errors
+
+    monkeypatch.chdir(ROOT)
+    index = json.loads((ROOT / "agent/move_models/index.json").read_text())
+    for exc in (False, True):
+        folder = tmp_path / str(exc)
+        prepare(folder, exc)
+        deck = read_deck(folder)
+        assert not transfer_errors(folder, deck, index)
+        assert transfer_errors(folder, deck[1:] + [9999], index)
+        assert transfer_errors(folder, deck, {})
+        (folder / "battery-policy.txt").write_text("849" if exc else "1406")
+        assert transfer_errors(folder, deck, index)
+        (folder / "battery-policy.txt").write_text("../unknown")
+        assert transfer_errors(folder, deck, index)
+
+
+def test_frozen_attack_encoder_collision():
+    # Changing only attackId at a fixed option position leaves the V11.3 features identical.
+    f = Agent(str(ROOT / "agent"), 0).module["policy_features"]
+    if f is None:
+        import pytest
+
+        pytest.skip("V11 model unavailable")
+    option = {"type": 13, "attackId": 100}
+    active = {"id": 747, "hp": 360, "energies": [5]}
+    obs = {
+        "current": {"yourIndex": 0, "players": [{"active": [active]}, {}]},
+        "select": {"option": [option, {"type": 14}], "context": 0},
+    }
+    before = f.option_features(obs, 0)
+    option["attackId"] = 101
+    assert before == f.option_features(obs, 0)

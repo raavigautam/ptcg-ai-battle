@@ -3,6 +3,7 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-19 — Verify explicitly transferred policy weights against the exact Battery list and donor, leaving the normal V11 bundle check unchanged for other decks.
 - 2026-12-19 — Isolated V11.4 battery candidates, paired transfer diagnostic and game-level setup report.
 - 2026-12-19 — Trainer Desk computes public ladder diagnostics from bucket manifests and replay indexes, links to reviewed positions and reports observed Prize trades.
 - 2026-12-19 — Trainer Desk requires six characters and limits failed logins to five per minute per worker.

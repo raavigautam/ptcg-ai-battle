@@ -11,6 +11,7 @@
         PolicyModel; our deck's index entry has our modal list; policy_weights.npz is that entry's file
         (same bytes); deck_belief.json loads into a DeckBelief; card_table.json exists (the features).
         --allow-missing: a missing move_models/ or deck_belief.json is a warning (test builds only).
+        For explicitly staged battery candidates verify the exact list and registered donor.
     python tools/v11_bundle.py kenv <search log> [--runs logs/runs.jsonl] [--max-game-s 300]
         Stage 3 gate on the search log written inside Kaggle's environment (SEARCH_SMOKE_LOG): exit 1
         unless searches ran and scored leaves (whole-turn or 2-ply), with 0 leaf errors and 0 search
@@ -84,6 +85,24 @@ def vendor(src: Path, folder: Path, policy: str | None) -> None:
           f"policy_weights.npz <- {ours} (attacker {attacker})")
 
 
+def transfer_errors(folder: Path, deck: list[int], index: dict) -> list[str]:
+    """Explicit transfer is restricted to the two tested donor models and exact deck."""
+    donor = (folder / "battery-policy.txt").read_text().strip()
+    expected = [int(x) for x in (ROOT / "decks/battery_v11_4.csv").read_text().split()]
+    if sorted(deck) != sorted(expected) or len(deck) != 60:
+        return ["Battery policy requires the validated Battery deck"]
+    if donor not in {"849", "1406"}:
+        return ["Unknown Battery policy donor"]
+    name = f"ft-{donor}.npz"
+    if (our_entry(index, donor) or {}).get("weights") != name:
+        return ["Battery policy donor missing from registry"]
+    reference = ROOT / "agent/move_models" / name
+    for path in (folder / "move_models" / name, folder / "policy_weights.npz"):
+        if not (reference.is_file() and path.is_file() and filecmp.cmp(reference, path, shallow=False)):
+            return [f"{path.name} does not match the registered {name}"]
+    return []
+
+
 def check(folder: Path, allow_missing: bool) -> int:
     db, mp, pm, vf = load_agent_modules(folder)
     errors, warns = [], []
@@ -105,7 +124,9 @@ def check(folder: Path, allow_missing: bool) -> int:
                 errors.append(f"move_models/{name} doesn't load: {type(e).__name__}: {e}")
         attacker = mp.main_attacker(deck)
         entry = our_entry(index, attacker)
-        if not entry:
+        if (folder / "battery-policy.txt").exists():
+            errors.extend(transfer_errors(folder, deck, index))
+        elif not entry:
             errors.append(f"index.json has no entry for our attacker {attacker}")
         else:
             if entry.get("modal") and sorted(entry["modal"]) != sorted(deck):

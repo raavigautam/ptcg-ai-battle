@@ -21,6 +21,7 @@ def prepare(folder, excadrill):
     source = Path("agent")
     shutil.copytree(source, folder, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copyfile(DECK, folder / "deck.csv")
+    (folder / "battery-policy.txt").write_text("1406" if excadrill else "849")
     if excadrill:
         shutil.copyfile(
             source / "move_models/ft-1406.npz", folder / "policy_weights.npz"
