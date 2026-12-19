@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trainer Desk · Battle review</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:920px;padding:20px;background:#f3f5ef;color:#152d2c;font:16px/1.5 system-ui;overflow-wrap:anywhere}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #cbd6cc;padding-bottom:16px}header b{font-size:20px}
+a{color:#006455;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}section,.item{display:block;background:white;border:1px solid #d7e1d7;border-radius:15px;margin:12px 0;padding:16px}
+small,.muted{color:#526966}h1,h2,p{margin:10px 0}h1{font-size:clamp(24px,5vw,38px);letter-spacing:-1px}h2{font-size:19px}
+nav{margin:16px 0}nav a,button,.pill{padding:10px 14px;border-radius:10px;background:#dbebe4}button,.picked{background:#065a4d;color:white}
+button,select,textarea{font:inherit;border:1px solid #aec8bf;border-radius:10px;max-width:100%;padding:10px}textarea{width:100%}button{cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:12px}
+.hero{background:#123b38;color:white}.hero strong{font-size:32px;color:#c7f68c}.flag{background:#fff0c8;padding:9px;border-radius:8px;color:#743a10}
+pre{white-space:pre-wrap;font:inherit}.item:hover{border-color:#117563}label{display:block;margin:12px 0}summary{cursor:pointer}
+</style>
+<header><b>◉ Trainer Desk</b><nav><a href="/">Runs</a><a href="/reviews">My reviews</a></nav></header>
+{% if run %}<nav><a href="/run/{{run}}">{{run}}</a>{% if group %} / <a href="/run/{{run}}/{{group}}">{{group}}</a>{% endif %}</nav>{% endif %}
+{% if runs is defined %}
+<h1>Run history</h1><p class="muted">Private Railway results · newest first · UTC</p>
+{% for id in runs %}<a class="item" href="/run/{{id}}">{{id[:4]}}-{{id[4:6]}}-{{id[6:8]}} · {{id[9:11]}}:{{id[11:13]}} &nbsp; ↗<br><small>{{id}}</small></a>{% else %}No runs available.{% endfor %}
+{% elif metrics is defined %}
+<h1>Run overview</h1>
+{% if metrics.exit_code is defined %}<p>{{'Incomplete' if metrics.exit_code or metrics.warnings else 'Command succeeded'}} · {{metrics.seconds}} s · {{metrics.revision}}</p>{% endif %}
+<div class="grid">{% for m in metrics.matches %}<section class="hero">{% if m.env=='kaggle-ladder' %}{{versions.get(m.submission|string,m.submission)}} · Kaggle ladder<br>
+<strong>{{m.won}} W · {{m.lost}} L</strong><p>{{m.ladder}} ladder episodes · {{m.not_done}} unfinished across all episodes</p>
+{% elif m.match_w is defined %}{{m.a}} vs {{m.b}}<br>
+<strong>{{'%.1f%%'|format(m.match_win_rate*100) if m.match_w+m.match_l+m.match_d else '—'}}</strong> match score
+<p>{{m.match_w}} wins · {{m.match_l}} losses · {{m.match_d}} draws</p>
+{{m.errors_a}} errors {% if m.fallbacks_a is defined %}· {{m.fallbacks_a}} fallbacks · {{m.avg_ms_a}} ms/action{% endif %}
+{% else %}{{m.run}} · See report for details{% endif %}</section>{% endfor %}</div>
+{% if metrics.matches %}Draws count half. See the report for paired uncertainty.{% endif %}
+<h2>Replay sets</h2>{% for g in groups %}<a class="item" href="/run/{{run}}/{{g}}">{{g}} →</a>{% else %}No replay sets available.{% endfor %}
+<section><h2>Railway report</h2><pre>{{summary or 'No compact report for this run.'}}</pre></section>
+{% elif rows is defined %}
+<h1>{{version}} Saved games</h1>
+<p>{{counts.won}} wins · {{counts.lost}} losses · {{counts.draw}} draws. {% if version %}Public episodes only.{% endif %}Saved replays may cover only losses.</p>
+<h2>Flags in losses</h2><p>Check each play in context. One game may have several flags.</p>
+{% for t,n in tags.most_common() %}<a class="item" href="{{url_for('games',run=run,group=group,flag=t,result='lost')}}">{{n}} / {{counts.lost}} · {{t}}</a>{% else %}No flags recorded.{% endfor %}
+<form class="row"><select name="result" aria-label="Result"><option value="">All results</option>{% for r in counts %}<option {{'selected' if r==result}}>{{r}}</option>{% endfor %}</select>
+<select name="vs" aria-label="Opponent"><option value="">All opponents</option>{% for o in opponents %}<option {{'selected' if o==vs}}>{{o}}</option>{% endfor %}</select>
+<select name="flag" aria-label="Flag"><option value="">All flags</option>{% for t in tags %}<option {{'selected' if t==tag}}>{{t}}</option>{% endfor %}</select><button>Filter</button></form>
+<h2>{{rows|length}} games</h2>{% for g in rows %}<a class="item" href="{{url_for('play',run=run,group=group,stem=g.stem,flag=tag)}}">{{g.result|upper}} · {{g.opponent}} · {{g.turns}} turns · {{g.end}}<br><small>{{g.stem}} · {{g.mistakes}} flags</small></a>{% endfor %}
+{% elif s is defined %}
+<h1>Turn {{s.t}} · {{'Our play' if s.p==seat else 'Opponent' if s.p>=0 else 'Final board'}}</h1>
+<nav>{% if i %}<a href="?i={{i-1}}">← Back</a>{% endif %}Step {{i+1}} / {{total}}{% if i+1<total %}<a href="?i={{i+1}}">Next →</a>{% endif %}</nav>
+{% if flags %}<details><summary>{{flags|length}} flagged decisions</summary><nav>{% for k,t in flags %}<a href="?i={{k}}">T{{t}} · #{{k+1}}</a>{% endfor %}</nav></details>{% endif %}
+{% for t in s.tags %}<p class="flag">{{t}}</p>{% endfor %}
+<div class="grid">{% for b in s.b %}<section><b>{{'Our board' if loop.index0==seat else 'Opponent'}}</b> · {{b.prizes}} prizes left
+<h2>{{b.active.n if b.active else 'No Active'}}</h2>{% if b.active %}{{b.active.hp}} HP · Energy {{b.active.e or '—'}}{% endif %}
+<p class="muted">Bench</p>{% for m in b.bench %}<div>{{m.n}} · {{m.hp}} HP · {{m.e}}</div>{% else %}Empty{% endfor %}
+<p>Deck {{b.deck}} · Hand {{b.hand}}</p>{% if loop.index0==seat and b.handCards %}{{b.handCards|join(' · ')}}{% endif %}</section>{% endfor %}</div>
+{% if seat in [0,1] and s.p==seat %}<section><h2>{{s.ctx}} · Recorded choices</h2>
+{% for opt in s.opts %}<p class="pill {{'picked' if loop.index0 in s.ch}}">{{'✓' if loop.index0 in s.ch}} {{loop.index}}. {{opt}}</p>{% endfor %}
+<p>{{s.why or 'No rationale recorded.'}}</p></section>
+<section><h2>Your review</h2>{% if note %}<p>Saved · {{note.updated}}</p>{% endif %}
+<form method="post" action="?i={{i}}"><label>Preferred option<br><select name="pick"><option value="">Describe a line below</option>{% for opt in s.opts %}<option value="{{loop.index0}}" {{'selected' if loop.index0==note.preferred}}>{{loop.index}}. {{opt}}</option>{% endfor %}</select></label>
+<label>What would you play and why?<textarea name="note" required maxlength="2000" rows="4">{{note.note}}</textarea></label><button>Save review</button></form></section>{% endif %}
+{% elif notes is defined %}
+<h1>My reviews</h1><a href="/feedback.json">Export private JSON ↓</a>
+{% for n in notes %}<a class="item" href="{{url_for('play',run=n.run,group=n.group,stem=n.stem,i=n.i)}}">{{n.stem}} · Turn {{n.turn}} · Step {{n.i+1}}<p>{{n.note}}</p><small>{{n.updated}}</small></a>{% else %}<p>Open a game and save your preferred play to start a review.</p>{% endfor %}
+{% endif %}</html>

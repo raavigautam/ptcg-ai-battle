@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install ruff pytest
+      - run: pip install ruff pytest -r dashboard/requirements.txt
       - run: ruff check agent tests
       - run: pytest -q
       - name: Docs updated with the change (tools/check_docs.py)

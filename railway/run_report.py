@@ -8,6 +8,16 @@ from pathlib import Path
 
 
 def match(row):
+    if row.get("env") == "kaggle-ladder":
+        return (
+            f"- Submission {row['submission']} · {row['ladder']} ladder episodes, "
+            f"{row['won']} wins, {row['lost']} losses. Unfinished across all episodes {row['not_done']}."
+        )
+    if row.get("env") == "kaggle":
+        return (
+            f"- Kaggle environment vs {row['b']} · W/L/D {row['match_w']}/{row['match_l']}/{row['match_d']}. "
+            f"Errors A/B {row['errors_a']}/{row['errors_b']}. Slowest move {row['move_ms_max']} ms."
+        )
     w, l, d = (row["match_" + k] for k in "wld")
     n = w + l + d
     score = (w + d / 2) / n if n else None

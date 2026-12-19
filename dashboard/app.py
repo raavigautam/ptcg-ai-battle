@@ -1,0 +1,259 @@
+"""Private read-only run browser with separate owner annotations."""
+
+import json
+import os
+import re
+import secrets
+from collections import Counter
+from datetime import UTC, datetime
+
+from botocore.exceptions import BotoCoreError, ClientError
+from flask import Flask, abort, redirect, render_template, request, url_for
+
+from railway.upload_results import client
+
+VERSIONS = {"60086775": "V11.3", "60076607": "V11.2", "60057220": "V11.1"}
+REV = "reviews/v1/"
+
+
+def create_app(storage=None):
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 16384
+    password = os.environ.get("DASH_PASSWORD", "")
+    if len(password) < 24:
+
+        @app.before_request
+        def locked():
+            return (
+                "Trainer Desk is locked. The owner must configure access in Railway.",
+                403,
+            )
+
+        return app
+    bucket = os.environ["S3_BUCKET"]
+    s3 = storage or client()
+
+    @app.before_request
+    def protect():
+        a = request.authorization
+        if (
+            not a
+            or a.type != "basic"
+            or a.username != "trainer"
+            or not secrets.compare_digest(
+                (a.password or "").encode(), password.encode()
+            )
+        ):
+            return "", 401, {"WWW-Authenticate": 'Basic realm="Trainer Desk"'}
+        for name in (request.view_args or {}).values():
+            if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,240}", name):
+                abort(404)
+        if (
+            request.method == "POST"
+            and request.headers.get("Origin") != "https://" + request.host
+        ):
+            abort(403)
+
+    @app.after_request
+    def headers(response):
+        response.headers.update(
+            {
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "same-origin",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+            }
+        )
+        return response
+
+    @app.errorhandler(ClientError)
+    @app.errorhandler(BotoCoreError)
+    @app.errorhandler(ValueError)
+    def failed(_):
+        return "Storage or report unavailable. Check the run and try again.", 502
+
+    def paths(prefix, folders=True):
+        opts = {"Delimiter": "/"} if folders else {}
+        for page in s3.get_paginator("list_objects_v2").paginate(
+            Bucket=bucket, Prefix=prefix, **opts
+        ):
+            if folders:
+                for f in page.get("CommonPrefixes", []):
+                    yield f["Prefix"][len(prefix) :].rstrip("/")
+            else:
+                for obj in page.get("Contents", []):
+                    yield obj["Key"]
+
+    def read(key, optional=False):
+        try:
+            body = s3.get_object(Bucket=bucket, Key=key)["Body"]
+        except ClientError as e:
+            if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                if optional:
+                    return None
+                abort(404)
+            raise
+        try:
+            data = body.read(32000001)
+            if len(data) > 32000000:
+                abort(413)
+            return data.decode()
+        finally:
+            body.close()
+
+    def page(**ctx):
+        return render_template("desk.html", versions=VERSIONS, **ctx)
+
+    @app.get("/")
+    def home():
+        return page(runs=sorted(paths("runs/"), reverse=True))
+
+    @app.get("/run/<run>")
+    def report(run):
+        base = f"runs/{run}/"
+        summary = read(base + "logs/summary.md", True)
+        raw = read(base + "logs/metrics.json", True)
+        metrics = json.loads(raw) if raw else {}
+        groups = [
+            g
+            for g in paths(base + "reports/")
+            if g not in ("strategy", "gemini", "artifacts", "lab")
+        ]
+        if not raw:
+            old = read(base + "logs/runs.jsonl", True)
+            if old:
+                metrics["matches"] = [
+                    json.loads(x) for x in old.splitlines() if x.strip()
+                ]
+        return page(run=run, summary=summary, metrics=metrics, groups=groups)
+
+    def dataset(run, group):
+        report = json.loads(read(f"runs/{run}/reports/{group}/games.json"))
+        info = report.get("summary") or {}
+        sub = str(info.get("submission", ""))
+        rows = report["games"]
+        if sub:
+            src = read(f"runs/{run}/logs/kaggle_episodes/{sub}/episodes.jsonl")
+            public = {
+                str(r["episode"])
+                for r in map(json.loads, src.splitlines())
+                if str(r["type"]).upper().endswith("PUBLIC")
+            }
+            rows = [g for g in rows if g["stem"].split("_")[0][2:] in public]
+        return rows, sub
+
+    @app.get("/run/<run>/<group>")
+    def games(run, group):
+        rows, sub = dataset(run, group)
+        tag = request.args.get("flag", "")
+        result = request.args.get("result", "")
+        counts = Counter(g["result"] for g in rows)
+        tags = Counter(t for g in rows if g["result"] == "lost" for t in g["tags"])
+        opponents = Counter()
+        for g in rows:
+            seat = g.get("a_seat")
+            if seat in (0, 1) and len(g.get("agents") or []) == 2:
+                g["opponent"] = str(g["agents"][1 - seat])
+                opponents[g["opponent"]] += 1
+        vs = request.args.get("vs", "")
+        selected = [
+            g
+            for g in rows
+            if (not tag or tag in g["tags"])
+            and (not result or result == g["result"])
+            and (not vs or vs == g.get("opponent"))
+        ]
+        return page(
+            run=run,
+            group=group,
+            rows=selected,
+            counts=counts,
+            tags=tags,
+            tag=tag,
+            result=result,
+            vs=vs,
+            opponents=opponents,
+            version=VERSIONS.get(sub, sub),
+        )
+
+    @app.route("/run/<run>/<group>/<stem>", methods=["GET", "POST"])
+    def play(run, group, stem):
+        rows, _ = dataset(run, group)
+        if not any(g["stem"] == stem for g in rows):
+            abort(404)
+        raw = read(f"runs/{run}/reports/{group}/games/{stem}.html")
+        _, marker, data = raw.partition('id="data">')
+        if not marker:
+            abort(422)
+        game = json.loads(data.split("</script>", 1)[0])
+        seat = game["a_seat"]
+        steps = game["steps"]
+        tag = request.args.get("flag")
+        i = request.args.get("i", type=int)
+        if i is None:
+            i = next((k for k, s in enumerate(steps) if tag in s.get("tags", [])), 0)
+        if not 0 <= i < len(steps):
+            abort(404)
+        s = steps[i]
+        key = f"{REV}{run}/{group}/{stem}/{i}.json"
+        if request.method == "POST":
+            text = request.form.get("note", "").strip()
+            pick = request.form.get("pick", "")
+            if (
+                seat not in (0, 1)
+                or s["p"] != seat
+                or not text
+                or len(text) > 2000
+                or pick
+                and pick not in map(str, range(len(s["opts"])))
+            ):
+                abort(400)
+            row = {
+                "run": run,
+                "group": group,
+                "stem": stem,
+                "i": i,
+                "turn": s["t"],
+                "played": s["ch"],
+                "options": s["opts"],
+                "preferred": int(pick) if pick else None,
+                "note": text,
+                "updated": datetime.now(UTC).isoformat(),
+            }
+            s3.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=json.dumps(row).encode(),
+                ContentType="application/json",
+            )
+            return redirect(url_for("play", run=run, group=group, stem=stem, i=i), 303)
+        note = json.loads(read(key, True) or "{}")
+        return page(
+            run=run,
+            group=group,
+            stem=stem,
+            seat=seat,
+            s=s,
+            i=i,
+            total=len(steps),
+            note=note,
+            flags=[(k, x["t"]) for k, x in enumerate(steps) if x.get("tags")],
+        )
+
+    @app.get("/reviews")
+    @app.get("/feedback.json")
+    def reviews():
+        notes = sorted(
+            (json.loads(read(k)) for k in paths(REV, False) if k.endswith(".json")),
+            key=lambda x: x["updated"],
+            reverse=True,
+        )
+        if request.path.endswith(".json"):
+            return (
+                {"schema": 1, "step_base": 0, "option_base": 0, "reviews": notes},
+                200,
+                {"Content-Disposition": "attachment; filename=feedback.json"},
+            )
+        return page(notes=notes)
+
+    return app

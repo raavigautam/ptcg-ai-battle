@@ -3,6 +3,7 @@
 Every change to how code is built, run, evaluated or stored, newest first. Moved out of
 [architecture.md](architecture.md) on 2026-12-17 (owner: cut what every session loads); new lines go here.
 
+- 2026-12-19 — Private Trainer Desk service reads replay and run artifacts, saves per-step owner reviews and exports feedback. Ladder and Kaggle environment reports use separate schemas.
 - 2026-12-19 — Added per-run metrics and compact summaries before upload, with direct replay navigation for filtered flags.
 - 2026-12-18: Trainer Lab as a private Claude artifact with a dataset picker (`model_replay_view.py --lab`), so the
   owner keeps one link; first dataset sub-v11. `model_replay.py` captures the v11.2 agent's search log (v11_core).
