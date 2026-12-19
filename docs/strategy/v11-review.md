@@ -5,7 +5,26 @@ settled Kaggle rating. Track public best-of-three match wins while the rating se
 Use individual games to explain losses and specific decisions to choose experiments.
 The [V11.4 draft](v11.4.md) proposes experiments. No new agent has been evaluated.
 
-## Are we winning more?
+## Latest public match results
+
+Railway run `20261219-065200_0af82c09-5486-4e` on 2026-12-19 UTC,
+commit `5dec39f`. Each submission has one additional validation episode
+excluded here. Public matches had no draws. Match intervals are 95% Wilson.
+
+| Version | Submission | Matches W–L | Win rate (interval) | Games W–L | Added matches W–L since Dec 18 |
+|---|---|---:|---:|---:|---:|
+| V11.3 | 60086775 | 32–41 | 43.8% (33.0–55.2) | 78–96 | 32–41 (first snapshot) |
+| V11.2 | 60076607 | 42–51 | 45.2% (35.4–55.3) | 103–119 | 19–23 |
+| V11.1 | 60057220 | 53–60 | 46.9% (38.0–56.1) | 126–140 | 13–13 |
+
+Railway stored 669 game replays, including 662 public games and seven validation games.
+All 282 episodes ended DONE for both agents with no health flags.
+
+All 138 previously counted V11.1 and V11.2 public episode IDs were present.
+The observed differences are too small to establish which version is stronger.
+V11.3 has 96 lost games available for review. No causal loss analysis yet.
+
+## Historical comparison
 
 These are historical snapshots from Railway production `eval-runs`, 2026-12-18 UTC.
 Each row uses the submission that **played** the matches, even when a different
