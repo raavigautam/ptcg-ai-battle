@@ -86,6 +86,34 @@ def playbook_summary(data):
     return lines
 
 
+def calibration_summary(data):
+    c = data["comparison"]
+    interval = c["delta95"]
+    uncertainty = (
+        "insufficient blocks"
+        if interval is None
+        else f"{interval[0]:+.3f} to {interval[1]:+.3f}"
+    )
+    lines = ["V11.5 reply calibration against " + data["evaluation"]["opponent"]]
+    for name in ("development", "evaluation"):
+        x = data[name]
+        n = x["counts"]
+        lines.append(
+            f"- {name} {x['run']} · {n['scored']}/{n['turns']} turns scored, "
+            f"{n['turns'] - n['scored']} excluded, {n.get('world_cap', 0)} capped worlds excluded."
+        )
+    lines.append(
+        f"Reply Prize MAE · mixture {c['mixture']['mae']:.3f}, "
+        f"worst-for-us {c['held_out']['worst']['mae']:.3f}. "
+        f"Mixture signed bias {c['mixture']['bias']:+.3f}. "
+        f"Paired difference 95% interval {uncertainty} over {c['blocks']} blocks."
+    )
+    lines.append(
+        "Diagnostic only. Review coverage in logs/reply-calibration.json and replay steps in logs/evaluation-attacks.json."
+    )
+    return lines
+
+
 def build(root, status, seconds):
     logs = root / "logs"
     meta = {
@@ -116,6 +144,9 @@ def build(root, status, seconds):
                 meta["matches"].append(row)
             except (ValueError, TypeError, KeyError, AttributeError):
                 meta["warnings"].append("logs/runs.jsonl")
+    calibration = logs / "reply-calibration.json"
+    if calibration.exists():
+        lines.extend(read(calibration, calibration_summary) or [])
     pilot = logs / "battery-pilot.json"
     if pilot.exists():
         for arm in read(pilot, lambda x: x) or []:

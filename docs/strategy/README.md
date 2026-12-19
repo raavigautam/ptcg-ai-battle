@@ -1,7 +1,8 @@
 # Strategy docs: one per agent version
 
-For V11.x, start with the [strategy review and product scorecard](v11-review.md) and [V11.4 draft](v11.4.md).
+For V11.x, start with the [strategy review and product scorecard](v11-review.md) and [V11.4 release](v11.4.md).
 See the [V11 through V11.4 detailed strategy reference](v11.4-decisions.md) to trace a Battery move or prioritize the next experiment.
+See the [V11.5 plan](v11.5.md) for opponent calibration and attack conversion.
 
 **Owner's rule (2026-12-14): every agent version has a strategy doc before it is built.**
 A session asked to start a new agent version, or to change `agent/` for it, first checks
