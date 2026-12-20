@@ -14,6 +14,9 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 
 ## Game and agent
 
+- 2026-12-20. The engine can supply an explicit null playerIndex on Ability options. A dictionary default only handles an absent key. Preserve explicit seat zero and use the acting seat for null. Check both search and nested move policy error counters, even when Kaggle reports DONE. [Replay evidence](strategy/v11.5.md#opponent-probability-failure).
+
+
 - **2026-12-18 · "Don't test" never covers the Kaggle-engine check.** Asked to submit v11.1 "regardless, don't do
   any testing" (meaning: no A/B, the eval model isn't trusted), I also skipped stage 3, the short run of the built
   archive in Kaggle's own engine. The owner wanted that one: it judges no strength, it catches crashes, illegal
