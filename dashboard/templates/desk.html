@@ -57,10 +57,17 @@ pre{white-space:pre-wrap;font:inherit}.item:hover{border-color:#117563}label{dis
 {% if seat in [0,1] and s.p==seat %}<section><h2>{{s.ctx}} · Recorded choices</h2>
 {% for opt in s.opts %}<p class="pill {{'picked' if loop.index0 in s.ch}}">{{'✓' if loop.index0 in s.ch}} {{loop.index}}. {{opt}}</p>{% endfor %}
 <p>{{s.why or 'No rationale recorded.'}}</p></section>
+{% if comparison %}<section><h2>Decision comparison · Step {{anchor+1}}</h2>
+{% if focus %}<p>{{focus.goal}} · <a href="?i={{anchor}}">Open decision →</a></p>{% endif %}
+<p>Recorded · {{comparison.actual}}</p>
+{% for name,entry in [('V11.5',comparison),('V11.6',candidate)] %}
+<p><b>{{name}}</b> · {{entry.default}}<br><small>{{entry.reason}}</small><br>Search rerun · {{entry.search or 'Unavailable'}} {% if entry.worlds %}({{entry.worlds}} simulations){% endif %}</p>{% endfor %}
+<small>Reconstructed from the recorded position. Original search scores are unavailable.</small></section>{% endif %}
 <section><h2>Your review</h2>{% if note %}<p>Saved · {{note.updated}}</p>{% endif %}
-<form method="post" action="?i={{i}}"><label>Preferred option<br><select name="pick"><option value="">Describe a line below</option>{% for opt in s.opts %}<option value="{{loop.index0}}" {{'selected' if loop.index0==note.preferred}}>{{loop.index}}. {{opt}}</option>{% endfor %}</select></label>
+<form method="post" action="?i={{i}}"><label>Review from this step through step {{i+1}}<br><select name="start">{% for j,t,action in sequence|reverse %}<option value="{{j}}" {{'selected' if j==note.get('start',anchor)}}>#{{j+1}} · T{{t}} · {{action}}</option>{% endfor %}</select></label>
+<label>Preferred option at step {{i+1}}<br><select name="pick"><option value="">Describe a line below</option>{% for opt in s.opts %}<option value="{{loop.index0}}" {{'selected' if loop.index0==note.preferred}}>{{loop.index}}. {{opt}}</option>{% endfor %}</select></label>
 <label>What would you play and why?<textarea name="note" required maxlength="2000" rows="4">{{note.note}}</textarea></label><button>Save review</button></form></section>{% endif %}
 {% elif notes is defined %}
 <h1>My reviews</h1><a href="/feedback.json">Export private JSON ↓</a>
-{% for n in notes %}<a class="item" href="{{url_for('play',run=n.run,group=n.group,stem=n.stem,i=n.i)}}">{{n.stem}} · Turn {{n.turn}} · Step {{n.i+1}}<p>{{n.note}}</p><small>{{n.updated}}</small></a>{% else %}<p>Open a game and save your preferred play to start a review.</p>{% endfor %}
+{% for n in notes %}<a class="item" href="{{url_for('play',run=n.run,group=n.group,stem=n.stem,i=n.i)}}">{{n.stem}} · Turn {{n.turn}} · {% if n.get('start',n.i)<n.i %}Steps {{n.start+1}}–{{n.i+1}}{% else %}Step {{n.i+1}}{% endif %}<p>{{n.note}}</p><small>{{n.updated}}</small></a>{% else %}<p>Open a game and save your preferred play to start a review.</p>{% endfor %}
 {% endif %}</html>

@@ -406,3 +406,14 @@ stages a temporary entrypoint under dist/. Source agent/ remains frozen.
 The two benchmark arms share opponent, time budget, policy weights and
 engine seeds. Read logs/playbook-check.json for rates and a descriptive
 paired bootstrap, plus logs/summary.md and logs/battery-pilot.json.
+
+### Trainer Desk sequence review
+
+Owner notes remain in reviews/v1 and retain the original end-step key.
+An optional zero-based start identifies an earlier own decision. Existing
+notes default to one step. The private Railway job tools/battery_review.py
+checks match history against saved replays and writes display data under
+review-audits/v116/<run>/<group>/<stem>.json for the two reviewed games.
+No owner text is copied into the display data. Candidate and control proposals
+use observed histories. Search reruns have a four-second decision budget
+and remain unavailable for setup or missing inputs. No automatic retraining.

@@ -348,3 +348,56 @@ def test_latest_trainer_desk(monkeypatch):
     assert c.get("/games", auth=AUTH).location == url
     assert b"V11.5 games" in c.get(url, auth=AUTH).data
     assert b"Save review" in c.get(url + "/ep1_g0?i=1", auth=AUTH).data
+
+
+def test_sequence_review(monkeypatch):
+    monkeypatch.setenv("DASH_PASSWORD", AUTH[1])
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    store = Bucket()
+    key = BASE + "reports/sample/games/ep1_g0.html"
+    store.files[key] = store.files[key].replace('"p": 1', '"p": 0')
+    c = create_app(store).test_client()
+    data = {"note": "Plan from the lead", "start": "0", "pick": "0"}
+    assert c.post(URL + "?i=1", auth=AUTH, headers=ORIGIN, data=data).status_code == 303
+    assert c.get("/feedback.json", auth=AUTH).json["reviews"][0]["start"] == 0
+    assert (
+        c.post(
+            URL + "?i=1", auth=AUTH, headers=ORIGIN, data={**data, "start": "2"}
+        ).status_code
+        == 400
+    )
+
+
+def test_expert_display(monkeypatch):
+    monkeypatch.setenv("DASH_PASSWORD", AUTH[1])
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    store = Bucket()
+    stem = "ep131215265_g0_aseat0"
+    store.files = {
+        k.replace("ep1_g0", stem): v.replace("ep1_g0", stem)
+        for k, v in store.files.items()
+    }
+    store.files[BASE + "logs/kaggle_episodes/60086775/episodes.jsonl"] = json.dumps(
+        {"episode": 131215265, "type": "PUBLIC"}
+    )
+    entry = {
+        "options": ["Named attack", "Pass"],
+        "played": [1],
+        "actual": "Pass",
+        "default": "Named attack",
+        "reason": "test",
+    }
+    store.files[f"review-audits/v116/{RUN}/sample/{stem}.json"] = json.dumps(
+        {
+            "steps": {"1": entry},
+            "control": {"1": entry},
+            "notes": {"1": {"start": 1, "goal": "check move"}},
+        }
+    )
+    c = create_app(store).test_client()
+    page = c.get(URL.replace("ep1_g0", stem) + "?i=1", auth=AUTH)
+    assert (
+        page.status_code == 200
+        and b"V11.6" in page.data
+        and b"Named attack" in page.data
+    )

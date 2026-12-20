@@ -310,11 +310,31 @@ def create_app(storage=None):
             i = next((k for k, s in enumerate(steps) if tag in s.get("tags", [])), 0)
         if not 0 <= i < len(steps):
             abort(404)
+        audit = {}
+        if stem.startswith("ep131215265_"):
+            audit = json.loads(
+                read(f"review-audits/v116/{run}/{group}/{stem}.json", True) or "{}"
+            )
+        for index, entry in audit.get("steps", {}).items():
+            step = steps[int(index)]
+            if (
+                step["p"] == seat
+                and entry["played"] == step["ch"]
+                and len(entry["options"]) == len(step["opts"])
+            ):
+                step["opts"] = entry["options"]
+        focus = audit.get("notes", {}).get(str(i), {})
+        anchor = focus.get("start", i)
         s = steps[i]
         key = f"{REV}{run}/{group}/{stem}/{i}.json"
         if request.method == "POST":
             text = request.form.get("note", "").strip()
             pick = request.form.get("pick", "")
+            start = (
+                request.form.get("start", type=int) if "start" in request.form else i
+            )
+            if start is None or not 0 <= start <= i or steps[start]["p"] != seat:
+                abort(400)
             if (
                 seat not in (0, 1)
                 or s["p"] != seat
@@ -330,6 +350,7 @@ def create_app(storage=None):
                 "stem": stem,
                 "i": i,
                 "turn": s["t"],
+                "start": start,
                 "played": s["ch"],
                 "options": s["opts"],
                 "preferred": int(pick) if pick else None,
@@ -348,6 +369,20 @@ def create_app(storage=None):
             run=run,
             group=group,
             stem=stem,
+            sequence=[
+                (
+                    j,
+                    x["t"],
+                    " + ".join(x["opts"][k] for k in x["ch"] if 0 <= k < len(x["opts"]))
+                    or x["ctx"],
+                )
+                for j, x in enumerate(steps[: i + 1])
+                if x["p"] == seat
+            ],
+            focus=focus,
+            anchor=anchor,
+            comparison=audit.get("control", {}).get(str(anchor)),
+            candidate=audit.get("steps", {}).get(str(anchor)),
             version=VERSIONS.get(sub, sub),
             our_steps=[
                 (k, x["t"])

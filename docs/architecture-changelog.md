@@ -431,3 +431,5 @@ Every change to how code is built, run, evaluated or stored, newest first. Moved
   `REFRESH_DATA=1` forces a fresh download.
 - 2026-12-14: First version. Parallel runner, Linux engine setup, Railway run image,
   bucket upload/fetch, Railway project created. Not yet run on Railway.
+
+- 2026-12-20. Trainer Desk supports review ranges and optional private V11.6 decision comparisons.
