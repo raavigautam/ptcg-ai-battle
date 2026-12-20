@@ -7,6 +7,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 
 | Version | Where | What changed | Status |
 |---|---|---|---|
+| V11.6 D training | [Railway validation](battery-shared-policy.md) | 311 decisions from 14 matches | Keep expert |
 | V11.6 D | [Shared policy](../docs/strategy/v11.6.md) | Railway four-turn utility regression | Experimental |
 | V11.6 C | [Multi-turn damage](../docs/strategy/v11.6.md) | Four attacking turns and replies | Experimental |
 | v0 | `agents/v0` | Random legal moves, sample deck | Baseline: 7–11% vs `first` |
