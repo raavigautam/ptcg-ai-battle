@@ -11,9 +11,9 @@ button,select,textarea{font:inherit;border:1px solid #aec8bf;border-radius:10px;
 .hero{background:#123b38;color:white}.hero strong{font-size:32px;color:#c7f68c}.flag{background:#fff0c8;padding:9px;border-radius:8px;color:#743a10}
 pre{white-space:pre-wrap;font:inherit}.item:hover{border-color:#117563}label{display:block;margin:12px 0}summary{cursor:pointer}
 </style>
-<header><b>◉ Trainer Desk</b><nav><a href="/">Health</a><a href="/experiments">Experiments</a><a href="/runs">Runs</a><a href="/reviews">My reviews</a></nav></header>
+<header><a href="/"><b>◉ Trainer Desk</b></a><nav><a href="/">Overview</a><a href="/games">Games</a><a href="/experiments">Experiments</a><a href="/runs">Runs</a><a href="/reviews">My reviews</a></nav></header>
 {% if notice %}<a class="item" href="/experiments">Battery playbook audit · {{notice}} →</a>{% endif %}
-{% if run %}<nav><a href="/run/{{run}}">{{run}}</a>{% if group %} / <a href="/run/{{run}}/{{group}}">{{group}}</a>{% endif %}</nav>{% endif %}
+{% if group %}<nav><a href="/">Overview</a>{% if version %}<a href="/health/{{run}}">{{version}} results</a>{% endif %}{% if stem %}<a href="/run/{{run}}/{{group}}">All games</a>{% endif %}</nav>{% elif run %}<nav><a href="/run/{{run}}">{{run}}</a>{% if group %} / <a href="/run/{{run}}/{{group}}">{{group}}</a>{% endif %}</nav>{% endif %}
 {% if jobs is defined %}{% include "experiments.html" %}
 {% elif health is defined %}{% include 'health.html' %}
 {% elif runs is defined %}
@@ -34,18 +34,19 @@ pre{white-space:pre-wrap;font:inherit}.item:hover{border-color:#117563}label{dis
 <h2>Replay sets</h2>{% for g in groups %}<a class="item" href="/run/{{run}}/{{g}}">{{g}} →</a>{% else %}No replay sets available.{% endfor %}
 <section><h2>Railway report</h2><pre>{{summary or 'No compact report for this run.'}}</pre></section>
 {% elif rows is defined %}
-<h1>{{version}} Saved games</h1>
+<h1>{{version}} games</h1><nav><a href="?result=lost">Losses</a><a href="?result=won">Wins</a><a href="{{request.path}}">All games</a></nav>
 <p>{{counts.won}} wins · {{counts.lost}} losses · {{counts.draw}} draws. {% if version %}Public episodes only.{% endif %}Saved replays may cover only losses.</p>
-<h2>Flags in losses</h2><p>Check each play in context. One game may have several flags.</p>
-{% for t,n in tags.most_common() %}<a class="item" href="{{url_for('games',run=run,group=group,flag=t,result='lost')}}">{{n}} / {{counts.lost}} · {{t}}</a>{% else %}No flags recorded.{% endfor %}
+<details><summary>Flags in losses</summary><p>Check each play in context. One game may have several flags.</p>
+{% for t,n in tags.most_common() %}<a class="item" href="{{url_for('games',run=run,group=group,flag=t,result='lost')}}">{{n}} / {{counts.lost}} · {{t}}</a>{% else %}No flags recorded.{% endfor %}</details>
 {% if metric %}<p class="flag">{{{'zero':'Zero Prizes taken','deck':'Deck-out','pass':'Passed with an attack available'}.get(metric)}} · completed matches · <a href="?">Clear</a></p>{% endif %}
 <form class="row"><input type="hidden" name="metric" value="{{metric}}"><select name="result" aria-label="Result"><option value="">All results</option>{% for r in counts %}<option {{'selected' if r==result}}>{{r}}</option>{% endfor %}</select>
 <select name="vs" aria-label="Opponent"><option value="">All opponents</option>{% for o in opponents %}<option {{'selected' if o==vs}}>{{o}}</option>{% endfor %}</select>
 <select name="flag" aria-label="Flag"><option value="">All flags</option>{% for t in tags %}<option {{'selected' if t==tag}}>{{t}}</option>{% endfor %}</select><button>Filter</button></form>
 <h2>{{rows|length}} games</h2>{% for g in rows %}<a class="item" href="{{url_for('play',run=run,group=group,stem=g.stem,flag=tag)}}">{{g.result|upper}} · {{g.opponent}} · {{g.turns}} turns · {{g.end}}<br><small>{{g.stem}} · {{g.mistakes}} flags</small></a>{% endfor %}
 {% elif s is defined %}
-<h1>Turn {{s.t}} · {{'Our play' if s.p==seat else 'Opponent' if s.p>=0 else 'Final board'}}</h1>
+<p class="muted">{{version}} · {{stem}}</p><h1>Turn {{s.t}} · {{'Our play' if s.p==seat else 'Opponent' if s.p>=0 else 'Final board'}}</h1>
 <nav>{% if i %}<a href="?i={{i-1}}">← Back</a>{% endif %}Step {{i+1}} / {{total}}{% if i+1<total %}<a href="?i={{i+1}}">Next →</a>{% endif %}</nav>
+{% if our_steps %}<details><summary>Jump to our decisions</summary><nav>{% for k,t in our_steps %}<a href="?i={{k}}">T{{t}} · #{{k+1}}</a>{% endfor %}</nav></details>{% endif %}
 {% if flags %}<details><summary>{{flags|length}} flagged decisions</summary><nav>{% for k,t in flags %}<a href="?i={{k}}">T{{t}} · #{{k+1}}</a>{% endfor %}</nav></details>{% endif %}
 {% for t in s.tags %}<p class="flag">{{t}}</p>{% endfor %}
 {% if trade %}<section class="hero">From this decision through the next reply<p>We took {{trade[0]}} · They took {{trade[1]}} · Net {{'%+d'|format(trade[0]-trade[1])}} Prizes</p>Observed across the whole sequence. The effect of a different play is unknown.</section>{% elif s.ctx=='MAIN' and s.p==seat %}<p>Full reply unavailable at this position.</p>{% endif %}

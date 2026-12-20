@@ -10,16 +10,20 @@
 <p class="eyebrow">Kaggle ladder · {{snapshot[:4]}}-{{snapshot[4:6]}}-{{snapshot[6:8]}} UTC · <a href="/run/{{snapshot}}">Snapshot details</a></p>
 {% if health %}
 {% set top=health[0] %}
-<h1>Is {{top.version}} improving?</h1>
+<h1>{{top.version}} · Battle overview</h1>
 <section class="hero">
 <div class="eyebrow">{{top.version}} · Public matches</div>
 {% if top.n %}<strong>{{top.rate}}%</strong> wins · {{top.w}} W / {{top.l}} L / {{top.d}} D{% else %}No completed public matches{% endif %}
 {% if top.incomplete %}<h2>Check {{top.incomplete}} incomplete or unresolved matches first</h2>
 {% elif audited %}<h2>Keep V11.3 as the baseline</h2>
 <p>The three win-rate ranges overlap. Opponents differ. A controlled test is still needed to tell whether search helps.</p>
-{% else %}<h2>Compare identical opponents and seeds before changing strategy.</h2>{% endif %}
+{% else %}<h2>{{top.wins}} game wins · {{top.losses}} game losses</h2><p>Best-of-three matches · Submission {{top.sub}} · Imported {{snapshot[9:11]}}:{{snapshot[11:13]}} UTC</p>{% endif %}
 {% if top.cases %}<a href="#review">Review {{top.cases|length}} audited positions ↓</a>{% endif %}
 </section>
+<nav><a href="/run/{{snapshot}}/{{top.group}}">All games →</a><a href="/run/{{snapshot}}/{{top.group}}?result=lost">Review losses</a><a href="/reviews">My reviews</a></nav>
+{% if picks %}<h2>Which play would you change?</h2>
+<p>Open a flagged turn, choose your preferred move and save a review. A flag is a prompt for review, not a verdict.</p>
+<div class="grid">{% for stem,tag,turns in picks %}<a class="item" href="{{url_for('play',run=snapshot,group=top.group,stem=stem,flag=tag)}}"><small>{{stem.split('_')[0]}} · Game {{stem.split('_')[1][1:]|int+1}} · {{turns}} turns</small><h2>{{tag|capitalize}} →</h2></a>{% endfor %}</div>{% endif %}
 <h2>Match wins · 95% Wilson intervals</h2>
 <p class="muted">The line marks 50%. Each band shows sampling uncertainty. Opponent strength is unadjusted.</p>
 {% for c in health %}
@@ -49,7 +53,7 @@
 <p><b>Crustle</b> · 31/42 deck-out losses involved Crustle. Check the first chance to use a non-ex attacker or switch targets.</p>
 <small>Historical opponent deck membership can overlap. The counts do not establish a cause.</small></section>
 {% endif %}
-<h2>Can we trust the forecasts?</h2>
+{% if not audited %}<nav><a href="/run/20261219-221917_1ff37e1d-9390-4d/20261219-221918_kaggle-ladder-60132998">V11.4 replay archive</a><a href="/health/{{archive}}">Earlier V11.1–V11.3 audit</a><a href="/runs">All saved runs</a></nav>{% else %}<h2>Can we trust the forecasts?</h2>
 <section><div class="eyebrow">Separate experiment · V11.3 on V11.2 positions</div>
 <p>52 episodes · 9,458 decisions · 0 replay errors. These predictions came from a rerun. The ladder games above do not contain the original search scores.</p>
 <p class="flag"><b>Opponent reply in losses</b><br>0.44 Prizes forecast · 0.89 observed<br>Underestimated by 0.45 on average.</p>
@@ -58,4 +62,4 @@
 <p>Check reply forecasts on fresh positions before relying on a predicted Prize advantage. Grouping by final result can amplify differences.</p>
 <details><summary>What still needs testing?</summary><p>Search changed 25% of main-step choices. Compare search on and off with matched seeds and seats. Test unseen draws by holding visible information fixed and varying the hidden deck order. Neither test has a verdict here.</p>
 <small>Replay run 20261218-231108_d6e1c99a-89f7-42 · V11.3 strategy record</small></details></section>
-{% else %}<h1>No ladder reports in this run</h1><a href="/runs">Browse runs</a>{% endif %}
+{% endif %}{% else %}<h1>No ladder reports in this run</h1><a href="/runs">Browse runs</a>{% endif %}

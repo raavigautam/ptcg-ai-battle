@@ -321,3 +321,30 @@ def test_experiment(monkeypatch):
     )
     fresh.extensions["battery_jobs"].shutdown()
     assert b"Incomplete" in fresh.test_client().get("/experiments", auth=AUTH).data
+
+
+def test_latest_trainer_desk(monkeypatch):
+    from dashboard.health import AUDIT
+
+    monkeypatch.setenv("DASH_PASSWORD", AUTH[1])
+    monkeypatch.setenv("S3_BUCKET", "synthetic")
+    store = ladder_store()
+    latest = "20261220-021918_b5ef1b8c-07b0-4f"
+    group = "20261219-065200_kaggle-ladder-60139876"
+    store.files.update(
+        {
+            k.replace(AUDIT, latest).replace("60086775", "60139876"): v.replace(
+                "60086775", "60139876"
+            )
+            for k, v in store.files.items()
+        }
+    )
+    c = create_app(store).test_client()
+    root = c.get("/", auth=AUTH)
+    assert b"V11.5" in root.data and b"Which play" in root.data
+    assert b"V11.2 positions" not in root.data
+    assert b"V11.2 positions" in c.get("/health/" + AUDIT, auth=AUTH).data
+    url = f"/run/{latest}/{group}"
+    assert c.get("/games", auth=AUTH).location == url
+    assert b"V11.5 games" in c.get(url, auth=AUTH).data
+    assert b"Save review" in c.get(url + "/ep1_g0?i=1", auth=AUTH).data

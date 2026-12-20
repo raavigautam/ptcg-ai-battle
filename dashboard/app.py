@@ -16,7 +16,13 @@ from dashboard.experiments import PREFIX, install
 from dashboard.health import AUDIT, PASS, signal, summarize, trade
 from railway.upload_results import client
 
-VERSIONS = {"60086775": "V11.3", "60076607": "V11.2", "60057220": "V11.1"}
+VERSIONS = {
+    "60139876": "V11.5",
+    "60132998": "V11.4",
+    "60086775": "V11.3",
+    "60076607": "V11.2",
+    "60057220": "V11.1",
+}
 REV = "reviews/v1/"
 
 
@@ -125,9 +131,34 @@ def create_app(storage=None):
     def page(**ctx):
         return render_template("desk.html", versions=VERSIONS, **ctx)
 
+    # Only scan imports since the first Battery ladder with submission metadata.
+    latest = {"expires": 0, "run": AUDIT}
+
+    def latest_run():
+        if monotonic() >= latest["expires"]:
+            run = AUDIT
+            for candidate in sorted(paths("runs/"), reverse=True):
+                if candidate < "20261220-021918_b5ef1b8c-07b0-4f":
+                    break
+                if any(
+                    "_kaggle-ladder-" in g for g in paths(f"runs/{candidate}/reports/")
+                ) and any(c["n"] for c in cards(candidate)):
+                    run = candidate
+                    break
+            latest.update(run=run, expires=60 + monotonic())
+        return latest["run"]
+
     @app.get("/")
     def home():
-        return diagnostics(AUDIT)
+        return diagnostics(latest_run())
+
+    @app.get("/games")
+    def latest_games():
+        run = latest_run()
+        reports = cards(run)
+        if not reports:
+            return redirect(url_for("history"))
+        return redirect(url_for("games", run=run, group=reports[0]["group"]))
 
     @app.get("/runs")
     def history():
@@ -178,8 +209,26 @@ def create_app(storage=None):
 
     @app.get("/health/<run>")
     def diagnostics(run):
+        reports = cards(run)
+        picks = []
+        if reports and run != AUDIT:
+            group = reports[0]["group"]
+            rows, _ = dataset(run, group)
+            seen = set()
+            for game in sorted(rows, key=lambda g: g["stem"], reverse=True):
+                if game["result"] != "lost":
+                    continue
+                for tag in game.get("tags", {}):
+                    if tag not in seen:
+                        picks.append((game["stem"], tag, game.get("turns")))
+                        seen.add(tag)
+                        break
+                if len(picks) == 4:
+                    break
         return page(
-            health=cards(run),
+            health=reports,
+            picks=picks,
+            archive=AUDIT,
             snapshot=run,
             audited=run == AUDIT,
             pass_tag=PASS,
@@ -245,7 +294,7 @@ def create_app(storage=None):
 
     @app.route("/run/<run>/<group>/<stem>", methods=["GET", "POST"])
     def play(run, group, stem):
-        rows, _ = dataset(run, group)
+        rows, sub = dataset(run, group)
         if not any(g["stem"] == stem for g in rows):
             abort(404)
         raw = read(f"runs/{run}/reports/{group}/games/{stem}.html")
@@ -299,6 +348,12 @@ def create_app(storage=None):
             run=run,
             group=group,
             stem=stem,
+            version=VERSIONS.get(sub, sub),
+            our_steps=[
+                (k, x["t"])
+                for k, x in enumerate(steps)
+                if x.get("p") == seat and x.get("ctx") == "MAIN"
+            ],
             seat=seat,
             s=s,
             i=i,
@@ -333,10 +388,15 @@ def create_app(storage=None):
         def verify():
             try:
                 with app.test_request_context("/"):
-                    report_cards = cards(AUDIT)
-                    page(
-                        health=report_cards, snapshot=AUDIT, audited=True, pass_tag=PASS
-                    )
+                    run = latest_run()
+                    report_cards = cards(run)
+                    diagnostics(run)
+                    if report_cards:
+                        group = report_cards[0]["group"]
+                        games(run, group)
+                        rows, _ = dataset(run, group)
+                        if rows:
+                            play(run, group, rows[0]["stem"])
                     print(
                         "Desk audit checked",
                         [
