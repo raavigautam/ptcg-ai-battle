@@ -66,14 +66,21 @@ def rollout(s, st, choice, engine):
     root = s.obs["current"]["players"]
     damage = [[0] * 4 for _ in range(2)]
     previous = s.obs
+    first = s.obs["current"].get("firstPlayer")
+    start = s.turn + int(
+        getattr(engine, "shared", False)
+        and first is not None
+        and (first ^ ((s.turn - 1) % 2)) != s.me
+    )
     window = None
     for _ in range(engine.MAX_STEPS):
         s._check_time()
         cur = previous["current"]
-        offset = cur["turn"] - s.turn
+        offset = cur["turn"] - start
         sel = previous["select"]
         if (
-            sel.get("context") == 0
+            offset >= 0
+            and sel.get("context") == 0
             and choice
             and sel["option"][choice[0]]["type"] == engine.T_ATTACK
         ):
@@ -85,7 +92,7 @@ def rollout(s, st, choice, engine):
             side = offset % 2
             damage[side][offset // 2] += effective(window, players, s.me ^ side)
             window = None
-        if result >= 0 or turn >= s.turn + 8:
+        if result >= 0 or turn >= start + 8:
             win, _ = s.score(st)
             s._check_time()
             return evaluate(

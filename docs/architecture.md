@@ -5,7 +5,7 @@ stored updates this file in the same commit** (see "Keeping this file current" a
 It describes how things run, not how the agent plays; game rules are in
 [game-rules.md](game-rules.md), working rules in [CLAUDE.md](../CLAUDE.md).
 
-Last updated: 2026-12-19 (isolated Battery proposals); 2026-12-19 (playbook experiments); 2026-12-19 (Battery transfer validation); 2026-12-19 (battery pilot); 2026-12-19 (ladder diagnostics); 2026-12-19 (Trainer Desk login throttling); 2026-12-19 (private Trainer Desk); 2026-12-19 (compact run reports and replay filters); 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset per analysis, §6.5); 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
+Last updated: 2026-12-20 (Battery shared utility training), 2026-12-19 (isolated Battery proposals); 2026-12-19 (playbook experiments); 2026-12-19 (Battery transfer validation); 2026-12-19 (battery pilot); 2026-12-19 (ladder diagnostics); 2026-12-19 (Trainer Desk login throttling); 2026-12-19 (private Trainer Desk); 2026-12-19 (compact run reports and replay filters); 2026-12-18 (Trainer Lab artifact: one permanent link, a dataset per analysis, §6.5); 2026-12-18 (sub-v11.2 submitted, ref 60076607, `FROM_RUN=` submit run); 2026-12-18 (`scripts/build_v11_2.sh`: train the v11 encoder's value model, chain tables and move models on leaderboard data, stage 3, submit in one run; `build_submission.sh` drops pre-v11 modules from a v11.2 archive); 2026-12-18 (sub-v11.1 submitted from `agent/` with `submit.sh`, no stage 3 gate on the owner's call); 2026-12-18 (`kaggle_episodes.py --keep-input`, `tools/model_replay.py` re-runs the agent on leaderboard positions, §6.5); 2026-12-18 (sub-v11 submitted with `scripts/submit_v11.sh`); 2026-12-17 (v11 build, submit script, step 3b and 4 tooling; change log moved to architecture-changelog.md; RUN_CMD in its own process group; v11 step 0 and 3a tooling).
 
 ## 1. Why it's built this way
 
@@ -417,3 +417,11 @@ review-audits/v116/<run>/<group>/<stem>.json for the two reviewed games.
 No owner text is copied into the display data. Candidate and control proposals
 use observed histories. Search reruns have a four-second decision budget
 and remain unavailable for setup or missing inputs. No automatic retraining.
+
+### Battery shared utility training
+
+Run `PYTHONPATH=.:tools timeout 2640 python -u tools/train_battery_damage.py`
+on eval-runs. Rebuild public V11.5 matches in temporary storage, split
+by episode, simulate targets and upload private logs/battery-* artifacts.
+Use tools/battery_shared.py with the resulting weights for isolated staging.
+No agent files or service defaults are promoted by this job.
