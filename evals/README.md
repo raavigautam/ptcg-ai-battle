@@ -7,6 +7,7 @@ Every agent, deck, A/B and submission in one place. Each row links to its full r
 
 | Version | Where | What changed | Status |
 |---|---|---|---|
+| V11.6 C | [Multi-turn damage](../docs/strategy/v11.6.md) | Four attacking turns and replies | Experimental |
 | v0 | `agents/v0` | Random legal moves, sample deck | Baseline: 7–11% vs `first` |
 | v1 | `agents/v1` | Hand-written rules + Metal toolbox deck | 95.8% vs `first` |
 | v2 | `agents/v2` | First-turn plan for 2nd-turn Metagross ex; goes first | **Submitted as sub-v1**. 84.4% vs v1 |

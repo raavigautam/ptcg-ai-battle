@@ -138,6 +138,26 @@ def compare(folder, games, stage):
             item.update(default=desc(choice), reason=reason, actual=desc(row["choice"]))
             if ns["turn_searchable"](obs):
                 found, info = ns["run_turn_search"](obs, cfg, choice, 4)
+                item["diagnostics"] = {
+                    key: info[key]
+                    for key in (
+                        "objective",
+                        "damage_arms",
+                        "cands",
+                        "means",
+                        "worlds",
+                        "fresh_pairs",
+                        "guard",
+                        "ms",
+                        "skipped",
+                        "errors",
+                        "leaf_errors",
+                        "policy_errors",
+                        "invalid",
+                        "confirmation",
+                    )
+                    if key in info
+                }
                 if (
                     not (
                         info.get("errors")
