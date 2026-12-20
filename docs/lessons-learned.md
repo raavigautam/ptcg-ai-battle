@@ -342,3 +342,9 @@ Older entries (agent rules for v1-v8, Gemini reviews) are in
 - **2026-12-14 · Downloading the data on every run is unnecessary.** Now: it lives on the
   `kaggle-data` volume, with a download timestamp and `REFRESH_DATA=1` to pick up Kaggle
   updates.
+
+### Battery CI dependencies
+
+The Battery expert and opponent distribution tests load NumPy models, including
+in a subprocess. Install NumPy explicitly on the GitHub runner even when
+the dashboard requirements are the only application dependencies installed.
