@@ -1,0 +1,6 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 107a41827bb6698dbbff756b2300537774a1d84c  # v8.24.3
+    hooks:
+      - id: gitleaks
+        entry: gitleaks git --pre-commit --redact --staged --no-banner
