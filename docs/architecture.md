@@ -425,3 +425,7 @@ on eval-runs. Rebuild public V11.5 matches in temporary storage, split
 by episode, simulate targets and upload private logs/battery-* artifacts.
 Use tools/battery_shared.py with the resulting weights for isolated staging.
 No agent files or service defaults are promoted by this job.
+
+## Public repository checks
+
+Keep raw API responses in api_responses/ and exports in api_exports/. Use private runtime variables for credentials. Never commit signed URLs or review exports. Install pre-commit and Go locally, then run `pre-commit install` in each clone. CI also scans reachable Git history with Gitleaks and suppresses findings in public logs. Run `gitleaks git --redact --log-opts="--all" .` privately to investigate a failure. Revoke exposed credentials immediately. Ignoring files does not remove tracked data or history.
