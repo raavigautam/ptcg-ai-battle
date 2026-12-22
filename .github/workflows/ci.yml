@@ -21,3 +21,24 @@ jobs:
       - name: Docs updated with the change (tools/check_docs.py)
         if: github.event_name == 'pull_request'
         run: python tools/check_docs.py --base origin/${{ github.base_ref }}
+
+  secret-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Check reachable history without printing findings
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          if ! "$(go env GOPATH)/bin/gitleaks" git --redact --log-opts="--all" . >/dev/null 2>&1; then
+            echo "::error::Secret scan failed or found a possible secret. Review privately."
+            exit 1
+          fi
