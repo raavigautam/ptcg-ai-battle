@@ -33,3 +33,28 @@ reports/
 
 # v8 derived card table: built from data/ at packaging time (tools/build_card_table.py)
 agent/card_table.json
+
+# Local credentials, API exports and private review files
+.env.*
+.envrc
+.kaggle/
+.aws/
+.railway/
+.netrc
+*.pem
+*.p12
+*.pfx
+*.key
+credentials.json
+credentials-*.json
+service-account*.json
+client_secret*.json
+access_token
+access_token.txt
+secrets/
+api_exports/
+api_responses/
+kaggle_episodes/
+episodes.jsonl
+review.html
+*.har
